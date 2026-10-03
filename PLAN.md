@@ -118,18 +118,20 @@ się da); wymieniane są wyłącznie adaptery IO.
 6. **Język rozszerzenia**: JS (ES2020), bez TypeScript — zgodnie z
    konwencją www_cal/www_truwer; `index.ts` służy jako źródło logiki
    do transliteracji, nie jako plik budowany.
-7. **Auto-update taki sam jak w cal/truwer**. Skoro repo jest prywatne,
-   update-JSON musi być hostowany poza repo (do czasu upublicznienia) —
-   nie z prywatnego GitHub Pages. Docelowo publiczny hosting pod adresem
-   wskazanym w falach release.
+7. **Auto-update dokładnie jak w cal/truwer** — ten sam mechanizm, ten
+   sam układ: update_url w manifestie → GitHub Pages z repo
+   (`isithunzi000.github.io/www-arkadia_arkszept/index.json`). Wszystko
+   budowane jak na gotowca publicznego. Repo jest prywatne tylko
+   przejściowo; po upublicznieniu Pages zaczyna działać bez żadnych
+   zmian w kodzie i konfiguracji.
 
 ## 5. Fale (każda fala = osobne zielone światło)
 
 ### W0 — scaffold repo (bez logiki pluginu)
 
-- Kopia struktury z `www-arkadia_truwer`: `manifest.json` (szkielet),
-  CI build/test, skrypty zip, index.json update-JSON hostowany poza repo
-  (repo prywatne — nie z prywatnych GitHub Pages; placeholder do W8).
+- Kopia struktury z `www-arkadia_truwer`: `manifest.json` (szkielet
+  z update_url na GitHub Pages repo), CI build/test, skrypty zip,
+  `index.json` w GitHub Pages repo (placeholder — jak u cal/truwer).
 - Strażnicy: `tests/metadata.test.mjs` (manifest: nazwa, wersja,
   matches arkadia.rpg.pl, world MAIN), `tests/build.test.mjs`.
 - Done: zielone CI, pusty zip buduje się deterministycznie.
@@ -189,7 +191,7 @@ się da); wymieniane są wyłącznie adaptery IO.
 ## 6. Testy
 
 - **Przechodzą 1:1 z rp** (node --test): wire, webm (A3/A4), vos —
-  uruchamiane w CI www_arkszept bez zmian.
+  uruchamiane w CI www-arkadia_arkszept bez zmian.
 - **Nowe**: strażnicy MV3/metadata (scaffold truwer), testy shimów na
   mockach globali klienta (Input/Gmcp/Output), testy storage per postać.
 - **E2E**: ręczne scenariusze www↔Dargoth (dwie sesje gry); headless
