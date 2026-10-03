@@ -14,7 +14,7 @@ Port szyfrowanych szeptów ArkSzept na oficjalnego klienta www Arkadii
 
 Wymagania nadrzędne:
 
-1. **Pełna interoperacyjność wire** — rozmowa www ↔ Mudlet musi działać
+1. **Pełna interoperacyjność wire** — rozmowa www ↔ Dargoth musi działać
    bez żadnych wyjątków (ten sam format ramki, te same chunki).
 2. **Port 1:1 „na ile się da”** — nic nie jest projektowane od nowa;
    każda logika z `arkadia-dargoth-arkszept` przechodzi albo wprost
@@ -93,34 +93,43 @@ się da); wymieniane są wyłącznie adaptery IO.
 | `api.send` / wysyłka ramek | `Input.send` / `Client.send` z tłumionym echem (wzór z truwera) | adapter IO |
 | echo resolution A1 (pendingKey/ctlKey/resolvePendingKey) | przechodzi wprost z logiką | 1:1 |
 | kontakty, sesje, parowanie, ratchet UI, historie, TTL, multicast, reakcje, delete, budżety VoS | moduł logiki (kopiowany z `index.ts`, czysty JS bez DOM tam gdzie to możliwe) | 1:1 logika |
-| UI (popup Mudleta, renderHistory, renderContactList, panele) | panel float/dock w stylu truwera (DOM, dark/light, drag/resize) | port renderowania; zachowane zachowania i przepływy |
-| storage Mudleta (snapshoty sesji pkt 11) | `localStorage` per postać z prefiksem | adapter; semantyka bez zmian |
-| adaptery audio Mudleta | `getUserMedia` + Web Audio | adapter; vos.js już izoluje kodeki |
-| WebCrypto Mudlet | `crypto.subtle` (wire.js ma `createWebCryptoCrypt`) | adapter już istnieje |
+| UI (popup Dargotha, renderHistory, renderContactList, panele) | panel float/dock w stylu truwera (DOM, dark/light, drag/resize) | port renderowania; zachowane zachowania i przepływy |
+| storage Dargotha (snapshoty sesji pkt 11) | `localStorage` per postać z prefiksem | adapter; semantyka bez zmian |
+| adaptery audio Dargotha | `getUserMedia` + Web Audio | adapter; vos.js już izoluje kodeki |
+| WebCrypto Dargoth | `crypto.subtle` (wire.js ma `createWebCryptoCrypt`) | adapter już istnieje |
 
-## 4. Decyzje zablokowane (rekomendacje do akceptacji)
+## 4. Decyzje (podjęte 2026-10-02)
 
-1. **Osobne repo** `www_arkszept` (zgodnie z konwencją www-arkadia_*),
-   wersjonowanie rozszerzenia niezależne od wersji mudletowej
+1. **Osobne repo** `www-arkadia_arkszept` (prywatne obecnie,
+   publiczne w przyszłości — plugin jest prywatny); wersjonowanie
+   rozszerzenia niezależne od wersji dargothowej
    (start 1.0.0; wersja protokołu pozostaje v1 / spec v1.8).
-2. **CHUNK_SIZE 3736 bez zmian** — wysyłka www musi respektować
-   ograniczenia Mudleta mimo że klient www znosi ~45k.
-3. **Nie zmieniamy wire** — brak jakichkolwiek flag „www”; detekcja
-   partnera wyłącznie przez protokół (jak dotychczas).
-4. **Licencja AGPL-3.0** jak w pozostałych repo autora (do potwierdzenia).
-5. **Dystrybucja**: zip MV3 z repo + ewentualnie Chrome Web Store
-   (decyzja odkładana do W8).
+2. **CHUNK_SIZE 3736 bez zmian** — plugin powstał na Dargotha i to on
+   definiuje ograniczenia drutu; www respektuje 3736 mimo że klient www
+   znosi ~45k. Żadnej „zgodności z Mudletem" — w tym projekcie nie ma
+   Mudleta.
+3. **Nie zmieniamy wire** — jeden protokół, jeden mechanizm, różnica to
+   tylko klienci (Dargoth ↔ www). Brak jakichkolwiek flag www;
+   detekcja partnera wyłącznie przez protokół (jak dotychczas).
+4. **Licencja AGPL-3.0** jak w pozostałych repo autora.
+5. **Dystrybucja bez Chrome Web Store** — identyczna jak dla
+   www_cal/www_truwer: zip MV3 z repo. Repo prywatne do czasu
+   upublicznienia pluginu.
 6. **Język rozszerzenia**: JS (ES2020), bez TypeScript — zgodnie z
    konwencją www_cal/www_truwer; `index.ts` służy jako źródło logiki
    do transliteracji, nie jako plik budowany.
-7. **Kanał auto-update**: GitHub Pages `isithunzi000.github.io/www_arkszept/index.json`.
+7. **Auto-update taki sam jak w cal/truwer**. Skoro repo jest prywatne,
+   update-JSON musi być hostowany poza repo (do czasu upublicznienia) —
+   nie z prywatnego GitHub Pages. Docelowo publiczny hosting pod adresem
+   wskazanym w falach release.
 
 ## 5. Fale (każda fala = osobne zielone światło)
 
 ### W0 — scaffold repo (bez logiki pluginu)
 
 - Kopia struktury z `www-arkadia_truwer`: `manifest.json` (szkielet),
-  CI build/test, skrypty zip, GitHub Pages index.json (placeholder).
+  CI build/test, skrypty zip, index.json update-JSON hostowany poza repo
+  (repo prywatne — nie z prywatnych GitHub Pages; placeholder do W8).
 - Strażnicy: `tests/metadata.test.mjs` (manifest: nazwa, wersja,
   matches arkadia.rpg.pl, world MAIN), `tests/build.test.mjs`.
 - Done: zielone CI, pusty zip buduje się deterministycznie.
@@ -138,8 +147,8 @@ się da); wymieniane są wyłącznie adaptery IO.
 
 - Przeniesienie plików z sekcji 3.1 (1:1) + modułu logiki.
 - Parowanie N/O/P, szept tekstowy 1:1 www↔www.
-- Testy node z rp przechodzą 1:1; test ręczny www↔Mudlet.
-- Done: zaszyfrowany szept tekstowy między klientami www i Mudletem.
+- Testy node z rp przechodzą 1:1; test ręczny www↔Dargoth.
+- Done: zaszyfrowany szept tekstowy między klientami www i Dargoth.
 
 ### W3 — UI panelu
 
@@ -159,12 +168,12 @@ się da); wymieniane są wyłącznie adaptery IO.
 
 - getUserMedia + Web Audio + vos.js/webm.js 1:1; kodeki WASM;
   odtwarzanie z autoplay preference.
-- Done: głosówka www→Mudlet i z powrotem, wszystkie tiery.
+- Done: głosówka www→Dargoth i z powrotem, wszystkie tiery.
 
 ### W6 — IoS (obrazki)
 
 - avif 1:1, podgląd, zoom overlay, revoke URL-e (teardown A5).
-- Done: obrazek www↔Mudlet w obie strony.
+- Done: obrazek www↔Dargoth w obie strony.
 
 ### W7 — TTL, wipe, timed text, reakcje, delete
 
@@ -183,7 +192,7 @@ się da); wymieniane są wyłącznie adaptery IO.
   uruchamiane w CI www_arkszept bez zmian.
 - **Nowe**: strażnicy MV3/metadata (scaffold truwer), testy shimów na
   mockach globali klienta (Input/Gmcp/Output), testy storage per postać.
-- **E2E**: ręczne scenariusze www↔Mudlet (dwie sesje gry); headless
+- **E2E**: ręczne scenariusze www↔Dargoth (dwie sesje gry); headless
   chromium tylko do smoke ładowania (pełny login gry w e2e — decyzja
   opcjonalna w W1).
 - **Red→green** obowiązuje każdą falę: test padający lokalnie przed
@@ -193,10 +202,10 @@ się da); wymieniane są wyłącznie adaptery IO.
 
 1. **Prywatne API klienta** — zmiana buildu klienta może złamać hooki;
    mitigacja: guardy `typeof`, wersjonowanie, szybki hotfix release.
-2. **UI nie przechodzi 1:1 wizualnie** — popup Mudleta ≠ panel www;
+2. **UI nie przechodzi 1:1 wizualnie** — popup Dargotha ≠ panel www;
    zachowania i przepływy 1:1, wygląd wg standardu truwera.
 3. **Rozmiar payloadów GMCP** — klient www dzieli/łączy linie w ramkach
-   inaczej niż Mudlet (multi-line w jednej ramce); regexy działają
+   inaczej niż Dargoth (multi-line w jednej ramce); regexy działają
    wieloliniowo, wymaga weryfikacji na żywej grze w W1 (zanim W2
    zacznie się na tym opierać).
 4. **Równoległe rozszerzenia** — cal/truwer też hookują GMCP; kolejność
