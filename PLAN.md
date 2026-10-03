@@ -3,6 +3,8 @@
 Repo: `Isithunzi000/www-arkadia_arkszept` (prywatne)
 Źródło portu: `Isithunzi000/arkadia-dargoth-arkszept` @ v4.0.2 (commit `aaa14f9`, stan po fali naprawczej A1–A7)
 Data planu: 2026-10-02
+Aktualizacja: 2026-10-03 (pokrycie testów 100% — tabela w sekcji 6,
+skrypty build doprecyzowane w 3.2, pełny zestaw dokumentów w 3.1)
 Status planu: do akceptacji — **bez zielonego światła nie powstaje żadna linia kodu pluginu**
 
 ## 1. Cel i zakres
@@ -72,13 +74,20 @@ Wymagania nadrzędne:
 | `avif_enc.js`, `avif_wasm.js` | enkoder AVIF | bez zmian (pliki generowane) |
 | `emoji.js` | emoji reakcji | bez zmian |
 | `docs/ARKSZEPT-v1.md`, `docs/ARKSZEPT-v2.md` | spec protokołu | kopiowane jako źródło prawdy; www nie zmienia speca |
+| `docs/WIRE-v2.md` | spec drutu (ramki, armor, ratchet) | kopiowane jako źródło prawdy; bez niego W2 stoi na czytaniu kodu zamiast speca |
+| `docs/UI-v2.md`, `docs/UI-v3.md`, `docs/PORT.md` | referencja UI i portu | kopiowane dla fal W3/W4 (zachowania do zachowania 1:1) |
+| `docs/arkszept-wasm/` (całe drzewo) | źródła binariów WASM + receptura | obowiązkowe: bez nich `build_wasm_b64.py` nie ma czego regenerować, a strażnik świeżości base64 nie ma jak weryfikować |
+| `THIRD-PARTY-NOTICES.md` | licencje third-party (opus, codec2, avif) | wchodzi do zipa release'owego — wymóg licencyjny |
 
 ### 3.2. Transformacja nazwana (bez logiki)
 
 | Źródło | Cel | Charakter zmiany |
 |---|---|---|
 | `plugin.json` | `manifest.json` (MV3) | metadane + content script; zero logiki |
-| `scripts/build_zip.py` | `scripts/build.js` + `make_release_zip.py` | scaffold z `www-arkadia_truwer` |
+| `scripts/build_zip.py` | `scripts/make_release_zip.py` | wzorzec cal/truwer: deterministyczny zip (FIXED_DATE 1980-01-01, STORED, sortowane wpisy, podwójny build = identyczny SHA-256); zmieniają się tylko PKG i lista plików (~15 plików JS zamiast 2) |
+| — (CI Pages) | `scripts/build.js` | wzorzec cal/truwer: wybór najnowszego wersjonowanego zipa z `releases/`, guard spójności wersji (nazwa zipa == EXT_VERSION w źródle == version w manifest.json), kopia do `dist/`, zapis `index.json` |
+| `scripts/stamp_build_date.py` | `scripts/stamp_build_date.py` | wzorzec cal/truwer: stempel `EXT_DATE` + nagłówek `// arkadia_arkszept vX.Y.Z \| DD-MM-YYYY` w głównym JS **przed** zipem. Brak konfliktu z determinizmem: stempel to treść źródła ustalana w dniu release'u; zip z tego samego źródła zawsze daje ten sam SHA-256. Strażnik: `stamp.test.mjs` |
+| `scripts/build_wasm_b64.py` | `scripts/build_wasm_b64.py` | przechodzi 1:1 — regeneracja `vos_wasm.js`/`avif_wasm.js` z `docs/arkszept-wasm/`. Binaria zostają w base64 w bundle JS: content script world MAIN nie pobiera `.wasm` przez `web_accessible_resources` (origin rozszerzenia), WebAssembly z base64 działa od razu |
 
 ### 3.3. Port warstwowy — `index.ts` (7996 linii) → warstwy www
 
@@ -133,7 +142,10 @@ się da); wymieniane są wyłącznie adaptery IO.
   z update_url na GitHub Pages repo), CI build/test, skrypty zip,
   `index.json` w GitHub Pages repo (placeholder — jak u cal/truwer).
 - Strażnicy: `tests/metadata.test.mjs` (manifest: nazwa, wersja,
-  matches arkadia.rpg.pl, world MAIN), `tests/build.test.mjs`.
+  matches arkadia.rpg.pl, world MAIN), `tests/build.test.mjs`,
+  `tests/stamp.test.mjs` (komplet jak cal/truwer).
+- Skrypty wg sekcji 3.2: `make_release_zip.py`, `build.js` (CI Pages),
+  `stamp_build_date.py` — wszystkie na wzorcu cal/truwer.
 - Done: zielone CI, pusty zip buduje się deterministycznie.
 
 ### W1 — shim drutu (hooki + wysyłka + echo)
@@ -190,15 +202,69 @@ się da); wymieniane są wyłącznie adaptery IO.
 
 ## 6. Testy
 
-- **Przechodzą 1:1 z rp** (node --test): wire, webm (A3/A4), vos —
-  uruchamiane w CI www-arkadia_arkszept bez zmian.
-- **Nowe**: strażnicy MV3/metadata (scaffold truwer), testy shimów na
-  mockach globali klienta (Input/Gmcp/Output), testy storage per postać.
+**Zasada nadrzędna: 100% pokrycia — żaden test rp nie ginie.** Jeśli
+trzeba coś portować, portujemy; jeśli dołożyć — dokładamy.
+
+### 6.1. Testy node rp (~230) — przechodzą 1:1 z modułami z sekcji 3.1
+
+wire (test/2/3/4, crypt-adapter, estimate, ratchet), vos (codec, diet,
+multipart, tier, vos), webm (vint), ios (codec), opus-golden —
+uruchamiane w CI www-arkadia_arkszept bez zmian.
+
+### 6.2. Testy python rp (213) — portowane do node, plik po pliku
+
+Wszystkie są strażnikami (czytają źródło jako tekst, pinezkują
+zachowania regexami/asercjami), więc port = przepisanie każdego guarda
+na `.test.mjs` przeciw ztransliterowanemu modułowi logiki (nazwy
+funkcji zachowane wg sekcji 3.3, większość asercji przechodzi niemal
+mechanicznie). Docelowo w www repo sam node:test — jeden toolchain,
+zgodnie z konwencją cal/truwer.
+
+**Grupa A — strażnicy logiki (182) → port 1:1 asercji do node:**
+
+| Plik rp | Testów | Co pinezkują | Fala |
+|---|---|---|---|
+| `test_protocol.py` | 36 | protokół: brak maszynerii ACK, szyfrogram znika z ekranu, notki | W2/W4 |
+| `test_ui.py` | 109 | zachowania UI: scroll z retry, D9-1, fala 6/F8 | W3/W4 |
+| `test_w3e.py` | 16 | decyzje W3e: ikony telepatii/autoplay | W3 |
+| `test_w8_fala_c.py` | 4 | guardy F-6/F-10 | W4 |
+| `test_pending_sends.py` | 10 | kluczowanie pendingSends per kontakt (A1/A2) | W4 |
+| `test_ctrl_send_error.py` | 5 | atrybucja błędów per akcja kontrolna | W4 |
+| `test_mc_leg_meta.py` | 2 | counter + fp sesji per noga multicastu | W4 |
+
+**Grupa B — strażnicy infra (29) → adaptacja do realiów www:**
+
+| Plik rp | Testów | Cel w www | Fala |
+|---|---|---|---|
+| `test_metadata.py` | 4 | spójność wersji manifest ↔ EXT_VERSION (+ guard w build.js) | W0 |
+| `test_publication.py` | 8 | zip release'owy + README www | W8 |
+| `test_repo_hygiene.py` | 3 | higiena repo www | W0 |
+| `test_docs_audit.py` | 13 | audyt dokumentów portu (spec + notatki licencyjne) | W2 |
+| `test_name_blocklist.py` | 1 | bloklista imion — koncepcja bez zmian | W0 |
+
+**Grupa C — strażnik WASM (2) → przechodzi wprost:** `test_vos_wasm.py`
+pilnuje świeżości base64 w `vos_wasm.js` — plik przechodzi 1:1, więc i
+test (ścieżki dostosowane).
+
+### 6.3. Nowa powierzchnia www — nowe testy (każda fala dobija swoje red→green)
+
+- **W0**: strażnicy scaffoldu jak cal/truwer: `metadata.test.mjs`,
+  `build.test.mjs`, `stamp.test.mjs` (trzech, nie dwóch).
+- **W1**: testy shimów na mockach globali klienta (Input/Gmcp/Output),
+  guardy braku globali, test nieszkodliwości łańcucha hooków z
+  cal/truwer.
+- **W2–W7**: testy modułu logiki (portowane z 6.2) + storage per postać.
 - **E2E**: ręczne scenariusze www↔Dargoth (dwie sesje gry); headless
   chromium tylko do smoke ładowania (pełny login gry w e2e — decyzja
   opcjonalna w W1).
-- **Red→green** obowiązuje każdą falę: test padający lokalnie przed
-  fixem, RED w komunikacie commita, zielone CI przed falą zależną.
+
+### 6.4. Red→green
+
+Obowiązuje każdą falę: test padający lokalnie przed fixem, RED w
+komunikacie commita, zielone CI przed falą zależną. Dotyczy także
+portowanych strażników: gdy guard z rp zaczyna pilnować ztransliterowanego
+kodu, RED = guard padający na brak modułu/nazwy przed falą, która go
+wprowadza.
 
 ## 7. Ryzyka i świadome odstępstwa od 1:1
 
