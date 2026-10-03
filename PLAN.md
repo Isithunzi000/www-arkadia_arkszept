@@ -54,7 +54,20 @@ Wymagania nadrzędne:
     (w obecnym buildzie klienta `window.client` nie istnieje).
 - Stan w `localStorage` **per postać** (klucz `currentCharacter` z
   klienta + prefiks pluginu; wspólne dane pod kluczem wspólnym).
-- Auto-update: JSON z GitHub Pages (`isithunzi000.github.io/<repo>/index.json`).
+- Auto-update **w kodzie rozszerzenia** (zweryfikowane w cal.js:17,1330-1445
+  i truwer.js:12,1841-1990 — identyczny mechanizm w obu): stała
+  `UPDATE_URL = 'https://isithunzi000.github.io/<repo>/index.json'`;
+  ~1 s po starcie `fetch(UPDATE_URL, {cache:'no-store'})`; porównanie
+  semver `versionNewer(remote, EXT_VERSION)`; nowsza wersja = overlay
+  w stronie gry (z-index 99999) z przyciskiem Pobierz (fetch blob →
+  download zip, fallback `window.open`) i „Później"; flaga
+  `__arkadia_update_active__` + event `arkadia_update_dismissed`
+  (nieszkodliwość równoległych rozszerzeń). **Brak `update_url` w
+  manifeście** — rozszerzenie unpacked (Wczytaj rozpakowany) nie używa
+  Chrome auto-update; użytkownik rozpakowuje nowy ZIP do tego samego
+  folderu i odświeża ręcznie. `index.json` buduje `scripts/build.js`
+  z `releases/` (guard wersji B2). Gh Pages serwuje z ACAO `*`, więc
+  fetch ze strony gry działa (cal/truwer tak żyją na produkcji).
 - CI: `scripts/build.js` + `make_release_zip.py` + testy `node:test`;
   zipy release'owe w repo pod `releases/`.
 
@@ -145,10 +158,10 @@ Cała powierzchnia Dargotha zamknięta w 13 punktach (audyt 2026-10-03):
 6. **Język rozszerzenia**: JS (ES2020), bez TypeScript — zgodnie z
    konwencją www_cal/www_truwer; `index.ts` służy jako źródło logiki
    do transliteracji, nie jako plik budowany.
-7. **Auto-update dokładnie jak w cal/truwer** — ten sam mechanizm, ten
-   sam układ: update_url w manifestie → GitHub Pages z repo
-   (`isithunzi000.github.io/www-arkadia_arkszept/index.json`). Wszystko
-   budowane jak na gotowca publicznego. Repo jest prywatne tylko
+7. **Auto-update dokładnie jak w cal/truwer** — ten sam mechanizm co w
+   §2.1: check w kodzie rozszerzenia (`UPDATE_URL` → GitHub Pages
+   `index.json` → overlay z downloadem nowego ZIP-a, ręczny reload
+   unpacked). Żadnego `update_url` w manifeście. Repo jest prywatne tylko
    przejściowo; po upublicznieniu Pages zaczyna działać bez żadnych
    zmian w kodzie i konfiguracji.
 
@@ -169,7 +182,10 @@ zip. W0 zasiewa szkielet jak cal/truwer przy 1.0.0.
   matches arkadia.rpg.pl, world MAIN) + `src/arkadia_arkszept/arkszept.js`
   — szkielet IIFE z guardem globali i konwencją wersji z §3.2:
   nagłówek `// arkadia_arkszept v1.0.0 | DD-MM-YYYY`,
-  `var EXT_VERSION = '1.0.0'`, `var EXT_DATE = 'DD-MM-YYYY'`.
+  `var EXT_VERSION = '1.0.0'`, `var EXT_DATE = 'DD-MM-YYYY'`
+  + check aktualizacji per analogia §2.1 (`UPDATE_URL`,
+  `versionNewer`, overlay z downloadem — infra jak w cal/truwer,
+  nie logika pluginu).
   Zero logiki pluginu.
 - `releases/arkadia_arkszept_1_0_0.zip` zbudowany `make_release_zip.py`
   (deterministyczny, FIXED_DATE 1980-01-01) i zacommitowany — bez
