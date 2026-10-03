@@ -7,7 +7,10 @@ Aktualizacja: 2026-10-03 (pokrycie testów 100% — tabela w sekcji 6,
 skrypty build doprecyzowane w 3.2, pełny zestaw dokumentów w 3.1;
 audyt kodem repo A @ aaa14f9: W0 z zasiałem zipa + dwa workflowy,
 konwencja EXT_VERSION, dwa adaptery dołożone do 3.3, liczby
-skorygowane — 8047 linii / 234 testy node, wektory = zależność testów)
+skorygowane — 8047 linii / 234 testy node, wektory = zależność testów;
+sekcja 6.5: harness scenariuszowy dargoth-testy — 249 przypadków
+przechodzi na www, macierz w dargoth-testy obok truwer-parity,
+zabezpieczenia minut Actions)
 Status planu: do akceptacji — **bez zielonego światła nie powstaje żadna linia kodu pluginu**
 
 ## 1. Cel i zakres
@@ -298,6 +301,51 @@ komunikacie commita, zielone CI przed falą zależną. Dotyczy także
 portowanych strażników: gdy guard z rp zaczyna pilnować ztransliterowanego
 kodu, RED = guard padający na brak modułu/nazwy przed falą, która go
 wprowadza.
+
+### 6.5. Harness scenariuszowy (`arkadia-dargoth-testy`)
+
+Repo `arkadia-dargoth-testy` to centralny harness testowy Dargotha:
+**prawdziwy kod pluginu w vm** (TS → esbuild → jsdom), fake-serwer
+Arkadii, wirtualny zegar, zero mocków logiki. Dziś: 35 suit
+`arkszept-*` (**249 przypadków vitest**) + e2e na prawdziwym kliencie
+Dargoth (Playwright, mock-websocket: arkszept.spec + audity 1-7 +
+media/multicast/telepatia/reakcje/vos6). Scenariusze dwuinstancyjne
+(parowanie SAS, round-trip — na drucie tylko zbrojony szyfrogram, WIPE,
+UNPAIR, RESET_NOTIFY, desync fail-open, restart ze snapshotem, re-pair,
+skrzyżowane oferty, zagubione echo) + asercja regulaminowa (odebranie
+NIGDY nie odpowiada) + kontrole negatywne (mutanty) + walidatory ZIP.
+**To źródło prawdy behawioralnej — przy zasadzie „zero testów ginie"
+scenariusze przechodzą na www, nie znikają.**
+
+**Miejsce macierzy www:** `arkadia-dargoth-testy`, obok `truwer-parity`
+(precedens 2026-09: rdzeń rozszerzenia www i rdzeń pluginu Dargoth w
+identycznym deterministycznym środowisku, wyniki bajtowo identyczne).
+Jedno źródło scenariuszy, dwa silniki (mirror Dargoth + kod www). Plugin
+www to czysty JS ES2020 — ładuje się w vm **prościej** niż TS rp (bez
+esbuild). Sterowanie: shim z W1 (mocki globali Input/Gmcp/Output +
+localStorage) zamiast `api` Dargotha; te same fixtures, fake-serwer i
+asercje w obu legach.
+
+**Przypisanie scenariuszy do fal (red→green lokalnie, per fala):**
+- **W2:** bind, engine-v3, escape, reinit-guard + główna suita arkszept
+- **W3:** lista-layout, ui-polish, kompozer, w3b, w3e
+- **W4:** formy-telepatia, multicast, mc-delete, mc-reactions,
+  telepatia-limity, nosniki, del-1of1, interlock, emoji
+- **W5:** vos (6 suit), fake-mic-stub, mute
+- **W6:** ios (4 suit)
+- **W7:** reakcje, lifecycle-w8
+- Kontrole negatywne portować z pierwszą suitą, którą pinezkują.
+  Strażnik syncu (analog `arkszept-mirror-sync`): pin wersji www w
+  harnessie + komplet plików — bump po każdym release www.
+
+**Minuty Actions (twardo, zgodnie z polityką repo 2026-09-24):**
+- leg www = vitest w vm, **bez przeglądarki** — tani; odpala się na
+  triggerach `dargoth-testy`, **nie** na pushach repo www (jedno źródło
+  scenariuszy, brak podwójnego palenia minut);
+- repo www: Tests na push (node --test, sekundy) + Pages **tylko** na
+  `releases/*.zip`;
+- e2e www (opcjonalnie po W2): chromium na push / pełna macierz
+  ręcznie + strażnik wzorowany 1:1 na `workflow-macierz.test.mjs`.
 
 ## 7. Ryzyka i świadome odstępstwa od 1:1
 
