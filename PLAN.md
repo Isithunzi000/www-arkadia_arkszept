@@ -4,7 +4,10 @@ Repo: `Isithunzi000/www-arkadia_arkszept` (prywatne)
 Źródło portu: `Isithunzi000/arkadia-dargoth-arkszept` @ v4.0.2 (commit `aaa14f9`, stan po fali naprawczej A1–A7)
 Data planu: 2026-10-02
 Aktualizacja: 2026-10-03 (pokrycie testów 100% — tabela w sekcji 6,
-skrypty build doprecyzowane w 3.2, pełny zestaw dokumentów w 3.1)
+skrypty build doprecyzowane w 3.2, pełny zestaw dokumentów w 3.1;
+audyt kodem repo A @ aaa14f9: W0 z zasiałem zipa + dwa workflowy,
+konwencja EXT_VERSION, dwa adaptery dołożone do 3.3, liczby
+skorygowane — 8047 linii / 234 testy node, wektory = zależność testów)
 Status planu: do akceptacji — **bez zielonego światła nie powstaje żadna linia kodu pluginu**
 
 ## 1. Cel i zakres
@@ -76,7 +79,7 @@ Wymagania nadrzędne:
 | `docs/ARKSZEPT-v1.md`, `docs/ARKSZEPT-v2.md` | spec protokołu | kopiowane jako źródło prawdy; www nie zmienia speca |
 | `docs/WIRE-v2.md` | spec drutu (ramki, armor, ratchet) | kopiowane jako źródło prawdy; bez niego W2 stoi na czytaniu kodu zamiast speca |
 | `docs/UI-v2.md`, `docs/UI-v3.md`, `docs/PORT.md` | referencja UI i portu | kopiowane dla fal W3/W4 (zachowania do zachowania 1:1) |
-| `docs/arkszept-wasm/` (całe drzewo) | źródła binariów WASM + receptura | obowiązkowe: bez nich `build_wasm_b64.py` nie ma czego regenerować, a strażnik świeżości base64 nie ma jak weryfikować |
+| `docs/arkszept-wasm/` (całe drzewo, łącznie z `wektory/`) | źródła binariów WASM + receptura + złote wektory | obowiązkowe: bez nich `build_wasm_b64.py` nie ma czego regenerować, a strażnik świeżości base64 nie ma jak weryfikować. Wektory (`op6_wasm.bit`, `vos_v18_*.armor`, `wasm_*.c2`) to twarda zależność 8 testów node — bez nich wire3/vos-codec/vos-multipart/opus-golden padają z ENOENT |
 | `THIRD-PARTY-NOTICES.md` | licencje third-party (opus, codec2, avif) | wchodzi do zipa release'owego — wymóg licencyjny |
 
 ### 3.2. Transformacja nazwana (bez logiki)
@@ -85,11 +88,11 @@ Wymagania nadrzędne:
 |---|---|---|
 | `plugin.json` | `manifest.json` (MV3) | metadane + content script; zero logiki |
 | `scripts/build_zip.py` | `scripts/make_release_zip.py` | wzorzec cal/truwer: deterministyczny zip (FIXED_DATE 1980-01-01, STORED, sortowane wpisy, podwójny build = identyczny SHA-256); zmieniają się tylko PKG i lista plików (~15 plików JS zamiast 2) |
-| — (CI Pages) | `scripts/build.js` | wzorzec cal/truwer: wybór najnowszego wersjonowanego zipa z `releases/`, guard spójności wersji (nazwa zipa == EXT_VERSION w źródle == version w manifest.json), kopia do `dist/`, zapis `index.json` |
+| — (CI Pages) | `scripts/build.js` | wzorzec cal/truwer: wybór najnowszego wersjonowanego zipa z `releases/`, guard spójności wersji (nazwa zipa == EXT_VERSION w źródle == version w manifest.json), kopia do `dist/`, zapis `index.json`. **Konwencja sztywna:** guard czyta regexem `var EXT_VERSION\s*=\s*'([^']+)'` — główny JS www musi deklarować dokładnie `var EXT_VERSION = 'X.Y.Z'` (var + apostrofy, nie const/cudzysłowy), plus nagłówek `// arkadia_arkszept vX.Y.Z \| DD-MM-YYYY` i `var EXT_DATE` — inaczej CI padnie w guardzie |
 | `scripts/stamp_build_date.py` | `scripts/stamp_build_date.py` | wzorzec cal/truwer: stempel `EXT_DATE` + nagłówek `// arkadia_arkszept vX.Y.Z \| DD-MM-YYYY` w głównym JS **przed** zipem. Brak konfliktu z determinizmem: stempel to treść źródła ustalana w dniu release'u; zip z tego samego źródła zawsze daje ten sam SHA-256. Strażnik: `stamp.test.mjs` |
 | `scripts/build_wasm_b64.py` | `scripts/build_wasm_b64.py` | przechodzi 1:1 — regeneracja `vos_wasm.js`/`avif_wasm.js` z `docs/arkszept-wasm/`. Binaria zostają w base64 w bundle JS: content script world MAIN nie pobiera `.wasm` przez `web_accessible_resources` (origin rozszerzenia), WebAssembly z base64 działa od razu |
 
-### 3.3. Port warstwowy — `index.ts` (7996 linii) → warstwy www
+### 3.3. Port warstwowy — `index.ts` (8047 linii @ aaa14f9) → warstwy www
 
 Zasada: logika przechodzi 1:1 (te same funkcje, te same nazwy tam gdzie
 się da); wymieniane są wyłącznie adaptery IO.
@@ -104,8 +107,16 @@ się da); wymieniane są wyłącznie adaptery IO.
 | kontakty, sesje, parowanie, ratchet UI, historie, TTL, multicast, reakcje, delete, budżety VoS | moduł logiki (kopiowany z `index.ts`, czysty JS bez DOM tam gdzie to możliwe) | 1:1 logika |
 | UI (popup Dargotha, renderHistory, renderContactList, panele) | panel float/dock w stylu truwera (DOM, dark/light, drag/resize) | port renderowania; zachowane zachowania i przepływy |
 | storage Dargotha (snapshoty sesji pkt 11) | `localStorage` per postać z prefiksem | adapter; semantyka bez zmian |
-| adaptery audio Dargotha | `getUserMedia` + Web Audio | adapter; vos.js już izoluje kodeki |
+| adaptery audio Dargotha | `getUserMedia` + Web Audio | adapter minimalny: index.ts już używa browser-native (`AudioContext` ×10, `MediaRecorder` ×7, `getUserMedia` — zweryfikowane); vos.js już izoluje kodeki |
 | WebCrypto Dargoth | `crypto.subtle` (wire.js ma `createWebCryptoCrypt`) | adapter już istnieje |
+| `colors.fromHex` ×2 (output.print pomarańczowy, colorWhole) | stały kolor CSS w panelu | adapter trywialny — niewymieniony wcześniej, dopisany po audycie |
+| `team.getMembers` + `objects.getObjectsOnLocation` ×1 (celowanie multicastu) | dane GMCP room/team klienta www | oba za guardem (`apiRef && apiRef.team ? … : []`) — legalna degradacja do `[]`; adapter opcjonalny, wymaga weryfikacji źródła danych w W4 |
+
+Cała powierzchnia Dargotha zamknięta w 13 punktach (audyt 2026-10-03):
+9× `triggers.register`, 1× `aliases.register`, 3× `command.send(…, false)`,
+`output.print` + `AnsiAwareBuffer`, `colors.fromHex` ×2, popup ×2
+(`registerPersistentPopup`, `addPopupMenuEntry`), `team.getMembers`,
+`getObjectsOnLocation`. Każdy ma adapter powyżej albo łagodną degradację.
 
 ## 4. Decyzje (podjęte 2026-10-02)
 
@@ -138,15 +149,35 @@ się da); wymieniane są wyłącznie adaptery IO.
 
 ### W0 — scaffold repo (bez logiki pluginu)
 
-- Kopia struktury z `www-arkadia_truwer`: `manifest.json` (szkielet
-  z update_url na GitHub Pages repo), CI build/test, skrypty zip,
-  `index.json` w GitHub Pages repo (placeholder — jak u cal/truwer).
-- Strażnicy: `tests/metadata.test.mjs` (manifest: nazwa, wersja,
-  matches arkadia.rpg.pl, world MAIN), `tests/build.test.mjs`,
-  `tests/stamp.test.mjs` (komplet jak cal/truwer).
+Audyt 2026-10-03: "pusty zip" jest niewykonalny — przenoszony wzorzec
+`build.js` robi exit(1) przy pustym `releases/`, a strażnicy czytają
+zip. W0 zasiewa szkielet jak cal/truwer przy 1.0.0.
+
+- Struktura jak `www-arkadia_truwer`: `src/arkadia_arkszept/`
+  (źródła w drzewie — testy modułów działają na src/, strażnicy
+  metadata/build/stamp czytają zip z `releases/` — obie konwencje
+  współistnieją), `releases/`, `scripts/`, `tests/`.
+- **Zasiew 1.0.0:** `src/arkadia_arkszept/manifest.json` (MV3, szkielet
+  z update_url → `isithunzi000.github.io/www-arkadia_arkszept/index.json`,
+  matches arkadia.rpg.pl, world MAIN) + `src/arkadia_arkszept/arkszept.js`
+  — szkielet IIFE z guardem globali i konwencją wersji z §3.2:
+  nagłówek `// arkadia_arkszept v1.0.0 | DD-MM-YYYY`,
+  `var EXT_VERSION = '1.0.0'`, `var EXT_DATE = 'DD-MM-YYYY'`.
+  Zero logiki pluginu.
+- `releases/arkadia_arkszept_1_0_0.zip` zbudowany `make_release_zip.py`
+  (deterministyczny, FIXED_DATE 1980-01-01) i zacommitowany — bez
+  zasiewu Tests i Pages nie mają czego czytać.
+- **Dwa workflowy** (nie jeden): `Tests` (node --test na każdy push,
+  wzorzec `tests.yml` z rp) + `Pages` (build.js + deploy Pages na
+  push `releases/*.zip`, wzorzec `build.yml` z truwer).
+- Strażnicy: `tests/metadata.test.mjs` (czyta zip: nagłówek spójny z
+  EXT_VERSION/EXT_DATE, manifest.version i nazwa zipa == EXT_VERSION),
+  `tests/build.test.mjs`, `tests/stamp.test.mjs` (komplet jak cal/truwer).
 - Skrypty wg sekcji 3.2: `make_release_zip.py`, `build.js` (CI Pages),
   `stamp_build_date.py` — wszystkie na wzorcu cal/truwer.
-- Done: zielone CI, pusty zip buduje się deterministycznie.
+- `.gitignore` z `dist/` (truwer go nie ma — my dodajemy).
+- Done: zielone CI (obie workflow), podwójny build zipa = identyczny
+  SHA-256.
 
 ### W1 — shim drutu (hooki + wysyłka + echo)
 
@@ -205,11 +236,13 @@ się da); wymieniane są wyłącznie adaptery IO.
 **Zasada nadrzędna: 100% pokrycia — żaden test rp nie ginie.** Jeśli
 trzeba coś portować, portujemy; jeśli dołożyć — dokładamy.
 
-### 6.1. Testy node rp (~230) — przechodzą 1:1 z modułami z sekcji 3.1
+### 6.1. Testy node rp (234, ground truth @ aaa14f9) — przechodzą 1:1 z modułami z sekcji 3.1
 
 wire (test/2/3/4, crypt-adapter, estimate, ratchet), vos (codec, diet,
 multipart, tier, vos), webm (vint), ios (codec), opus-golden —
-uruchamiane w CI www-arkadia_arkszept bez zmian.
+uruchamiane w CI www-arkadia_arkszept bez zmian. Wymagają
+`docs/arkszept-wasm/wektory/` w repo (8 testów czyta złote wektory —
+bez nich ENOENT, zweryfikowane 2026-10-03).
 
 ### 6.2. Testy python rp (213) — portowane do node, plik po pliku
 
