@@ -178,7 +178,7 @@ zip. W0 zasiewa szkielet jak cal/truwer przy 1.0.0.
   metadata/build/stamp czytają zip z `releases/` — obie konwencje
   współistnieją), `releases/`, `scripts/`, `tests/`.
 - **Zasiew 1.0.0:** `src/arkadia_arkszept/manifest.json` (MV3, szkielet
-  z update_url → `isithunzi000.github.io/www-arkadia_arkszept/index.json`,
+  bez update_url — autoaktualizacja w kodzie per §2.1,
   matches arkadia.rpg.pl, world MAIN) + `src/arkadia_arkszept/arkszept.js`
   — szkielet IIFE z guardem globali i konwencją wersji z §3.2:
   nagłówek `// arkadia_arkszept v1.0.0 | DD-MM-YYYY`,
