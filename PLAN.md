@@ -37,7 +37,21 @@ e2e ustalone jako wyłącznie syntetyczne, bez prawdziwych kont
 `tests/test_gmcp_doc.mjs` (red→green: 1/7 FAIL — pole `desc`
 dopisane do `Objects.Data`, obecne na drucie, nieudokumentowane
 w spec forum t=740).
-Status planu: W0 zaakceptowane zielonym światłem 2026-10-03 —
+Aktualizacja 2026-10-03 (fala W1): shim drutu w arkszept.js — hook
+`Gmcp.parse_option_subnegotiation` z akumulacją per `type` do `'\n'`
+(port `pendingMsgTails`/`flushMessageBuffer` Dargotha; granica paczki =
+zmiana typu albo prompt; strip ANSI przez `ANSI_RX` przed dostarczeniem
+linii), hook `Input.send` (pusta brama komend — fale W2+ rejestrują
+handlery), `sendQuiet` (`Client.send` + CRLF na żywym buildzie klienta,
+fallback `Input.send` z echem, degraded), guardy `typeof` na wszystkich
+globalach, powierzchnia diagnostyczno-testowa `__arkszept_shim`.
+Strażnik `tests/shim.test.mjs` — 14 testów vm na mockach globali
+klienta (mid-line split, granice typów/prompt, strip ANSI, chain,
+guardy braku globali, współistnienie z cudzym hookiem w stylu cal);
+red→green: 10/14 FAIL przed implementacją. Smoke headless chromium na
+żywej stronie `arkadia.rpg.pl` (bez logowania, zgodnie z §6.3):
+rozszerzenie załadowane, hooki założone, zero błędów konsoli.
+Status planu: W0 i W1 zaakceptowane zielonym światłem 2026-10-03 —
 **kolejne fale wymagają osobnego zielonego światła**
 
 ## 1. Cel i zakres
@@ -456,7 +470,7 @@ asercje w obu legach.
 ## 9. Tracker
 
 - [x] W0 scaffold repo (zielone światło: 2026-10-03)
-- [ ] W1 shim drutu (zielone światło: __)
+- [x] W1 shim drutu (zielone światło: 2026-10-03)
 - [ ] W2 rdzeń tekstowy 1:1 (zielone światło: __)
 - [ ] W3 UI panelu (zielone światło: __)
 - [ ] W4 echo resolution + kontrolki (zielone światło: __)

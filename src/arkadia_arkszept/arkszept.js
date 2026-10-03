@@ -14,6 +14,121 @@
   var Z_UPDATE = 99999;
 
   // =========================================================================
+  // SHIM DRUTU (W1) — adapter IO www, zero logiki pluginu
+  // Akumulacja ramek gmcp_msgs per type: port semantyki
+  // flushMessageBuffer/pendingMsgTails Dargotha (src/web/MudClient.ts) —
+  // ciagle ramki tego samego typu sklejane do '\n'; granica paczki =
+  // zmiana typu albo prompt. Bez tego marker rozciety miedzy ramkami
+  // bylby niewykryty (PLAN.md §2.2/§3.3, ryzyko 3 domkniete 2026-10-03).
+  // =========================================================================
+
+  var ANSI_RX = /\x1B\[[0-9;?]*[ -\/]*[@-~]/g;
+
+  function stripAnsi(s) {
+    return String(s == null ? '' : s).replace(ANSI_RX, '');
+  }
+
+  var pendingMsgTails = {};   // type -> resztka niepelnej linii (raw)
+  var lastMsgType = null;     // typ ostatniej ramki gmcp_msgs (granica paczki)
+  var completedLines = [];    // kompletne linie (stripped); W1: bufor konsumowany przez fale W2
+
+  function deliverLine(raw) {
+    completedLines.push(stripAnsi(raw));
+  }
+
+  function flushType(type) {
+    var tail = pendingMsgTails[type];
+    if (tail) deliverLine(tail);
+    delete pendingMsgTails[type];
+  }
+
+  function flushAllTails() {
+    Object.keys(pendingMsgTails).forEach(flushType);
+    lastMsgType = null;
+  }
+
+  function handleGmcpMsgs(payload) {
+    var type = payload && payload.type;
+    var text = payload && payload.text;
+    if (typeof type !== 'string' || typeof text !== 'string') return;
+    var decoded;
+    try { decoded = atob(text); } catch (e) { return; }
+    if (type === 'prompt') { flushAllTails(); return; }
+    if (lastMsgType !== null && type !== lastMsgType) flushType(lastMsgType);
+    lastMsgType = type;
+    var parts = ((pendingMsgTails[type] || '') + decoded).split('\n');
+    var rest = parts.pop();
+    for (var i = 0; i < parts.length; i++) deliverLine(parts[i]);
+    if (rest === '') delete pendingMsgTails[type];
+    else pendingMsgTails[type] = rest;
+  }
+
+  // Hook GMCP (wzór cal.js): widzi surowa ramke IAC SB GMCP ... IAC SE.
+  // Ramki gmcp_msgs akumulujemy; ORYGINAL ZAWSZE DOSTAJE RAMKE (nawet
+  // uszkodzona — nigdy nie wolno zerwac wyswietlania gry).
+  var _origGmcp = null;
+  if (typeof Gmcp !== 'undefined' && Gmcp &&
+      typeof Gmcp.parse_option_subnegotiation === 'function') {
+    _origGmcp = Gmcp.parse_option_subnegotiation;
+    Gmcp.parse_option_subnegotiation = function (match) {
+      try {
+        var message = match.substring(2, match.length - 2);
+        if (message.charCodeAt(0) === 0xC9) {
+          var spaceIdx = message.indexOf(' ');
+          if (spaceIdx > 0 && message.substring(1, spaceIdx) === 'gmcp_msgs') {
+            var payload = null;
+            try { payload = JSON.parse(message.substring(spaceIdx + 1)); }
+            catch (e) { payload = null; }
+            if (payload) handleGmcpMsgs(payload);
+          }
+        }
+      } catch (e) { /* shim nigdy nie wolno przerwac klienta */ }
+      return _origGmcp(match);
+    };
+  }
+
+  // Hook Input.send: brama komend pluginu. W1: sama podatnosc lancuchowa —
+  // fale W2+ rejestruja tu komendy (/arkszept ...). Nieznane = do oryginalu.
+  var _origInput = null;
+  if (typeof Input !== 'undefined' && Input && typeof Input.send === 'function') {
+    _origInput = Input.send;
+    Input.send = function (cmd) {
+      return _origInput(cmd);
+    };
+  }
+
+  // Wysylka z tlumionym echem (PLAN.md §3.3): preferowany window.client
+  // (wzór truwera; w obecnym buildzie klienta nie istnieje), zywy build =
+  // Client.send (surowy zapis do socketu + CRLF — echo z warstwy klienta
+  // w ogole nie jest ruszane), fallback = Input.send (z echem, degraded).
+  function sendQuiet(cmd) {
+    if (typeof window !== 'undefined' && window.client &&
+        typeof window.client.sendCommand === 'function') {
+      var _ec = window.client.echoCommand;
+      window.client.echoCommand = function () {};
+      try { window.client.sendCommand(cmd, false); }
+      finally { window.client.echoCommand = _ec; }
+      return;
+    }
+    if (typeof Client !== 'undefined' && Client &&
+        typeof Client.send === 'function') {
+      Client.send(cmd + '\r\n');
+      return;
+    }
+    if (_origInput) _origInput(cmd);
+  }
+
+  // Powierzchnia diagnostyczno-testowa (analog adapterow testowych rp):
+  // widoczna tylko jako global, UI jej nie pokazuje.
+  window.__arkszept_shim = {
+    pendingCount: function () { return Object.keys(pendingMsgTails).length; },
+    drainLines: function () { var l = completedLines; completedLines = []; return l; },
+    flushAll: flushAllTails,
+    stripAnsi: stripAnsi,
+    sendQuiet: sendQuiet
+  };
+
+  // =========================================================================
   // UPDATE CHECK (infra wzorzec cal/truwer — 1:1 mechanizm, nie logika pluginu)
   // =========================================================================
 

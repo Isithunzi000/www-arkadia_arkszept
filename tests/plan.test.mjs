@@ -93,3 +93,20 @@ test('e2e wyłącznie syntetyczne — zero prawdziwych kont', () => {
     'prawdziwe konta i automatyczne logowanie zabronione regulaminem gry'
   );
 });
+
+// Fala W1 (2026-10-03): shim drutu — plan musi pinezkować powierzchnię,
+// która przeszła red→green w tests/shim.test.mjs (14 testów vm).
+test('W1: shim drutu domknięty i pinezkowany w planie', () => {
+  assert.ok(
+    plan.includes('[x] W1 shim drutu'),
+    'tracker: W1 musi być domknięte'
+  );
+  assert.ok(
+    plan.includes('sendQuiet'),
+    'cicha wysyłka (Client.send + CRLF, fallback Input.send) pinezkowana w planie'
+  );
+  assert.ok(
+    plan.includes('__arkszept_shim'),
+    'powierzchnia diagnostyczno-testowa shim-a pinezkowana w planie'
+  );
+});
