@@ -56,8 +56,18 @@ function runBuild(root) {
 function runMakeZip(root, version) {
   const src = path.join(root, 'src');
   fs.mkdirSync(path.join(src, PKG), { recursive: true });
-  fs.writeFileSync(path.join(src, PKG, 'arkszept.js'), '// seed');
-  fs.writeFileSync(path.join(src, PKG, 'manifest.json'), '{}');
+  // Komplet plikow wg biezacej listy FILES skryptu (rozszerzanej w falach) —
+  // inaczej zip padnie na "brak pliku" niezaleznie od poprawnosci wersji.
+  const scriptSrc = fs.readFileSync(path.join(root, 'scripts', 'make_release_zip.py'), 'utf8');
+  const filesMatch = scriptSrc.match(/FILES = \[([\s\S]*?)\]/);
+  assert.ok(filesMatch, 'nie znaleziono listy FILES w make_release_zip.py');
+  const files = [...filesMatch[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+  for (const f of files) {
+    const content = f === 'arkszept.js'
+      ? `// ${PKG} v${version} | 01-01-2020\nvar EXT_VERSION  = '${version}';\nvar EXT_DATE     = '01-01-2020';\n`
+      : `dummy ${f}`;
+    fs.writeFileSync(path.join(src, PKG, f), content);
+  }
   const r = spawnSync(
     'python3',
     [path.join(root, 'scripts', 'make_release_zip.py'), src, version],

@@ -21,7 +21,22 @@ import sys
 import zipfile
 
 PKG = "arkadia_arkszept"
-FILES = ["arkszept.js", "manifest.json"]
+FILES = [
+    "arkszept.js",
+    "arkszept_main.js",
+    "manifest.json",
+    "wire.js",
+    "vos.js",
+    "webm.js",
+    "ios.js",
+    "emoji.js",
+    "arkszept_codec2.js",
+    "arkszept_opus.js",
+    "vos_wasm.js",
+    "avif_enc.js",
+    "avif_wasm.js",
+    "THIRD-PARTY-NOTICES.md",
+]
 FIXED_DATE = (1980, 1, 1, 0, 0, 0)
 DIR_ATTR = 0o40775 << 16
 FILE_ATTR = 0o100644 << 16
