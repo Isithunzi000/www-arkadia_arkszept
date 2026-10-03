@@ -1,11 +1,15 @@
 # ArkSzept www — plan portu 1:1
 
 Repo: `Isithunzi000/www-arkadia_arkszept` (prywatne)
-Źródło portu: `Isithunzi000/arkadia-dargoth-arkszept` @ v4.0.2 (commit `aaa14f9`, stan po fali naprawczej A1–A7)
+Źródło portu: `Isithunzi000/arkadia-dargoth-arkszept` @ v4.0.2 (commit `6f9d75e`, stan po fali naprawczej A1–A7 i audycie tekstów 100%)
 Data planu: 2026-10-02
-Aktualizacja: 2026-10-03 (pokrycie testów 100% — tabela w sekcji 6,
+Aktualizacja: 2026-10-03 (korekta po audycie tekstów: pin źródła
+aaa14f9 → 6f9d75e — różnica to wyłącznie stringi i komentarze, zero
+logiki; testy python 213 → 219 (nowa klasa TestAuditTeksty, 6 strażników
+tekstów); harness: 35 → 33 plików arkszept-* (249 przypadków bez zmian);
+wcześniejsza aktualizacja z dnia: pokrycie testów 100% — tabela w sekcji 6,
 skrypty build doprecyzowane w 3.2, pełny zestaw dokumentów w 3.1;
-audyt kodem repo A @ aaa14f9: W0 z zasiałem zipa + dwa workflowy,
+audyt kodem repo A: W0 z zasiałem zipa + dwa workflowy,
 konwencja EXT_VERSION, dwa adaptery dołożone do 3.3, liczby
 skorygowane — 8047 linii / 234 testy node, wektory = zależność testów;
 sekcja 6.5: harness scenariuszowy dargoth-testy — 249 przypadków
@@ -95,7 +99,7 @@ Wymagania nadrzędne:
 | `scripts/stamp_build_date.py` | `scripts/stamp_build_date.py` | wzorzec cal/truwer: stempel `EXT_DATE` + nagłówek `// arkadia_arkszept vX.Y.Z \| DD-MM-YYYY` w głównym JS **przed** zipem. Brak konfliktu z determinizmem: stempel to treść źródła ustalana w dniu release'u; zip z tego samego źródła zawsze daje ten sam SHA-256. Strażnik: `stamp.test.mjs` |
 | `scripts/build_wasm_b64.py` | `scripts/build_wasm_b64.py` | przechodzi 1:1 — regeneracja `vos_wasm.js`/`avif_wasm.js` z `docs/arkszept-wasm/`. Binaria zostają w base64 w bundle JS: content script world MAIN nie pobiera `.wasm` przez `web_accessible_resources` (origin rozszerzenia), WebAssembly z base64 działa od razu |
 
-### 3.3. Port warstwowy — `index.ts` (8047 linii @ aaa14f9) → warstwy www
+### 3.3. Port warstwowy — `index.ts` (8047 linii @ 6f9d75e) → warstwy www
 
 Zasada: logika przechodzi 1:1 (te same funkcje, te same nazwy tam gdzie
 się da); wymieniane są wyłącznie adaptery IO.
@@ -239,7 +243,7 @@ zip. W0 zasiewa szkielet jak cal/truwer przy 1.0.0.
 **Zasada nadrzędna: 100% pokrycia — żaden test rp nie ginie.** Jeśli
 trzeba coś portować, portujemy; jeśli dołożyć — dokładamy.
 
-### 6.1. Testy node rp (234, ground truth @ aaa14f9) — przechodzą 1:1 z modułami z sekcji 3.1
+### 6.1. Testy node rp (234, ground truth @ 6f9d75e) — przechodzą 1:1 z modułami z sekcji 3.1
 
 wire (test/2/3/4, crypt-adapter, estimate, ratchet), vos (codec, diet,
 multipart, tier, vos), webm (vint), ios (codec), opus-golden —
@@ -247,7 +251,7 @@ uruchamiane w CI www-arkadia_arkszept bez zmian. Wymagają
 `docs/arkszept-wasm/wektory/` w repo (8 testów czyta złote wektory —
 bez nich ENOENT, zweryfikowane 2026-10-03).
 
-### 6.2. Testy python rp (213) — portowane do node, plik po pliku
+### 6.2. Testy python rp (219) — portowane do node, plik po pliku
 
 Wszystkie są strażnikami (czytają źródło jako tekst, pinezkują
 zachowania regexami/asercjami), więc port = przepisanie każdego guarda
@@ -256,12 +260,12 @@ funkcji zachowane wg sekcji 3.3, większość asercji przechodzi niemal
 mechanicznie). Docelowo w www repo sam node:test — jeden toolchain,
 zgodnie z konwencją cal/truwer.
 
-**Grupa A — strażnicy logiki (182) → port 1:1 asercji do node:**
+**Grupa A — strażnicy logiki (188) → port 1:1 asercji do node:**
 
 | Plik rp | Testów | Co pinezkują | Fala |
 |---|---|---|---|
 | `test_protocol.py` | 36 | protokół: brak maszynerii ACK, szyfrogram znika z ekranu, notki | W2/W4 |
-| `test_ui.py` | 109 | zachowania UI: scroll z retry, D9-1, fala 6/F8 | W3/W4 |
+| `test_ui.py` | 115 | zachowania UI: scroll z retry, D9-1, fala 6/F8, strażnicy tekstów | W3/W4 |
 | `test_w3e.py` | 16 | decyzje W3e: ikony telepatii/autoplay | W3 |
 | `test_w8_fala_c.py` | 4 | guardy F-6/F-10 | W4 |
 | `test_pending_sends.py` | 10 | kluczowanie pendingSends per kontakt (A1/A2) | W4 |
@@ -306,7 +310,7 @@ wprowadza.
 
 Repo `arkadia-dargoth-testy` to centralny harness testowy Dargotha:
 **prawdziwy kod pluginu w vm** (TS → esbuild → jsdom), fake-serwer
-Arkadii, wirtualny zegar, zero mocków logiki. Dziś: 35 suit
+Arkadii, wirtualny zegar, zero mocków logiki. Dziś: 33 pliki
 `arkszept-*` (**249 przypadków vitest**) + e2e na prawdziwym kliencie
 Dargoth (Playwright, mock-websocket: arkszept.spec + audity 1-7 +
 media/multicast/telepatia/reakcje/vos6). Scenariusze dwuinstancyjne
