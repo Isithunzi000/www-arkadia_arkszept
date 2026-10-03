@@ -110,3 +110,24 @@ test('W1: shim drutu domknięty i pinezkowany w planie', () => {
     'powierzchnia diagnostyczno-testowa shim-a pinezkowana w planie'
   );
 });
+
+// Fala W2, krok 1 (2026-10-03): moduly ESM w srodku MV3 — loader w
+// skrypcie tresci + web_accessible_resources + arkszept_main.js.
+test('W2 krok 1: mechanizm loadera ESM pinezkowany w planie', () => {
+  assert.ok(
+    plan.includes('web_accessible_resources'),
+    'manifest musi udostepniac moduly stronie (WAR)'
+  );
+  assert.ok(
+    plan.includes('arkszept_main.js'),
+    'punkt wejsciowy ESM (arkszept_main.js) pinezkowany w planie'
+  );
+  assert.ok(
+    /document\.currentScript/.test(plan),
+    'fallback lokalizacji rozszerzenia (chrome.runtime niedostepny w MAIN world)'
+  );
+  assert.ok(
+    plan.includes('CSP'),
+    'brak naglowka CSP na arkadia.rpg.pl musi byc uzasadnieniem mechanizmu'
+  );
+});

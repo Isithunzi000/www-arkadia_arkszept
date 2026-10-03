@@ -18,5 +18,15 @@
   "host_permissions": [
     "https://arkadia.rpg.pl/*",
     "https://isithunzi000.github.io/*"
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "arkadia_arkszept/*.js"
+      ],
+      "matches": [
+        "https://arkadia.rpg.pl/*"
+      ]
+    }
   ]
 }

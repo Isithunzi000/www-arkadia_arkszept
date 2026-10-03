@@ -129,6 +129,41 @@
   };
 
   // =========================================================================
+  // LOADER MODULOW ESM (W2)
+  // Skrypt tresci MV3 jest klasyczny — modulow ESM (wire/vos/...) nie zaladuje
+  // bezposrednio. Wstrzykujemy <script type="module"> z URL rozszerzenia;
+  // manifest udostepnia pliki stronie przez web_accessible_resources, a
+  // arkadia.rpg.pl nie wysyla naglowka CSP (curl zweryfikowano 2026-10-03).
+  // =========================================================================
+  function extensionBaseUrl() {
+    try {
+      if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL) {
+        return chrome.runtime.getURL('arkadia_arkszept/');
+      }
+    } catch (e) {}
+    // Fallback: chrome.runtime bywa niedostepny w world MAIN — wyprowadzamy
+    // baze z URL biezacego skryptu (chrome-extension://<id>/arkadia_arkszept/).
+    try {
+      var cs = document.currentScript;
+      if (cs && typeof cs.src === 'string' && cs.src.indexOf('chrome-extension://') === 0) {
+        return cs.src.substring(0, cs.src.lastIndexOf('/') + 1);
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function loadModules() {
+    var base = extensionBaseUrl();
+    if (!base || !document.documentElement) return;
+    var s = document.createElement('script');
+    s.type = 'module';
+    s.src = base + 'arkszept_main.js';
+    document.documentElement.appendChild(s);
+  }
+
+  loadModules();
+
+  // =========================================================================
   // UPDATE CHECK (infra wzorzec cal/truwer — 1:1 mechanizm, nie logika pluginu)
   // =========================================================================
 
