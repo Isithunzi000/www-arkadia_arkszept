@@ -3,11 +3,22 @@
 Repo: `Isithunzi000/www-arkadia_arkszept` (prywatne)
 Źródło portu: `Isithunzi000/arkadia-dargoth-arkszept` @ v4.0.2 (commit `6f9d75e`, stan po fali naprawczej A1–A7 i audycie tekstów 100%)
 Data planu: 2026-10-02
-Aktualizacja: 2026-10-03 (korekta po audycie tekstów: pin źródła
+Aktualizacja: 2026-10-03 (grupowanie ramek GMCP domknięte dowodem
+kodowym: `client.min.js` klienta www + publiczne źródła klienta Dargoth
+`Delwing/arkadia-web-client-extension` + spec serwerowa forum t=740 —
+§2.2 rozszerzone o kanał `gmcp_msgs` (typ `comm` = szept/telepatia),
+sklejanie ramek po hooku i ANSI `whisper`; §3.3 z wymogiem akumulacji
+per `type` w shimie (Dargoth sklebiał przed triggerami, www hook widzi
+surowe ramki — bez akumulacji marker rozcięty między ramkami byłby
+niewykryty); ryzyko 3 z §7 zamknięte; W1 i 6.3 doprecyzowane o
+mid-line split; strażnik planu `tests/test_plan.mjs` (red→green:
+5/5 FAIL przed zmianą, 5/5 PASS po);
+wcześniejsza aktualizacja z dnia 2026-10-03: korekta po audycie
+tekstów: pin źródła
 aaa14f9 → 6f9d75e — różnica to wyłącznie stringi i komentarze, zero
 logiki; testy python 213 → 219 (nowa klasa TestAuditTeksty, 6 strażników
 tekstów); harness: 35 → 33 plików arkszept-* (249 przypadków bez zmian);
-wcześniejsza aktualizacja z dnia: pokrycie testów 100% — tabela w sekcji 6,
+wcześniejsza aktualizacja z dnia 2026-10-02: pokrycie testów 100% — tabela w sekcji 6,
 skrypty build doprecyzowane w 3.2, pełny zestaw dokumentów w 3.1;
 audyt kodem repo A: W0 z zasiałem zipa + dwa workflowy,
 konwencja EXT_VERSION, dwa adaptery dołożone do 3.3, liczby
@@ -35,7 +46,7 @@ Wymagania nadrzędne:
    zamrożony; port go konsumuje, nie modyfikuje.
 4. Zero danych wrażliwych i wulgaryzmów w repo (skan przy każdym gate).
 
-## 2. Stan wiedzy o platformie (zweryfikowane 2026-10-02)
+## 2. Stan wiedzy o platformie (zweryfikowane 2026-10-02, rozszerzone 2026-10-03)
 
 ### 2.1. Jak działają istniejące rozszerzenia www
 
@@ -82,6 +93,33 @@ Wymagania nadrzędne:
 - `Client.options.echo` — opcja echa komend.
 - API klienta jest **prywatne i nieudokumentowane** — ryzyko
   współpracy z przyszłymi wersjami klienta (guardy obowiązkowe).
+- Tekst gry przychodzi **wyłącznie** pakietami `gmcp_msgs`
+  (`{type, text: base64}`; klient przy łączeniu sam wysyła
+  `core.options.add ["base64_gmcp_msgs"]`); surowy tekst telnetowy
+  z `Client.read` jest porzucany — klient wyświetla tylko GMCP.
+- Sklejanie wielowierszowe dzieje się **po hooku**, na wyświetlaniu:
+  kolejne ramki `gmcp_msgs` o tym samym `type` doklejane są do jednego
+  wpisu `Output.buffer` (`text += atob(...)`); hook widzi każdą ramkę
+  osobno — może zawierać fragment linii, całą linię albo kilka linii
+  naraz (mid-line split między ramkami jest realny i po stronie www
+  nikt go za hook nie łączy).
+- Typy `gmcp_msgs` udokumentowane serwerowo (oficjalny wątek forum
+  t=740): **szept i telepatia = `comm`**; pełna lista: `combat.avatar`,
+  `combat.team`, `combat.others`, `emotes`, `comm`, `room.combat`,
+  `room.long`, `room.short`, `room.item`, `room.exits`,
+  `room.contents*`, `living.long`, `object.long`, `system`,
+  `system.login`, `mail`, `editor*`, `notification*`, `prompt`,
+  `other`.
+- ANSI: linie szeptu noszą kolor użytkownika (`whisper` w
+  `Char.Colors`, forum t=740) — hook musi stripować ANSI przed
+  matchem markera i nakładać kolor z powrotem na odszyfrowany tekst.
+- Źródło klienta Dargoth jest publiczne
+  (`Delwing/arkadia-web-client-extension`, zweryfikowane 2026-10-03):
+  `MudClient.flushMessageBuffer()` sklebia ciągłe ramki tego samego
+  typu **przed** triggerami (`pendingMsgTails` per typ, granica paczki:
+  zmiana typu albo prompt; dowód e2e: `gmcp-partial-line.spec.ts`),
+  potem `Client.onLine` → `Triggers.parseMultiline` → `splitLines` →
+  `parseLine` per linia → merge z powrotem w jeden blok wyświetlania.
 
 ## 3. Mapowanie 1:1 modułów
 
@@ -119,7 +157,7 @@ się da); wymieniane są wyłącznie adaptery IO.
 
 | Warstwa rp | Gdzie trafia w www | Charakter |
 |---|---|---|
-| rejestr triggerów (`ECHO_RE`, `TELEPATHY_ECHO_RE`, `ERR_*`, GMCP-in) | hook `Gmcp.parse_option_subnegotiation` → regexy 1:1 na liniach `payload.text` (base64) | adapter IO; regexy bez zmian |
+| rejestr triggerów (`ECHO_RE`, `TELEPATHY_ECHO_RE`, `ERR_*`, GMCP-in) | hook `Gmcp.parse_option_subnegotiation` → regexy 1:1 na liniach `payload.text` (base64) | adapter IO; regexy bez zmian; shim **sam sklebia ramki per `type` do `'\n'`** (Dargoth robił to w `flushMessageBuffer` przed triggerami — www hook widzi surowe ramki), strip ANSI przed matchem, kolor `whisper` z powrotem po dekrypcji |
 | maskowanie echa (D1) | kasowanie linii z ramki przed przekazaniem do oryginalnego parsera | prostsze niż w Mudlecie |
 | aliasy/komendy pluginu | hook `Input.send` (wzór `/imperium` z cal) | adapter IO |
 | `api.send` / wysyłka ramek | `Input.send` / `Client.send` z tłumionym echem (wzór z truwera) | adapter IO |
@@ -204,12 +242,15 @@ zip. W0 zasiewa szkielet jak cal/truwer przy 1.0.0.
 
 ### W1 — shim drutu (hooki + wysyłka + echo)
 
-- Adapter www: hook GMCP (roz pakowanie ramki, regexy 1:1 z rp),
+- Adapter www: hook GMCP (rozpakowanie ramki, **akumulacja per `type`
+  do `'\n'`** — semantyka `flushMessageBuffer` Dargotha: bez tego
+  marker rozcięty między ramkami byłby niewykryty; strip ANSI),
   hook Input.send, wysyłka z tłumionym echem, guardy na brak
   globali klienta.
 - Smoke test headless (chromium): rozszerzenie ładuje się na stronie
   klienta bez błędów, hooki założone.
-- Done: hooki działają na żywej stronie; brak kolizji z cal/truwer.
+- Done: hooki działają na żywej stronie; akumulacja przetestowana na
+  mocku ramek z mid-line split; brak kolizji z cal/truwer.
 
 ### W2 — rdzeń tekstowy 1:1 (wire.js + sesje + szept)
 
@@ -308,7 +349,8 @@ test (ścieżki dostosowane).
   `build.test.mjs`, `stamp.test.mjs` (trzech, nie dwóch).
 - **W1**: testy shimów na mockach globali klienta (Input/Gmcp/Output),
   guardy braku globali, test nieszkodliwości łańcucha hooków z
-  cal/truwer.
+  cal/truwer, test akumulacji per `type` na sekwencji ramek z
+  rozciętą linią (mid-line split).
 - **W2–W7**: testy modułu logiki (portowane z 6.2) + storage per postać.
 - **E2E**: ręczne scenariusze www↔Dargoth (dwie sesje gry); headless
   chromium tylko do smoke ładowania (pełny login gry w e2e — decyzja
@@ -373,10 +415,13 @@ asercje w obu legach.
    mitigacja: guardy `typeof`, wersjonowanie, szybki hotfix release.
 2. **UI nie przechodzi 1:1 wizualnie** — popup Dargotha ≠ panel www;
    zachowania i przepływy 1:1, wygląd wg standardu truwera.
-3. **Rozmiar payloadów GMCP** — klient www dzieli/łączy linie w ramkach
-   inaczej niż Dargoth (multi-line w jednej ramce); regexy działają
-   wieloliniowo, wymaga weryfikacji na żywej grze w W1 (zanim W2
-   zacznie się na tym opierać).
+3. **Grupowanie ramek GMCP — ZAMKNIĘTE dowodem kodowym 2026-10-03**
+   (`client.min.js` + `Delwing/arkadia-web-client-extension` + spec
+   forum t=740): oba klienty sklebiają ciągłe ramki tego samego typu,
+   ale www robi to **po hooku** (na wyświetlaniu), Dargoth **przed**
+   triggerami. Wymóg portu: akumulacja per `type` do `'\n'` w shimie
+   W1 + test na mocku z mid-line split (wzorzec `gmcp-partial-line`).
+   Na grze zostaje wyłącznie standardowy test akceptacyjny W1.
 4. **Równoległe rozszerzenia** — cal/truwer też hookują GMCP; kolejność
    łańcuchowa hooków musi być nieszkodliwa (test w W1).
 5. **Sesja gry** — reconnect/reload karty: snapshoty LS przywracają
