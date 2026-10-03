@@ -14,12 +14,15 @@
   var Z_UPDATE = 99999;
 
   // =========================================================================
-  // SHIM DRUTU (W1) — adapter IO www, zero logiki pluginu
-  // Akumulacja ramek gmcp_msgs per type: port semantyki
-  // flushMessageBuffer/pendingMsgTails Dargotha (src/web/MudClient.ts) —
-  // ciagle ramki tego samego typu sklejane do '\n'; granica paczki =
-  // zmiana typu albo prompt. Bez tego marker rozciety miedzy ramkami
-  // bylby niewykryty (PLAN.md §2.2/§3.3, ryzyko 3 domkniete 2026-10-03).
+  // SHIM DRUTU (W1 akumulacja + W2 bramkowanie) — adapter IO www,
+  // zero logiki pluginu. Akumulacja per type = port semantyki
+  // flushMessageBuffer/pendingMsgTails Dargotha; bramkowanie = ramki
+  // gmcp_msgs type 'comm' NIE trafiaja do oryginalnego parsera — shim
+  // sklebia je sam i drukuje werdykty logiki (PLAN.md §3.3, D1):
+  // pass = do Output.buffer jako 'comm' (identycznie jak klient www),
+  // mask = zjedzona, replace = podmiana tresci. Bez handlera logiki
+  // (modul ESM laduje chwile po skrypcie klasycznym) ramki comm sa
+  // buforowane i puszczane fail-open z wierzkiem 200 ramek.
   // =========================================================================
 
   var ANSI_RX = /\x1B\[[0-9;?]*[ -\/]*[@-~]/g;
@@ -28,12 +31,60 @@
     return String(s == null ? '' : s).replace(ANSI_RX, '');
   }
 
-  var pendingMsgTails = {};   // type -> resztka niepelnej linii (raw)
-  var lastMsgType = null;     // typ ostatniej ramki gmcp_msgs (granica paczki)
-  var completedLines = [];    // kompletne linie (stripped); W1: bufor konsumowany przez fale W2
+  var pendingMsgTails = {};   // 'comm' -> resztka niepelnej linii (raw)
+  var completedLines = [];    // diagnostyka: linie pass (stripped)
+  var outputPushed = [];      // diagnostyka: raw wpuszczone do Output.buffer
+  var lineHandler = null;     // werdyktownik z arkszept_logic (W2)
+  var preModuleBuffer = [];   // surowe teksty comm zanim logika wstala
+  var PRE_MODULE_CAP = 200;
+  var preModuleOpen = false;  // cap przekroczony: juz nigdy nie bramkujemy
 
+  // Druk do outputu gry: dokladnie sciezka klienta www dla gmcp_msgs
+  // (client.min.js: push {text, type:'comm'} z klejeniem do ostatniego
+  // wpisu tego samego typu — kolorowanie 'comm' = whisper z Char.Colors).
+  function pushToOutput(raw) {
+    try {
+      if (typeof Output !== 'undefined' && Output && Array.isArray(Output.buffer)) {
+        var n = Output.buffer.length;
+        if (n && Output.buffer[n - 1].type === 'comm') {
+          Output.buffer[n - 1].text += raw;
+        } else {
+          Output.buffer.push({ text: raw, type: 'comm' });
+        }
+        outputPushed.push(raw);
+        return true;
+      }
+    } catch (e) { /* shim nigdy nie wolno przerwac klienta */ }
+    return false;
+  }
+
+  function applyVerdict(raw, stripped, verdict) {
+    if (!verdict || verdict.action === 'pass') {
+      completedLines.push(stripped);
+      pushToOutput(raw);
+      return;
+    }
+    if (verdict.action === 'mask') return;
+    if (verdict.action === 'replace') {
+      pushToOutput(String(verdict.text == null ? '' : verdict.text));
+      return;
+    }
+    completedLines.push(stripped);
+    pushToOutput(raw);
+  }
+
+  // Kompletna linia comm: strip ANSI do matche'a, werdykt logiki,
+  // raw (z ANSI) wpuszczany dalej dla pass.
   function deliverLine(raw) {
-    completedLines.push(stripAnsi(raw));
+    var stripped = stripAnsi(raw);
+    if (lineHandler) {
+      var verdict = null;
+      try { verdict = lineHandler(stripped); } catch (e) { verdict = null; }
+      applyVerdict(raw, stripped, verdict);
+    } else {
+      completedLines.push(stripped);
+      pushToOutput(raw);
+    }
   }
 
   function flushType(type) {
@@ -44,7 +95,14 @@
 
   function flushAllTails() {
     Object.keys(pendingMsgTails).forEach(flushType);
-    lastMsgType = null;
+  }
+
+  function accumulateComm(decoded) {
+    var parts = ((pendingMsgTails.comm || '') + decoded).split('\n');
+    var rest = parts.pop();
+    for (var i = 0; i < parts.length; i++) deliverLine(parts[i]);
+    if (rest === '') delete pendingMsgTails.comm;
+    else pendingMsgTails.comm = rest;
   }
 
   function handleGmcpMsgs(payload) {
@@ -54,23 +112,33 @@
     var decoded;
     try { decoded = atob(text); } catch (e) { return; }
     if (type === 'prompt') { flushAllTails(); return; }
-    if (lastMsgType !== null && type !== lastMsgType) flushType(lastMsgType);
-    lastMsgType = type;
-    var parts = ((pendingMsgTails[type] || '') + decoded).split('\n');
-    var rest = parts.pop();
-    for (var i = 0; i < parts.length; i++) deliverLine(parts[i]);
-    if (rest === '') delete pendingMsgTails[type];
-    else pendingMsgTails[type] = rest;
+    if (type !== 'comm') return; // inne typy: granica paczki + do oryginalu
+    if (preModuleOpen || !lineHandler) {
+      if (preModuleBuffer.length >= PRE_MODULE_CAP) {
+        // fail-open: nigdy nie wolno zgubic tekstu gry
+        for (var i = 0; i < preModuleBuffer.length; i++) {
+          accumulateComm(preModuleBuffer[i]);
+        }
+        preModuleBuffer.length = 0;
+        preModuleOpen = true;
+        accumulateComm(decoded);
+      } else {
+        preModuleBuffer.push(decoded);
+      }
+      return;
+    }
+    accumulateComm(decoded);
   }
 
   // Hook GMCP (wzór cal.js): widzi surowa ramke IAC SB GMCP ... IAC SE.
-  // Ramki gmcp_msgs akumulujemy; ORYGINAL ZAWSZE DOSTAJE RAMKE (nawet
-  // uszkodzona — nigdy nie wolno zerwac wyswietlania gry).
+  // Ramki gmcp_msgs 'comm' sa bramkowane (oryginal ich nie dostaje);
+  // wszystko inne — w tym prompt — przechodzi do oryginalu zawsze.
   var _origGmcp = null;
   if (typeof Gmcp !== 'undefined' && Gmcp &&
       typeof Gmcp.parse_option_subnegotiation === 'function') {
     _origGmcp = Gmcp.parse_option_subnegotiation;
     Gmcp.parse_option_subnegotiation = function (match) {
+      var isComm = false;
       try {
         var message = match.substring(2, match.length - 2);
         if (message.charCodeAt(0) === 0xC9) {
@@ -79,22 +147,47 @@
             var payload = null;
             try { payload = JSON.parse(message.substring(spaceIdx + 1)); }
             catch (e) { payload = null; }
-            if (payload) handleGmcpMsgs(payload);
+            if (payload) {
+              // granica paczki: cokolwiek nie-comm spuszcza tail comm
+              if (payload.type !== 'comm' && payload.type !== 'prompt') flushType('comm');
+              handleGmcpMsgs(payload);
+              if (payload.type === 'comm') isComm = true;
+            }
           }
         }
       } catch (e) { /* shim nigdy nie wolno przerwac klienta */ }
+      if (isComm) return; // zjedzona przez bramke
       return _origGmcp(match);
     };
   }
 
-  // Hook Input.send: brama komend pluginu. W1: sama podatnosc lancuchowa —
-  // fale W2+ rejestruja tu komendy (/arkszept ...). Nieznane = do oryginalu.
+  // Hook Input.send: brama komend pluginu. Handler logiki (W2) zjada
+  // komende = zero echa, zero wysylki; nieznane = do oryginalu.
   var _origInput = null;
   if (typeof Input !== 'undefined' && Input && typeof Input.send === 'function') {
     _origInput = Input.send;
     Input.send = function (cmd) {
+      var h = null;
+      try { h = window.__arkszept_on_command__ || null; } catch (e) { h = null; }
+      if (h) {
+        var eaten = false;
+        try { eaten = !!h(cmd); } catch (e) { eaten = false; }
+        if (eaten) return;
+      }
       return _origInput(cmd);
     };
+  }
+
+  // Rejestracja werdyktownika (wołana z arkszept_main po zaladowaniu
+  // modulow ESM): odtworzenie zbuforowanych ramek comm w kolejnosci.
+  function setLineHandler(fn) {
+    lineHandler = fn;
+    if (preModuleBuffer.length) {
+      for (var i = 0; i < preModuleBuffer.length; i++) {
+        accumulateComm(preModuleBuffer[i]);
+      }
+      preModuleBuffer.length = 0;
+    }
   }
 
   // Wysylka z tlumionym echem (PLAN.md §3.3): preferowany window.client
@@ -123,6 +216,9 @@
   window.__arkszept_shim = {
     pendingCount: function () { return Object.keys(pendingMsgTails).length; },
     drainLines: function () { var l = completedLines; completedLines = []; return l; },
+    drainOutput: function () { var l = outputPushed; outputPushed = []; return l; },
+    preModuleCount: function () { return preModuleBuffer.length; },
+    setLineHandler: setLineHandler,
     flushAll: flushAllTails,
     stripAnsi: stripAnsi,
     sendQuiet: sendQuiet

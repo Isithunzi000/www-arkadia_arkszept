@@ -131,3 +131,23 @@ test('W2 krok 1: mechanizm loadera ESM pinezkowany w planie', () => {
     'brak naglowka CSP na arkadia.rpg.pl musi byc uzasadnieniem mechanizmu'
   );
 });
+
+// Fala W2, krok 3 (2026-10-03): logika pluginu + kontrakt logic<->shim.
+test('W2 krok 3: kontrakt logic<->shim pinezkowany w planie', () => {
+  assert.ok(
+    plan.includes('arkszept_logic.js'),
+    'modul logiki (transliteracja index.ts) pinezkowany w planie'
+  );
+  assert.ok(
+    /pass.*mask.*replace|pass`\/`mask`\/`replace/.test(plan),
+    'werdykty onLine: pass/mask/replace musza byc wprost w planie'
+  );
+  assert.ok(
+    plan.includes('Output.buffer'),
+    'druk werdyktow do Output.buffer (sciezka klienta www 1:1) pinezkowana'
+  );
+  assert.ok(
+    plan.includes('fail-open'),
+    'bufor pre-module bez handlera = fail-open (zero utraty tekstu gry)'
+  );
+});

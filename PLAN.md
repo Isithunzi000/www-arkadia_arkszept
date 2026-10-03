@@ -37,6 +37,44 @@ e2e ustalone jako wyłącznie syntetyczne, bez prawdziwych kont
 `tests/test_gmcp_doc.mjs` (red→green: 1/7 FAIL — pole `desc`
 dopisane do `Objects.Data`, obecne na drucie, nieudokumentowane
 w spec forum t=740).
+Aktualizacja 2026-10-03 (fala W2, krok 3): logika pluginu — `src/arkadia_arkszept/arkszept_logic.js`,
+transliteracja 1:1 wycinka index.ts (repo A @ 6f9d75e): regexy gry (F3b), maszyna
+parowania N/O/P (PAIR_OFFER/PAIR_ACCEPT/RESET_NOTIFY przez ContactMachine2),
+szept tekstowy zaszyfrowany (seal/open Session2, armorPayload 1:1), echa serwera
+(pendingSends + EchoTracker + TtlSet + noticedEchoes), błędy kontekstowe w oknie
+3 s, TTL F9 + sweep, persistencja snapshotów (WIRE-v2 pkt. 11), telepatia
+(dopełniacz → indeks odwrotny, cap 2 linie). Kontrakt logic↔shim zatwierdzony:
+moduł czysty ESM (zero DOM/window/localStorage — IO przez deps), shim karmi
+`onLine` → werdykt `pass`/`mask`/`replace`, komendy przez `onCommand`, notki
+pomarańczowo przez deps.printLine. Bramkowanie comm w shimie (W2): ramki
+gmcp_msgs typu `comm` nie trafiają do oryginalnego parsera — shim sklebia,
+aplikuje werdykty i drukuje do `Output.buffer` jako `comm` (ścieżka klienta
+www 1:1, kolor whisper z Char.Colors); bez handlera logiki bufor pre-module
+fail-open (cap 200). Dowód red→green: `tests/logic.test.mjs` 9/9 (start 8/9
+FAIL) — pełny round-trip kryptograficzny A↔B po drucie (X25519+AES-GCM,
+WebCrypto), `tests/shim.test.mjs` przepisane na kontrakt W2 (16 testów);
+bramka 294/294. Uproszczenia fazy (konsument w kolejnych falach, protokół
+bez zmian): głos/obraz przychodzące = wpis+notka placeholder (odtwarzanie W5),
+reakcje = toggle lokalny bez multicast (W4), UI panelu = zdarzenia
+`deps.onEvent` (W3), `/arkszept` w W2 zjada komendę z notką o panelu;
+kolorowanie obcego echa pomarańczowo (colorWhole) przesunięte do W3 (werdykt
+`replace` niesie już tekst). FILES zipa: +arkszept_logic.js (15 wpisów).
+Zostaje w W2: leg www w harnessie (dargoth-testy, osobne commity) → potem
+tracker `[x]`.
+Aktualizacja 2026-10-03 (fala W2, krok 1): moduły ESM w repo B —
+sekcja 3.1 skopiowana 1:1 (11 plików bajt-w-bajt: wire/vos/webm/ios/emoji/
+kodeki WASM/avif + `THIRD-PARTY-NOTICES.md` + `docs/` z wektorami), 16 plików
+testów node przeniesionych ze zmianą wyłącznie prefiksu importów
+(`"../X.js"` → `"../src/arkadia_arkszept/X.js"`; ścieżki wektorów bez
+zmian), strażnik świeżości base64 WASM przeniesiony z pythona do node
+(`tests/vos-wasm.test.mjs`). Loader zgodnie z §3.2: manifest z
+`web_accessible_resources`, `arkszept_main.js` jako punkt montowania grafu
+modułów, lista FILES zipa rozszerzona (zip release'owy odtwarzany dopiero
+przy wydaniu, nie w tej fali). red→green: 2/4 FAIL w
+`tests/loader.test.mjs` + 1/2 FAIL w `tests/vos-wasm.test.mjs` + pinezka
+planu FAIL przed zmianą; pełna bramka po. (Uwaga: blok przywrócony w kroku 3 —
+wcześniejszy zapis wypadł w wyścigu równoległych edycji tego samego pliku;
+§3.2 i pinezki były na miejscu, więc bramka i CI były zielone.)
 Aktualizacja 2026-10-03 (fala W1): shim drutu w arkszept.js — hook
 `Gmcp.parse_option_subnegotiation` z akumulacją per `type` do `'\n'`
 (port `pendingMsgTails`/`flushMessageBuffer` Dargotha; granica paczki =

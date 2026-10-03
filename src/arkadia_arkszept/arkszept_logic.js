@@ -1,0 +1,1378 @@
+// arkszept_logic.js — logika pluginu ArkSzept dla klienta www (fala W2).
+//
+// Transliteracja 1:1 wycinka index.ts (repo A @ 6f9d75e): maszyna parowania
+// N/O/P, szept tekstowy zaszyfrowany www<->Dargoth, ramki kontrolne
+// (PAIR_OFFER / PAIR_ACCEPT / RESET_NOTIFY / WIPE / UNPAIR), echa serwera,
+// TTL. Zero zmian protokołu — cała kryptografia żyje w wire.js (kopia 1:1).
+//
+// Kontrakt logic<->shim (zatwierdzony 2026-10-03):
+//   - moduł NIE dotyka DOM, window ani localStorage — całe IO przez deps;
+//   - shim karmi logikę gotowymi liniami (onLine) i komendami (onCommand);
+//   - onLine zwraca werdykt: {action:'pass'} | {action:'mask'} |
+//     {action:'replace', text} — shim odpowiada za przepuszczenie ramki
+//     do oryginalnego parsera / zjedzenie / podmianę tekstu;
+//   - notki w output gry idą wyłącznie przez deps.printLine (pomarańczowo).
+//
+// Poza W2 (kolejne fale, bez zmian tego kontraktu): UI panelu (W3 —
+// konsumuje deps.onEvent), multicast + team/objects (W4), glos/obraz (W5).
+import {
+  ContactMachine2,
+  EchoTracker,
+  EntropyPool2,
+  HISTORY_CAP,
+  INNER2_TEXT,
+  MARKER2,
+  Reassembler,
+  TtlSet,
+  armorPayload,
+  base32Decode,
+  bufferKey,
+  buildTextTimedInner,
+  makeKeygen2,
+  matchHeader2,
+  msgIdFromCounter,
+  noticeEcho,
+  noticeIncoming,
+  noticeTelepathy,
+  noticeTelepathyEcho,
+  noticeTelepathyInvalid,
+  parseFrame2,
+  pushCapped,
+  telepathyCommand,
+  whisperCommand,
+} from "./wire.js";
+
+// --- stałe 1:1 z index.ts repo A (bez zmian wartości) ---
+const NAME_RE = /^[A-Za-z]+$/;
+const REASSEMBLY_TIMEOUT_MS = 120000;
+const REASSEMBLY_MAX_BUFFERS_PER_CONTACT = 32;
+const SEND_ECHO_TIMEOUT_MS = 5000;
+const ECHO_NOTICE_TTL_MS = 30000;
+const SEND_ERROR_WINDOW_MS = 3000;
+const TELEPATHY_MAX_LINES = 2;
+const OUR_CAPS = 0x37;
+const LS_CONTACTS_KEY_BASE = "arkszept.contacts";
+const LS_CURRENT_CHAR_KEY = "currentCharacter";
+const LS_MACHINE_KEY_BASE = "arkszept.v2.machine";
+const LS_ENTROPY_KEY_BASE = "arkszept.v2.entropy";
+const MSG_NO_WEBCRYPTO = "Przeglądarka nie obsługuje szyfrowania (WebCrypto)";
+const MSG_KEYGEN_FAIL = "Nie udało się wygenerować kluczy — napisz coś w grze i spróbuj ponownie";
+const ALIAS_REGEX = /^\/arkszept$/i;
+
+const TTL_PRESETS = [0, 30, 120, 600, 3600];
+
+const SEAL_REASON_HUMAN = {
+  "sesja zamknieta": "sesja została zamknięta",
+  "przepelnienie licznika wysylkowego": "przekroczono limit wiadomości sesji — napraw szyfrowanie",
+  "awaria zapisu stanu — wysylka przerwana": "nie udało się zapisać stanu sesji — spróbuj ponownie",
+  "brak oferty do akceptacji": "rozmówca nie wysłał oferty parowania",
+  "self-pair zakazany": "nie możesz sparować kontaktu z samym sobą",
+  "pierwszenstwo strony LO — czekaj na akceptacje wlasnej oferty":
+    "jednocześnie wysłaliście oferty parowania — poczekaj chwilę i spróbuj ponownie",
+};
+
+const SEND_ERROR_MSGS = {
+  generic: "Niedoręczono — sprawdź formy kontaktu (menu ⋮ → Edytuj kontakt) i czy rozmówca jest w grze",
+  offline: "Niedoręczono — rozmówca niedostępny (offline?)",
+  inactive: "Niedoręczono — telepatia nie działa (przełącz nośnik na szept)",
+};
+
+const CTRL_ERROR_MSGS = {
+  del: "Niedoręczono usunięcie: ",
+  wipe: "Niedoręczono wyczyszczenie: ",
+  unpair: "Niedoręczono usunięcie parowania: ",
+  "pair-offer": "Niedoręczono ofertę parowania: ",
+  "pair-accept": "Niedoręczono akceptację parowania: ",
+};
+
+// --- pomocnicze czyste (1:1 z index.ts) ---
+function trimEdges(s) {
+  return s.replace(/^\s+|\s+$/g, "");
+}
+
+function normalizeName(s) {
+  s = trimEdges(s);
+  if (!s) return s;
+  return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+}
+
+function humanizeSealReason(reason) {
+  if (!reason) return "nieznany błąd";
+  return SEAL_REASON_HUMAN[reason] || reason;
+}
+
+function formatTs(ms) {
+  const d = new Date(ms);
+  const Y = d.getFullYear();
+  const M = (d.getMonth() + 1 < 10 ? "0" : "") + (d.getMonth() + 1);
+  const D = (d.getDate() < 10 ? "0" : "") + d.getDate();
+  const h = (d.getHours() < 10 ? "0" : "") + d.getHours();
+  const m = (d.getMinutes() < 10 ? "0" : "") + d.getMinutes();
+  const s = (d.getSeconds() < 10 ? "0" : "") + d.getSeconds();
+  return Y + "-" + M + "-" + D + " " + h + ":" + m + ":" + s;
+}
+
+function fp8Hex(fp8) {
+  if (!fp8) return "";
+  return Array.from(fp8)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function bytesToB64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function b64ToBytes(s) {
+  try {
+    const bin = atob(s);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function asU8(v) {
+  return typeof v === "string" ? b64ToBytes(v) : null;
+}
+
+// --- fabryka ---
+export function createArkszeptLogic(deps) {
+  const D = deps;
+
+  function hasSubtle() {
+    return !!(D.cryptoSubtle && typeof D.cryptoSubtle === "object");
+  }
+
+  function now() {
+    return D.now ? D.now() : Date.now();
+  }
+
+  function charPrefix() {
+    const c = D.currentChar ? D.currentChar() : "";
+    return c ? c + ":" : "";
+  }
+
+  function printGame(text) {
+    if (D.printLine) D.printLine(text);
+  }
+
+  function setStatus(text, kind) {
+    if (D.onEvent) D.onEvent("status", { text: text, kind: kind || "info" });
+  }
+
+  function emitContacts() {
+    if (D.onEvent) D.onEvent("contacts", { names: Array.from(contacts.keys()) });
+  }
+
+  function emitHistory(name) {
+    if (D.onEvent) D.onEvent("history", { name: name });
+  }
+
+  function emitPair(name) {
+    if (D.onEvent) D.onEvent("pair", { name: name });
+  }
+
+  // --- storage (klucze 1:1 z index.ts; backend = deps) ---
+  function storageGet(key) {
+    try {
+      return D.storageGet(key);
+    } catch {
+      return null;
+    }
+  }
+
+  function storageSet(key, value) {
+    try {
+      D.storageSet(key, value);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function storageRemove(key) {
+    try {
+      D.storageRemove(key);
+    } catch {
+      // ignore
+    }
+  }
+
+  function contactsKey() {
+    const c = storageGet(LS_CURRENT_CHAR_KEY);
+    return c ? c + ":" + LS_CONTACTS_KEY_BASE : LS_CONTACTS_KEY_BASE;
+  }
+
+  function machineStorageKey(contactName) {
+    return charPrefix() + LS_MACHINE_KEY_BASE + "." + contactName.toLowerCase();
+  }
+
+  function ttlKey(contactName) {
+    return charPrefix() + LS_MACHINE_KEY_BASE + "." + contactName.toLowerCase() + ".disappearing";
+  }
+
+  function entropyStorageKey() {
+    return charPrefix() + LS_ENTROPY_KEY_BASE;
+  }
+
+  // --- kontakty (struktura 1:1 z Contact z index.ts) ---
+  const contacts = new Map();
+
+  function persistContactMachine(c) {
+    return (snapshot) => {
+      try {
+        return storageSet(
+          machineStorageKey(c.name),
+          JSON.stringify({
+            state: snapshot.state,
+            verified: snapshot.verified,
+            pending: snapshot.pending.map((o) => ({ pub: bytesToB64(o.pub), priv: bytesToB64(o.priv) })),
+            incoming: snapshot.incoming ? bytesToB64(snapshot.incoming) : null,
+            fp8: snapshot.fp8 ? bytesToB64(snapshot.fp8) : null,
+            peerCaps: snapshot.peerCaps ?? 0,
+            session: {
+              kSend: snapshot.session.kSend ? bytesToB64(snapshot.session.kSend) : null,
+              kRecv: snapshot.session.kRecv ? bytesToB64(snapshot.session.kRecv) : null,
+              nextSend: snapshot.session.nextSend,
+              lastRecv: snapshot.session.lastRecv,
+            },
+          })
+        );
+      } catch {
+        return false;
+      }
+    };
+  }
+
+  function loadMachineSnapshot(name) {
+    let parsed = null;
+    try {
+      const raw = storageGet(machineStorageKey(name));
+      if (raw) parsed = JSON.parse(raw);
+    } catch {
+      return undefined;
+    }
+    if (!parsed || typeof parsed !== "object") return undefined;
+    const p = parsed;
+    if (["niesparowany", "oczekuje", "sparowany"].indexOf(p.state) < 0) return undefined;
+    if (!p.session || typeof p.session !== "object") return undefined;
+    const nextSend = Number(p.session.nextSend);
+    const lastRecv = Number(p.session.lastRecv);
+    if (!Number.isFinite(nextSend) || !Number.isFinite(lastRecv)) return undefined;
+    const offers = [];
+    if (Array.isArray(p.pending)) {
+      for (const o of p.pending) {
+        const pub = asU8(o && o.pub);
+        const priv = asU8(o && o.priv);
+        if (pub && priv && pub.length === 32 && priv.length === 32) offers.push({ pub, priv });
+      }
+    }
+    const incoming = asU8(p.incoming);
+    const fp8 = asU8(p.fp8);
+    const kSend = asU8(p.session.kSend);
+    const kRecv = asU8(p.session.kRecv);
+    if (p.state === "sparowany" && (!kSend || !kRecv)) return undefined;
+    return {
+      state: p.state,
+      verified: p.verified === true,
+      pending: offers,
+      incoming: incoming && incoming.length === 32 ? incoming : null,
+      fp8: fp8 && fp8.length === 8 ? fp8 : null,
+      peerCaps: Number.isInteger(p.peerCaps) ? p.peerCaps & 0xff : 0,
+      session: { kSend, kRecv, nextSend, lastRecv },
+    };
+  }
+
+  function deleteMachineSnapshot(name) {
+    storageRemove(machineStorageKey(name));
+  }
+
+  // --- entropia (WIRE-v2 pkt. 9) + keygen ---
+  let entropyPool = null;
+  let keygenAsync = null;
+  let spareKeyPair = null;
+
+  function randomBytesCsprng(n) {
+    try {
+      const rb = D.randomBytes(n);
+      if (rb && rb.length === n) return rb;
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+
+  function stirEntropy(tag) {
+    if (!entropyPool) return;
+    const t = typeof performance !== "undefined" ? performance.now() : 0;
+    const ingredient = new TextEncoder().encode(tag + "|" + Date.now() + "|" + t);
+    void entropyPool.addEvent(ingredient);
+  }
+
+  async function refillSpareKeyPair() {
+    try {
+      if (keygenAsync) spareKeyPair = await keygenAsync();
+    } catch {
+      spareKeyPair = null;
+    }
+  }
+
+  function generateKeyPair() {
+    if (spareKeyPair) {
+      const k = spareKeyPair;
+      spareKeyPair = null;
+      void refillSpareKeyPair();
+      return k;
+    }
+    return null;
+  }
+
+  // --- fabryka kontaktu ---
+  function newContact(name, genitive, dative, bearer) {
+    const c = {
+      name: name,
+      genitive: genitive || "",
+      dative: dative || "",
+      bearer: bearer || "szept",
+      machine: null,
+      history: [],
+      unseenCount: 0,
+      scrollTop: -1,
+      encryptOut: true,
+      desync: false,
+      voiceMuted: false,
+    };
+    c.machine = new ContactMachine2({
+      generateKeyPair: generateKeyPair,
+      persist: persistContactMachine(c),
+      setTimeoutFn: D.setTimeoutFn,
+      clearTimeoutFn: D.clearTimeoutFn,
+      snapshot: loadMachineSnapshot(name),
+      caps: OUR_CAPS,
+    });
+    return c;
+  }
+
+  function saveContacts() {
+    const list = Array.from(contacts.values()).map((c) => ({
+      name: c.name,
+      genitive: c.genitive,
+      dative: c.dative,
+      voiceMuted: c.voiceMuted === true ? true : undefined,
+    }));
+    storageSet(contactsKey(), JSON.stringify(list));
+  }
+
+  function loadContacts() {
+    contacts.clear();
+    let parsed = null;
+    try {
+      const raw = storageGet(contactsKey());
+      if (raw) parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
+    }
+    if (!Array.isArray(parsed)) return;
+    const seen = new Set();
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const rawName = item.name;
+      if (typeof rawName !== "string") continue;
+      const name = normalizeName(trimEdges(rawName));
+      if (!NAME_RE.test(name)) continue;
+      const lc = name.toLowerCase();
+      if (seen.has(lc)) continue;
+      const genitive =
+        typeof item.genitive === "string" && NAME_RE.test(trimEdges(item.genitive))
+          ? trimEdges(item.genitive).toLowerCase()
+          : "";
+      const dative =
+        typeof item.dative === "string" && NAME_RE.test(trimEdges(item.dative))
+          ? trimEdges(item.dative).toLowerCase()
+          : "";
+      const voiceMuted = item.voiceMuted === true;
+      seen.add(lc);
+      const nc = newContact(name, genitive, dative, "szept");
+      nc.voiceMuted = voiceMuted;
+      contacts.set(name, nc);
+    }
+  }
+
+  function findContactCi(name) {
+    const needle = trimEdges(name).toLowerCase();
+    if (!needle) return null;
+    for (const c of contacts.values()) {
+      if (c.name.toLowerCase() === needle) return c;
+    }
+    return null;
+  }
+
+  function findByGenitive(genitive) {
+    const gen = trimEdges(genitive).toLowerCase();
+    if (!gen) return [];
+    const out = [];
+    for (const c of contacts.values()) {
+      if (c.genitive && c.genitive.toLowerCase() === gen) out.push(c);
+    }
+    return out;
+  }
+
+  // --- reassembly (Reassembler z wire.js; onComplete/onTimeout 1:1) ---
+  const reassembly = new Reassembler({
+    timeoutMs: REASSEMBLY_TIMEOUT_MS,
+    maxBuffersPerBucket: REASSEMBLY_MAX_BUFFERS_PER_CONTACT,
+    setTimeoutFn: D.setTimeoutFn,
+    clearTimeoutFn: D.clearTimeoutFn,
+    onComplete: (_key, full, recs) => {
+      void decodeAndDispatch(full, recs);
+    },
+    onTimeout: (_key, _parts, metas) => {
+      const recs = Array.from(metas.keys())
+        .sort((a, b) => a - b)
+        .map((k) => metas.get(k));
+      reprintLines(recs);
+    },
+  });
+
+  const pendingSends = new Map();
+
+  function pendingKey(name, msgId) {
+    return name + ":" + msgId;
+  }
+
+  function ctlKey(id) {
+    return "ctl:" + id;
+  }
+
+  const controlEcho = new EchoTracker({
+    timeoutMs: SEND_ECHO_TIMEOUT_MS,
+    setTimeoutFn: D.setTimeoutFn,
+    clearTimeoutFn: D.clearTimeoutFn,
+    onDelivered: (meta) => {
+      if (!meta) {
+        setStatus("Żądanie dostarczone do serwera", "success");
+        return;
+      }
+      if (meta.kind === "del") {
+        const host = meta.contactName ? contacts.get(meta.contactName) : null;
+        if (host && meta.entry) removeEntry(host, meta.entry);
+        setStatus("Usunięto u rozmówcy — dostarczono do serwera", "success");
+        if (meta.resolve) meta.resolve(true);
+      } else if (meta.kind === "wipe") {
+        setStatus("Wysłano żądanie wyczyszczenia — dostarczono do serwera", "success");
+      } else if (meta.kind === "pair-offer") {
+        setStatus("Wysłano ofertę parowania — dostarczono do serwera", "success");
+      } else if (meta.kind === "pair-accept") {
+        setStatus(
+          "Sparowano" + (meta.contactName ? ": " + meta.contactName : "") + " — porównaj kod bezpieczeństwa",
+          "success"
+        );
+      } else {
+        setStatus("Żądanie dostarczone do serwera", "success");
+      }
+    },
+    onTimeout: (meta) => {
+      if (!meta) {
+        setStatus("Żądanie wysłane (brak potwierdzenia z serwera)", "info");
+        return;
+      }
+      if (meta.kind === "del") {
+        setStatus(
+          "Niedoręczono usunięcie: " + (meta.contactName || "?") + " (brak potwierdzenia z serwera)",
+          "error"
+        );
+        if (meta.resolve) meta.resolve(false);
+      } else if (meta.kind === "wipe") {
+        setStatus("Wysłano żądanie wyczyszczenia (brak potwierdzenia z serwera)", "info");
+      } else if (meta.kind === "pair-offer") {
+        setStatus("Wysłano ofertę parowania (brak potwierdzenia z serwera)", "info");
+      } else if (meta.kind === "pair-accept") {
+        setStatus(
+          "Sparowano" +
+            (meta.contactName ? ": " + meta.contactName : "") +
+            " — porównaj kod bezpieczeństwa (brak potwierdzenia z serwera)",
+          "info"
+        );
+      } else {
+        setStatus("Żądanie wysłane (brak potwierdzenia z serwera)", "info");
+      }
+    },
+  });
+
+  const noticedEchoes = new TtlSet({
+    ttlMs: ECHO_NOTICE_TTL_MS,
+    setTimeoutFn: D.setTimeoutFn,
+    clearTimeoutFn: D.clearTimeoutFn,
+  });
+
+  let lastSentAt = -1e15;
+  let lastSentRef = null;
+
+  function noteSent(contactName, entry) {
+    lastSentAt = now();
+    lastSentRef = { contactName: contactName, entry: entry };
+  }
+
+  function appendHistory(c, e) {
+    pushCapped(c.history, e, HISTORY_CAP);
+    emitHistory(c.name);
+  }
+
+  function removeEntry(c, entry) {
+    const i = c.history.indexOf(entry);
+    if (i >= 0) c.history.splice(i, 1);
+    emitHistory(c.name);
+  }
+
+  function reprintLines(recs) {
+    for (const rec of recs) printGame(rec.originalText);
+  }
+
+  function ingestFragment(key, partIdx, partCount, fragment, rec) {
+    reassembly.ingest(key, partIdx, partCount, fragment, rec);
+  }
+
+  // --- odbior: decodeAndDispatch 1:1 (sciezka szybka + petla fallback) ---
+  async function decodeAndDispatch(b32, recs) {
+    let bytes;
+    try {
+      bytes = base32Decode(b32);
+    } catch (err) {
+      reprintLines(recs);
+      return;
+    }
+    const frame = parseFrame2(bytes);
+    if (!frame) {
+      // twarda cesura (ArkSzept v1 pkt. 0): stare ramki PAIR bez caps
+      if ((bytes[0] === 0x01 && bytes.length === 33) || (bytes[0] === 0x02 && bytes.length === 41)) {
+        setStatus("Rozmówca używa starszej wersji pluginu ArkSzept — zaktualizujcie go oboje", "error");
+        return;
+      }
+      reprintLines(recs);
+      return;
+    }
+    const sender = recs.length > 0 ? recs[0].sender : "";
+    const bearer = recs.length > 0 && recs[0].bearer ? recs[0].bearer : "szept";
+    if (frame.type !== "msg") {
+      await handleControlFrame2(sender, frame);
+      return;
+    }
+    stirEntropy("msg");
+    const primary = sender !== "" ? findContactCi(sender) : null;
+    let desync = false;
+    let desyncContact = null;
+    if (primary) {
+      const r = await primary.machine.session.open(bytes);
+      if (r.kind === "ok") {
+        dispatchInner(primary, r.inner, sender, r.counter, bearer, recs.length);
+        return;
+      }
+      if (r.kind === "dup") return;
+      if (primary.machine.state === "sparowany") {
+        desync = true;
+        desyncContact = primary;
+      }
+    }
+    for (const c of contacts.values()) {
+      if (c === primary) continue;
+      if (!c.machine.session.active && !c.machine.session.grace) continue;
+      const r = await c.machine.session.open(bytes);
+      if (r.kind === "ok") {
+        dispatchInner(c, r.inner, sender !== "" ? sender : c.name, r.counter, bearer, recs.length);
+        return;
+      }
+      if (r.kind === "dup") return;
+      if (c.machine.state === "sparowany") {
+        desync = true;
+        desyncContact = c;
+      }
+    }
+    reprintLines(recs);
+    if (desync) reportDesync(desyncContact);
+  }
+
+  // --- dispatchInner: tekst/wipe/unpair 1:1; glos/obraz = placeholder fali W5 ---
+  function voiceLabelText(durationMs, caption) {
+    const sec = (durationMs / 1000).toFixed(1).replace(".", ",");
+    return "wiadomość głosowa (" + sec + " s)" + (caption ? " — " + caption : "");
+  }
+
+  function imageLabelText(width, height, caption) {
+    return "obraz (" + width + "×" + height + ")" + (caption ? " — " + caption : "");
+  }
+
+  function dispatchInner(contact, inner, sender, counter, bearer, lineCount) {
+    const r = contact.machine.applyInner(inner);
+    if (r.kind === "voice") {
+      // W5: odtwarzanie glosu — tu tylko wpis + notka (semantyka 1:1 z D3)
+      const cap = new TextDecoder().decode(r.voice.caption);
+      appendHistory(contact, {
+        ts: now(),
+        dir: "in",
+        text: voiceLabelText(r.voice.durationMs, cap),
+        bearer: bearer,
+        counter: counter,
+        sessionFp: fp8Hex(contact.machine.fp8),
+        voicePending: true,
+      });
+      if (contact.desync) {
+        contact.desync = false;
+        emitPair(contact.name);
+      }
+      const whoV = sender !== "" ? sender : contact.name;
+      printGame(bearer === "telepatia" ? noticeTelepathy(whoV) : noticeIncoming(whoV));
+      return;
+    }
+    if (r.kind === "image") {
+      // W5: render obrazu — tu tylko wpis + notka
+      const capI = new TextDecoder().decode(r.image.caption);
+      appendHistory(contact, {
+        ts: now(),
+        dir: "in",
+        text: imageLabelText(r.image.width, r.image.height, capI),
+        bearer: bearer,
+        counter: counter,
+        sessionFp: fp8Hex(contact.machine.fp8),
+        imagePending: true,
+      });
+      if (contact.desync) {
+        contact.desync = false;
+        emitPair(contact.name);
+      }
+      const whoI = sender !== "" ? sender : contact.name;
+      printGame(bearer === "telepatia" ? noticeTelepathy(whoI) : noticeIncoming(whoI));
+      return;
+    }
+    if (r.kind === "text") {
+      if (contact.desync) {
+        contact.desync = false;
+        emitPair(contact.name);
+      }
+      appendHistory(contact, {
+        ts: now(),
+        dir: "in",
+        text: r.text,
+        bearer: bearer,
+        ttlSec: r.ttlSec,
+        counter: counter,
+        sessionFp: fp8Hex(contact.machine.fp8),
+      });
+      const who = sender !== "" ? sender : contact.name;
+      printGame(bearer === "telepatia" ? noticeTelepathy(who) : noticeIncoming(who));
+      return;
+    }
+    if (r.kind === "wipe") {
+      contact.history = [];
+      const tsWipe = formatTs(now());
+      appendHistory(contact, {
+        ts: now(),
+        dir: "info",
+        kind: "info",
+        text: "Historia wyczyszczona na żądanie rozmówcy (" + tsWipe + ")",
+      });
+      return;
+    }
+    if (r.kind === "unpair") {
+      appendHistory(contact, {
+        ts: now(),
+        dir: "info",
+        kind: "info",
+        text: "Rozmówca usunął parowanie — klucze sesji skasowane",
+      });
+      emitPair(contact.name);
+      return;
+    }
+    if (r.kind === "delete") {
+      deleteIncoming(contact, r.counters);
+      return;
+    }
+    if (r.kind === "reaction") {
+      reactionIncoming(contact, r.emoji, r.counter);
+      return;
+    }
+    // nieznany typ wewnetrzny: cicho polkniety
+  }
+
+  // Ramka DELETE: nagrobki tylko z BIEZACEJ epoki sesji (straznik fp8)
+  function deleteIncoming(contact, counters) {
+    const fp = fp8Hex(contact.machine.fp8);
+    for (const counter of counters) {
+      const entry = contact.history.find(
+        (e) => e.counter === counter && e.sessionFp === fp && e.dir !== "info"
+      );
+      if (!entry) continue;
+      entry.text = "Wiadomość usunięta przez rozmówcę";
+      entry.deleted = true;
+      delete entry.voice;
+      delete entry.image;
+      entry.reaction = undefined;
+    }
+    emitHistory(contact.name);
+  }
+
+  function reactionIncoming(contact, emoji, counter) {
+    const fp = fp8Hex(contact.machine.fp8);
+    const target = contact.history.find((e) => e.counter === counter && e.sessionFp === fp);
+    if (target) {
+      toggleReactionLocal(target, emoji);
+      emitHistory(contact.name);
+    }
+  }
+
+  function toggleReactionLocal(entry, emoji) {
+    if (entry.reaction === emoji) delete entry.reaction;
+    else entry.reaction = emoji;
+  }
+
+  function reportDesync(c) {
+    printGame(
+      "arkszept: nie można odszyfrować szeptu — klucze obu stron się rozminęły; kliknij „Napraw szyfrowanie” i sparuj ponownie"
+    );
+    if (c) {
+      c.desync = true;
+      appendHistory(c, {
+        ts: now(),
+        dir: "info",
+        kind: "error",
+        text:
+          "Nie można odszyfrować wiadomości — klucze obu stron się rozminęły. Kliknij „Napraw szyfrowanie” i sparuj ponownie.",
+      });
+      emitPair(c.name);
+      setStatus("Klucze obu stron się rozminęły — kliknij „Napraw szyfrowanie”", "error");
+    }
+  }
+
+  // --- ramki kontrolne (PAIR_OFFER / PAIR_ACCEPT / RESET_NOTIFY) 1:1 ---
+  async function handleControlFrame2(sender, frame) {
+    const c = sender !== "" ? findContactCi(sender) : null;
+    if (!c) return;
+    stirEntropy("control");
+    if (frame.type === "offer" && frame.pub) {
+      const r = c.machine.rxOffer(frame.pub, frame.caps);
+      appendHistory(c, { ts: now(), dir: "info", kind: "info", text: "Oferta parowania: " + c.name });
+      if (r.crossed && !r.canAccept) {
+        appendHistory(c, {
+          ts: now(),
+          dir: "info",
+          kind: "info",
+          text: "Obie strony wysłały ofertę naraz — poczekaj, aż rozmówca zaakceptuje Twoją.",
+        });
+      }
+      emitPair(c.name);
+      return;
+    }
+    if (frame.type === "accept" && frame.pub && frame.echo) {
+      const r = await c.machine.rxAccept(frame.pub, frame.echo, frame.caps);
+      if (r.kind === "ignored") return;
+      c.desync = false;
+      appendHistory(c, {
+        ts: now(),
+        dir: "info",
+        kind: r.kind === "repaired" ? "info" : "success",
+        text:
+          r.kind === "repaired"
+            ? "Ponowne parowanie z " + c.name + " — porównaj kod bezpieczeństwa (weryfikacja skasowana)"
+            : "Sparowano: " + c.name + " — porównaj kod bezpieczeństwa",
+      });
+      setStatus("Sparowano: " + c.name + " — porównaj kod bezpieczeństwa", "success");
+      emitPair(c.name);
+      return;
+    }
+    if (frame.type === "reset") {
+      const r = c.machine.rxResetNotify();
+      if (r.kind === "noop") return;
+      c.desync = false;
+      appendHistory(c, {
+        ts: now(),
+        dir: "info",
+        kind: "info",
+        text: "Rozmówca naprawił szyfrowanie — parowanie i klucze skasowane, sparujcie ponownie",
+      });
+      emitPair(c.name);
+    }
+  }
+
+  // --- kontekstowe bledy wysylki (okno po wlasnej wysylce) 1:1 ---
+  function handleSendError(errKind) {
+    if (!lastSentRef || now() - lastSentAt > SEND_ERROR_WINDOW_MS) return false;
+    const contactName = lastSentRef.contactName;
+    const entry = lastSentRef.entry;
+    const ctrl = lastSentRef.ctrl;
+    const resolve = lastSentRef.resolve;
+    lastSentRef = null;
+    if (ctrl && CTRL_ERROR_MSGS[ctrl]) {
+      setStatus(CTRL_ERROR_MSGS[ctrl] + contactName, "error");
+      if (resolve) resolve(false);
+      return true;
+    }
+    if (entry) entry.status = "failed";
+    for (const [id, p] of pendingSends) {
+      if (p.entry === entry) {
+        D.clearTimeoutFn(p.timer);
+        pendingSends.delete(id);
+        if (p.onDone) p.onDone();
+      }
+    }
+    const msg = SEND_ERROR_MSGS[errKind];
+    const c = contacts.get(contactName);
+    if (c) appendHistory(c, { ts: now(), dir: "info", kind: "error", text: msg });
+    setStatus(msg, "error");
+    return true;
+  }
+
+  // --- echo nadawcy ("Szepczesz do X: ..." / "Myslisz do X: ...") 1:1 ---
+  function handleEcho(tRaw, echoTargetRaw, bearer) {
+    const tRawT = trimEdges(tRaw);
+    const tUpper = tRawT.toUpperCase();
+    if (tUpper.indexOf(MARKER2) !== 0) return { action: "pass" };
+    stirEntropy("echo");
+
+    if (tUpper.length >= 9) {
+      const msgId = tUpper.slice(6, 9);
+      const echoTarget = echoTargetRaw || "";
+      if (controlEcho.matchEcho(ctlKey(msgId))) {
+        noticedEchoes.add(msgId);
+        return { action: "mask" };
+      }
+      const pKey = resolvePendingKey(msgId, echoTarget);
+      const pending = pKey ? pendingSends.get(pKey) : undefined;
+      if (pending && pKey) {
+        D.clearTimeoutFn(pending.timer);
+        pendingSends.delete(pKey);
+        pending.entry.status = "delivered";
+        emitHistory(pending.contactName);
+        noticedEchoes.add(msgId);
+        const echoTargetT = trimEdges(echoTarget);
+        printGame(bearer === "telepatia" ? noticeTelepathyEcho(echoTargetT) : noticeEcho(echoTargetT));
+        if (pending.onDone) pending.onDone();
+        return { action: "mask" };
+      }
+      if (noticedEchoes.has(msgId)) return { action: "mask" };
+    }
+    // obce echo z markerem (nie z tej sesji): zostaje widoczne, pomaranczowo
+    return { action: "replace", text: tRawT };
+  }
+
+  function resolvePendingKey(msgId, echoTarget) {
+    if (echoTarget) {
+      const c = findContactCi(echoTarget);
+      if (c) {
+        const k = pendingKey(c.name, msgId);
+        if (pendingSends.has(k)) return k;
+      }
+    }
+    for (const [k, p] of pendingSends) {
+      if (k.endsWith(":" + msgId)) return k;
+    }
+    return null;
+  }
+
+  // --- wspolna sciezka odbioru szyfrogramu 1:1 ---
+  function ingestIncomingLine(senderRaw, text, bearer) {
+    stirEntropy("in");
+    const hdr = matchHeader2(text);
+    if (hdr.kind === "none") {
+      // jawna wiadomosc od kontaktu z wylaczonym szyfrowaniem: lustrzana do historii
+      const sender = trimEdges(senderRaw);
+      const plain = findContactCi(sender);
+      if (plain && !plain.encryptOut) {
+        appendHistory(plain, { ts: now(), dir: "in", text: text, plain: true });
+      }
+      return { action: "pass" };
+    }
+    if (hdr.kind !== "ok") return { action: "mask" };
+
+    if (bearer === "telepatia" && hdr.partCount > TELEPATHY_MAX_LINES) {
+      printGame(noticeTelepathyInvalid(trimEdges(senderRaw)));
+      return { action: "mask" };
+    }
+
+    const rec = { sender: trimEdges(senderRaw), originalText: text, bearer: bearer };
+    ingestFragment(bufferKey(rec.sender, hdr.msgId), hdr.partIdx, hdr.partCount, hdr.fragment, rec);
+    return { action: "mask" };
+  }
+
+  // --- regexy gry 1:1 (fala F3b: wzorce zweryfikowane na zywej grze) ---
+  const INCOMING_RE = /^(.+?) szepcze do ciebie: (.+)$/;
+  const ECHO_RE = /^Szepczesz do (.+?): (.+)$/;
+  const TELEPATHY_REMOTE_RE = /^W twoim umysle rozbrzmiewa glos ([A-Za-z]+): (.+)$/;
+  const TELEPATHY_LOCAL_RE =
+    /^([A-Za-z]+) koncentruje sie przez chwile, a w twoim umysle rozbrzmiewa (?:jej|jego) glos: (.+)$/;
+  const TELEPATHY_ECHO_RE = /^Myslisz do ([A-Za-z]+): (.+)$/;
+  const ERR_TELEPATHY_RE = /^Slucham\?$/;
+  const ERR_TELEPATHY_OFFLINE_RE = /^Wydaje sie, ze nikt cie nie uslyszal\.$/;
+  const ERR_TELEPATHY_INACTIVE_RE = /^Pomysl sobie \[co\] \?$/;
+  const ERR_WHISPER_RE = /^Szepnij komu co\?$/;
+
+  // onLine: surowa linia (po strip ANSI, z shim-a) -> werdykt dla shim-a.
+  // Shim pyta o KAZDA linie; logika odpowiada pass/mask/replace.
+  function onLine(rawLine) {
+    let line = rawLine;
+    let m;
+
+    m = line.match(INCOMING_RE);
+    if (m) return ingestIncomingLine(m[1], m[2], "szept");
+
+    m = line.match(ECHO_RE);
+    if (m) return handleEcho(m[2], m[1], "szept");
+
+    m = line.match(TELEPATHY_ECHO_RE);
+    if (m) return handleEcho(m[2], m[1], "telepatia");
+
+    m = line.match(TELEPATHY_REMOTE_RE);
+    if (m) {
+      const gen = trimEdges(m[1]);
+      const cands = findByGenitive(gen);
+      const sender = cands.length === 1 ? cands[0].name : gen;
+      return ingestIncomingLine(sender, m[2], "telepatia");
+    }
+
+    m = line.match(TELEPATHY_LOCAL_RE);
+    if (m) return ingestIncomingLine(trimEdges(m[1]), m[2], "telepatia");
+
+    if (ERR_WHISPER_RE.test(line)) return handleSendError("generic") ? { action: "mask" } : { action: "pass" };
+    if (ERR_TELEPATHY_RE.test(line)) return handleSendError("generic") ? { action: "mask" } : { action: "pass" };
+    if (ERR_TELEPATHY_OFFLINE_RE.test(line)) return handleSendError("offline") ? { action: "mask" } : { action: "pass" };
+    if (ERR_TELEPATHY_INACTIVE_RE.test(line)) return handleSendError("inactive") ? { action: "mask" } : { action: "pass" };
+
+    return { action: "pass" };
+  }
+
+  // --- wysylka ramek 1:1 ---
+  function bearerOf(c) {
+    return c.bearer;
+  }
+
+  function bearerCommandFor(bearer, c, payload) {
+    return bearer === "telepatia" ? telepathyCommand(c.genitive, payload) : whisperCommand(c.dative, payload);
+  }
+
+  function missingForms(c, bearer) {
+    const miss = [];
+    if (bearer === "telepatia") {
+      if (c.genitive === "") miss.push("dopełniacz");
+    } else {
+      if (c.dative === "") miss.push("celownik");
+    }
+    return miss;
+  }
+
+  function gateForms(c, bearer, what) {
+    const miss = missingForms(c, bearer);
+    if (miss.length === 0) return true;
+    const msg =
+      "Brakuje form dla " + c.name + ": " + miss.join(", ") +
+      " (" + what + "). Uzupełnij: menu ⋮ → Edytuj kontakt";
+    appendHistory(c, { ts: now(), dir: "info", kind: "error", text: msg });
+    setStatus(msg, "error");
+    return false;
+  }
+
+  async function sendFrameLines(c, frame, msgId, forceBearer) {
+    const bearer = forceBearer || bearerOf(c);
+    let lines;
+    try {
+      lines = armorPayload(frame, msgId);
+    } catch {
+      return { ok: false, reason: "Wiadomość za długa" };
+    }
+    if (bearer === "telepatia" && lines.length > TELEPATHY_MAX_LINES) {
+      return { ok: false, reason: "Za długie na telepatię — skróć albo przełącz nośnik na szept" };
+    }
+    try {
+      for (const line of lines) {
+        await D.sendCommand(bearerCommandFor(bearer, c, line));
+      }
+    } catch (err) {
+      return { ok: false, reason: "Błąd wysyłki" };
+    }
+    return { ok: true };
+  }
+
+  function msgIdOfMsgFrame(frame) {
+    const parsed = parseFrame2(frame);
+    if (parsed && parsed.type === "msg") return msgIdFromCounter(parsed.counter);
+    return "AAA";
+  }
+
+  // --- szept tekstowy (rdzen W2; przeplyw 1:1 z index.ts, render UI w W3) ---
+  async function sendText(name, m) {
+    const c = typeof name === "string" ? contacts.get(name) : name;
+    if (!c) return { ok: false, reason: "Brak kontaktu" };
+    if (!gateForms(c, bearerOf(c), "wysyłka")) return { ok: false, reason: "Brak form" };
+    if (!c.machine.session.active) {
+      setStatus("Brak parowania — kliknij Sparuj", "error");
+      return { ok: false, reason: "Brak parowania" };
+    }
+    if (!c.encryptOut) {
+      // szyfrowanie wylaczone per kontakt: jawny szept 1:1 (bez ramki)
+      await D.sendCommand(bearerCommandFor(bearerOf(c), c, m));
+      appendHistory(c, { ts: now(), dir: "out", text: m, plain: true, bearer: bearerOf(c) });
+      return { ok: true };
+    }
+
+    const ttlSec = loadTtlSec(c.name);
+    const body = new TextEncoder().encode(m);
+    let inner;
+    if (ttlSec !== null) {
+      inner = buildTextTimedInner(ttlSec, m);
+    } else {
+      inner = new Uint8Array(1 + body.length);
+      inner[0] = INNER2_TEXT;
+      inner.set(body, 1);
+    }
+
+    let sealed;
+    try {
+      sealed = await c.machine.session.seal(inner);
+    } catch {
+      setStatus("Błąd szyfrowania", "error");
+      return { ok: false, reason: "Błąd szyfrowania" };
+    }
+    if (!sealed.ok) {
+      setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
+      return { ok: false, reason: sealed.reason };
+    }
+
+    const msgId = msgIdOfMsgFrame(sealed.frame);
+    const result = await sendFrameLines(c, sealed.frame, msgId);
+    if (!result.ok) {
+      setStatus("Błąd wysyłki: " + humanizeSealReason(result.reason), "error");
+      return { ok: false, reason: result.reason };
+    }
+    stirEntropy("send");
+
+    const entry = {
+      ts: now(),
+      dir: "out",
+      text: m,
+      status: "pending",
+      bearer: bearerOf(c),
+    };
+    const sealedFrame = parseFrame2(sealed.frame);
+    if (sealedFrame && sealedFrame.type === "msg") entry.counter = sealedFrame.counter;
+    entry.sessionFp = fp8Hex(c.machine.fp8);
+    if (ttlSec !== null) {
+      entry.ttlSec = ttlSec;
+      entry.revealed = true;
+      entry.expiresAt = now() + ttlSec * 1000;
+    }
+    pushCapped(c.history, entry, HISTORY_CAP);
+    emitHistory(c.name);
+    noteSent(c.name, entry);
+    const contactName = c.name;
+    const pKey = pendingKey(contactName, msgId);
+    const timer = D.setTimeoutFn(() => {
+      const p = pendingSends.get(pKey);
+      if (!p) return;
+      pendingSends.delete(pKey);
+      p.entry.status = "failed";
+      emitHistory(p.contactName);
+      if (p.onDone) p.onDone();
+    }, SEND_ECHO_TIMEOUT_MS);
+    pendingSends.set(pKey, { contactName: contactName, entry: entry, timer: timer });
+    c.unseenCount = 0;
+    setStatus("", "info");
+    return { ok: true };
+  }
+
+  // --- parowanie N/O/P (kliki UI z index.ts przeniesione na metody API) ---
+  async function pair(name) {
+    const c = typeof name === "string" ? contacts.get(name) : name;
+    if (!c) return { ok: false, reason: "Brak kontaktu" };
+    if (!gateForms(c, "szept", "parowanie")) return { ok: false, reason: "Brak form" };
+    if (!hasSubtle()) {
+      setStatus(MSG_NO_WEBCRYPTO, "error");
+      return { ok: false, reason: MSG_NO_WEBCRYPTO };
+    }
+    stirEntropy("pair");
+    let frame;
+    try {
+      frame = c.machine.clickPair().frame;
+    } catch {
+      setStatus(MSG_KEYGEN_FAIL, "error");
+      return { ok: false, reason: MSG_KEYGEN_FAIL };
+    }
+    controlEcho.register(ctlKey("AAA"), { kind: "pair-offer", contactName: c.name });
+    lastSentAt = now();
+    lastSentRef = { contactName: c.name, ctrl: "pair-offer" };
+    const r = await sendFrameLines(c, frame, "AAA", "szept");
+    if (!r.ok) {
+      setStatus("Błąd wysyłki: " + humanizeSealReason(r.reason), "error");
+      return { ok: false, reason: r.reason };
+    }
+    appendHistory(c, { ts: now(), dir: "info", kind: "info", text: "Wysłano ofertę parowania: " + c.name });
+    setStatus("Wysłano ofertę parowania — czekaj na akceptację", "info");
+    emitPair(c.name);
+    return { ok: true };
+  }
+
+  async function accept(name) {
+    const c = typeof name === "string" ? contacts.get(name) : name;
+    if (!c) return { ok: false, reason: "Brak kontaktu" };
+    if (!gateForms(c, "szept", "parowanie")) return { ok: false, reason: "Brak form" };
+    if (!hasSubtle()) {
+      setStatus(MSG_NO_WEBCRYPTO, "error");
+      return { ok: false, reason: MSG_NO_WEBCRYPTO };
+    }
+    stirEntropy("accept");
+    let r;
+    try {
+      r = await c.machine.clickAccept();
+    } catch {
+      setStatus(MSG_KEYGEN_FAIL, "error");
+      return { ok: false, reason: MSG_KEYGEN_FAIL };
+    }
+    if (!r.ok) {
+      setStatus("Błąd wysyłki: " + humanizeSealReason(r.reason), "error");
+      return { ok: false, reason: r.reason };
+    }
+    controlEcho.register(ctlKey("AAA"), { kind: "pair-accept", contactName: c.name });
+    lastSentAt = now();
+    lastSentRef = { contactName: c.name, ctrl: "pair-accept" };
+    const sent = await sendFrameLines(c, r.frame, "AAA", "szept");
+    if (!sent.ok) {
+      setStatus("Błąd wysyłki: " + humanizeSealReason(sent.reason), "error");
+      return { ok: false, reason: sent.reason };
+    }
+    c.desync = false;
+    appendHistory(c, {
+      ts: now(),
+      dir: "info",
+      kind: "success",
+      text: "Sparowano: " + c.name + " — porównaj kod bezpieczeństwa",
+    });
+    setStatus("Sparowano: " + c.name + " — porównaj kod bezpieczeństwa", "success");
+    emitPair(c.name);
+    return { ok: true };
+  }
+
+  async function unpair(name) {
+    const c = typeof name === "string" ? contacts.get(name) : name;
+    if (!c) return { ok: false, reason: "Brak kontaktu" };
+    if (!gateForms(c, "szept", "usunięcie parowania")) return { ok: false, reason: "Brak form" };
+    stirEntropy("unpair");
+    const sealed = await c.machine.clickUnpair();
+    controlEcho.register(ctlKey("AAA"), { kind: "unpair", contactName: c.name });
+    lastSentAt = now();
+    lastSentRef = { contactName: c.name, ctrl: "unpair" };
+    const sent = await sendFrameLines(c, sealed.frame, "AAA", "szept");
+    if (!sent.ok) {
+      setStatus("Błąd wysyłki: " + humanizeSealReason(sent.reason), "error");
+      return { ok: false, reason: sent.reason };
+    }
+    deleteMachineSnapshot(c.name);
+    appendHistory(c, {
+      ts: now(),
+      dir: "info",
+      kind: "info",
+      text: "Usunięto parowanie: " + c.name,
+    });
+    setStatus("Usunięto parowanie: " + c.name, "info");
+    emitPair(c.name);
+    return { ok: true };
+  }
+
+  // "Napraw szyfrowanie": RESET_NOTIFY (jawny) + teardown po stronie
+  // wysylajacej — rxResetNotify odbiera u rozmowcy.
+  async function repair(name) {
+    const c = typeof name === "string" ? contacts.get(name) : name;
+    if (!c) return { ok: false, reason: "Brak kontaktu" };
+    if (!gateForms(c, "szept", "naprawa szyfrowania")) return { ok: false, reason: "Brak form" };
+    stirEntropy("repair");
+    const r = c.machine.clickResetNotify();
+    const sent = await sendFrameLines(c, r.frame, "AAA", "szept");
+    if (!sent.ok) {
+      setStatus("Błąd wysyłki: " + humanizeSealReason(sent.reason), "error");
+      return { ok: false, reason: sent.reason };
+    }
+    c.desync = false;
+    deleteMachineSnapshot(c.name);
+    appendHistory(c, {
+      ts: now(),
+      dir: "info",
+      kind: "info",
+      text: "Naprawiono szyfrowanie — parowanie i klucze skasowane, sparuj ponownie: " + c.name,
+    });
+    setStatus("Naprawiono szyfrowanie — sparuj ponownie: " + c.name, "info");
+    emitPair(c.name);
+    return { ok: true };
+  }
+
+  // --- TTL (F9) ---
+  function loadTtlSec(contactName) {
+    try {
+      const raw = storageGet(ttlKey(contactName));
+      if (raw === null) return null;
+      const v = Number(raw);
+      return TTL_PRESETS.indexOf(v) >= 0 && v > 0 ? v : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveTtlSec(contactName, sec) {
+    if (sec === null) storageRemove(ttlKey(contactName));
+    else storageSet(ttlKey(contactName), String(sec));
+  }
+
+  function sweepExpired() {
+    const t = now();
+    for (const c of contacts.values()) {
+      const hasTimed = c.history.some((e) => e.expiresAt !== undefined && e.expiresAt !== null);
+      if (!hasTimed) continue;
+      const before = c.history.length;
+      c.history = c.history.filter((e) => !(e.expiresAt != null && e.expiresAt <= t));
+      if (c.history.length !== before) {
+        c.unseenCount = Math.min(c.unseenCount, c.history.length);
+        emitHistory(c.name);
+      }
+    }
+  }
+
+  // --- zarzadzanie kontaktami (dostepne dla UI W3 i testow) ---
+  function addContact(nameRaw, genitiveRaw, dativeRaw) {
+    const name = normalizeName(trimEdges(nameRaw));
+    if (!NAME_RE.test(name)) return { ok: false, reason: "Nieprawidłowe imię" };
+    const genitive =
+      typeof genitiveRaw === "string" && NAME_RE.test(trimEdges(genitiveRaw))
+        ? trimEdges(genitiveRaw).toLowerCase()
+        : "";
+    const dative =
+      typeof dativeRaw === "string" && NAME_RE.test(trimEdges(dativeRaw))
+        ? trimEdges(dativeRaw).toLowerCase()
+        : "";
+    if (contacts.has(name)) {
+      const c = contacts.get(name);
+      c.genitive = genitive;
+      c.dative = dative;
+    } else {
+      contacts.set(name, newContact(name, genitive, dative, "szept"));
+    }
+    saveContacts();
+    emitContacts();
+    return { ok: true, contact: contacts.get(name) };
+  }
+
+  function removeContact(name) {
+    const c = contacts.get(name);
+    if (!c) return { ok: false, reason: "Brak kontaktu" };
+    contacts.delete(name);
+    deleteMachineSnapshot(name);
+    saveContacts();
+    emitContacts();
+    return { ok: true };
+  }
+
+  function setBearer(name, bearer) {
+    const c = contacts.get(name);
+    if (!c) return { ok: false, reason: "Brak kontaktu" };
+    c.bearer = bearer === "telepatia" ? "telepatia" : "szept";
+    emitContacts();
+    return { ok: true };
+  }
+
+  function setEncryptOut(name, on) {
+    const c = contacts.get(name);
+    if (!c) return { ok: false, reason: "Brak kontaktu" };
+    c.encryptOut = on !== false;
+    emitContacts();
+    return { ok: true };
+  }
+
+  function setDisappearing(name, sec) {
+    if (contacts.get(name)) saveTtlSec(name, sec);
+  }
+
+  // --- komendy gracza (bramka Input.send w shim-ie) ---
+  // 1:1 z Dargoth: /arkszept otwiera panel. Panel jest w W3 — do tego czasu
+  // komenda drukuje notke o stanie (zero logiki ponad wzorzec).
+  function onCommand(cmd) {
+    if (!ALIAS_REGEX.test(cmd)) return false;
+    printGame("arkszept: panel ustawień jest budowany w fali W3 — parowanie i wysyłka dostępne przez panel (Dargoth) / API testowe.");
+    return true;
+  }
+
+  // --- init 1:1 z koncowki init() index.ts (bez UI) ---
+  function init() {
+    if (!hasSubtle()) {
+      setStatus(MSG_NO_WEBCRYPTO, "error");
+    }
+    entropyPool = new EntropyPool2({
+      persist: persistEntropySnapshot,
+      snapshot: loadEntropySnapshot(),
+    });
+    keygenAsync = makeKeygen2({ randomBytes: randomBytesCsprng, pool: entropyPool });
+    void refillSpareKeyPair();
+    loadContacts();
+    emitContacts();
+  }
+
+  function persistEntropySnapshot(snapshot) {
+    try {
+      return storageSet(
+        entropyStorageKey(),
+        JSON.stringify({
+          pool: snapshot.pool ? bytesToB64(snapshot.pool) : null,
+          events: snapshot.events,
+          draws: snapshot.draws,
+        })
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function loadEntropySnapshot() {
+    try {
+      const raw = storageGet(entropyStorageKey());
+      if (!raw) return undefined;
+      const p = JSON.parse(raw);
+      if (!p || typeof p !== "object") return undefined;
+      const poolBytes = asU8(p.pool);
+      if (!poolBytes || poolBytes.length !== 32) return undefined;
+      const events = Number(p.events);
+      const draws = Number(p.draws);
+      return {
+        pool: poolBytes,
+        events: Number.isFinite(events) ? events : 0,
+        draws: Number.isFinite(draws) ? draws : 0,
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
+  function destroy() {
+    for (const [, p] of pendingSends) D.clearTimeoutFn(p.timer);
+    pendingSends.clear();
+    for (const obj of [controlEcho, noticedEchoes, reassembly]) {
+      if (obj && typeof obj.destroy === "function") obj.destroy();
+    }
+  }
+
+  return {
+    onLine: onLine,
+    onCommand: onCommand,
+    sendText: sendText,
+    pair: pair,
+    accept: accept,
+    unpair: unpair,
+    repair: repair,
+    addContact: addContact,
+    removeContact: removeContact,
+    setBearer: setBearer,
+    setEncryptOut: setEncryptOut,
+    setDisappearing: setDisappearing,
+    getContact: (name) => contacts.get(name) || null,
+    listContacts: () => Array.from(contacts.keys()),
+    sweepExpired: sweepExpired,
+    init: init,
+    destroy: destroy,
+  };
+}

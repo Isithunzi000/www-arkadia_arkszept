@@ -24,6 +24,7 @@ PKG = "arkadia_arkszept"
 FILES = [
     "arkszept.js",
     "arkszept_main.js",
+    "arkszept_logic.js",
     "manifest.json",
     "wire.js",
     "vos.js",

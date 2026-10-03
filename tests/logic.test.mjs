@@ -1,0 +1,196 @@
+// Fala W2 (2026-10-03): logika pluginu (arkszept_logic.js) — dowod
+// wymiany www<->www po drucie 1:1 z protokolem Dargoth: parowanie
+// N/O/P (PAIR_OFFER/PAIR_ACCEPT), szept zaszyfrowany, echa serwera,
+// bledy kontekstowe, TTL, persistencja snapshotow.
+//
+// Dwie instancje logiki (A i B) na wspolnej "grze": komendy z sendCommand
+// A laduja jako linie u B (i odwrotnie) — dokladnie tak, jak na drucie.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createArkszeptLogic } from "../src/arkadia_arkszept/arkszept_logic.js";
+
+// --- fabryka instancji z pamieciowym storage i zlapanymi komendami ---
+function makeLogic(charName, sharedStorage) {
+  const storage = sharedStorage || new Map();
+  const sent = [];
+  const printed = [];
+  const events = [];
+  const timers = [];
+  const logic = createArkszeptLogic({
+    sendCommand: async (cmd) => { sent.push(cmd); },
+    printLine: (text) => { printed.push(text); },
+    storageGet: (k) => (storage.has(k) ? storage.get(k) : null),
+    storageSet: (k, v) => { storage.set(k, String(v)); return true; },
+    storageRemove: (k) => { storage.delete(k); },
+    currentChar: () => charName,
+    setTimeoutFn: (cb, ms) => { const t = { cb, ms, dead: false }; timers.push(t); return t; },
+    clearTimeoutFn: (t) => { if (t) t.dead = true; },
+    randomBytes: (n) => globalThis.crypto.getRandomValues(new Uint8Array(n)),
+    cryptoSubtle: globalThis.crypto.subtle,
+    onEvent: (name, payload) => { events.push({ name, payload }); },
+  });
+  logic.init();
+  return { logic, storage, sent, printed, events, timers };
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 20));
+
+// komenda "szepnij <forma> <payload>" -> linia nadawcy u odbiorcy
+function payloadOf(cmd) {
+  const i = cmd.lastIndexOf(" ");
+  return cmd.slice(i + 1);
+}
+
+// dostarcz ostatnia wyslana ramke z jednej strony do drugiej jako linia gry
+async function deliver(lastCmd, receiverLogic, senderName, re) {
+  const payload = payloadOf(lastCmd);
+  const verdict = receiverLogic.onLine(re.replace("<P>", payload));
+  await tick();
+  return verdict;
+}
+
+// Para gotowa do testow: kontakty dodane, sparowane w obie strony.
+async function makePaired() {
+  const A = makeLogic("adal");
+  const B = makeLogic("boria");
+  await tick(); // spare keypair z init (async) musi byc gotowe
+  A.logic.addContact("Boria", "borii", "borii");
+  B.logic.addContact("Adal", "adala", "adali");
+
+  const r1 = await A.logic.pair("Boria");
+  assert.equal(r1.ok, true, "oferta A->B");
+  const offerCmd = A.sent[A.sent.length - 1];
+  // echo serwera oferty u nadawcy (realny drut: serwer odsyla linie echa)
+  const vEchoOffer = A.logic.onLine("Szepczesz do Boria: " + payloadOf(offerCmd));
+  assert.equal(vEchoOffer.action, "mask", "echo oferty znika u nadawcy");
+  const v1 = await deliver(offerCmd, B.logic, "Adal", "Adal szepcze do ciebie: <P>");
+  assert.equal(v1.action, "mask", "szyfrogram oferty znika u odbiorcy");
+  assert.ok(
+    B.logic.getContact("Adal").history.some((e) => e.text === "Oferta parowania: Adal"),
+    "oferta w historii B"
+  );
+
+  const r2 = await B.logic.accept("Adal");
+  assert.equal(r2.ok, true, "akceptacja B->A");
+  const acceptCmd = B.sent[B.sent.length - 1];
+  const vEchoAccept = B.logic.onLine("Szepczesz do Adal: " + payloadOf(acceptCmd));
+  assert.equal(vEchoAccept.action, "mask", "echo akceptacji znika u B");
+  const v2 = await deliver(acceptCmd, A.logic, "Boria", "Boria szepcze do ciebie: <P>");
+  assert.equal(v2.action, "mask", "szyfrogram akceptacji znika u A");
+  assert.equal(A.logic.getContact("Boria").machine.state, "sparowany", "A sparowany");
+  assert.equal(B.logic.getContact("Adal").machine.state, "sparowany", "B sparowany");
+  return { A, B };
+}
+
+test("parowanie N/O/P: oferta + akceptacja = sesja obustronna", async () => {
+  const { A, B } = await makePaired();
+  assert.equal(A.logic.getContact("Boria").machine.session.active, true);
+  assert.equal(B.logic.getContact("Adal").machine.session.active, true);
+  // snapshot maszyn utrwalony (WIRE-v2 pkt. 11)
+  const keys = [...A.storage.keys()].filter((k) => k.includes("arkszept.v2.machine"));
+  assert.ok(keys.length >= 1, "snapshot maszyny w storage: " + A.storage.size);
+});
+
+test("szept zaszyfrowany A->B: odbiorca deszyfruje, nadawca dostaje echo", async () => {
+  const { A, B } = await makePaired();
+  const sentBefore = A.sent.length;
+  const r = await A.logic.sendText("Boria", "tajny tekst testowy");
+  assert.equal(r.ok, true);
+  assert.ok(A.sent.length > sentBefore, "ramka poszla na drut");
+
+  // echo serwera u nadawcy: "Szepczesz do Boria: <ramka>" -> mask + notka
+  const echoPayload = payloadOf(A.sent[A.sent.length - 1]);
+  const vEcho = A.logic.onLine("Szepczesz do Boria: " + echoPayload);
+  assert.equal(vEcho.action, "mask");
+  const entryA = A.logic.getContact("Boria").history.filter((e) => e.dir === "out").pop();
+  assert.equal(entryA.status, "delivered", "echo = delivered");
+  assert.ok(A.printed.some((t) => t.includes("Boria")), "notka echa nadawcy");
+
+  // odbiorca: kazda linia ramki trafia jako szept od nadawcy
+  const frames = A.sent.slice(sentBefore);
+  for (const cmd of frames) {
+    const v = await deliver(cmd, B.logic, "Adal", "Adal szepcze do ciebie: <P>");
+    assert.equal(v.action, "mask", "szyfrogram znika u odbiorcy");
+  }
+  const entryB = B.logic.getContact("Adal").history.filter((e) => e.dir === "in").pop();
+  assert.equal(entryB.text, "tajny tekst testowy", "deszyfrowana tresc 1:1");
+  assert.ok(B.printed.some((t) => t.includes("Adal")), "notka odbioru");
+});
+
+test("obce echo z markerem (nie z tej sesji): replace, zostaje widoczne", async () => {
+  const { A } = await makePaired();
+  const markerEcho = "Szepczesz do Boria: 123ABDXYZ01DUMMYDUMMYDUMMY";
+  const v = A.logic.onLine(markerEcho);
+  assert.equal(v.action, "replace");
+  assert.equal(typeof v.text, "string");
+});
+
+test("jawny szept od kontaktu z wylaczonym szyfrowaniem: pass + lustrzany wpis", async () => {
+  const { A, B } = await makePaired();
+  B.logic.setEncryptOut("Adal", false);
+  const v = B.logic.onLine("Adal szepcze do ciebie: jawny tekst bez szyfrowania");
+  assert.equal(v.action, "pass", "linia zostaje w grze");
+  const entry = B.logic.getContact("Adal").history.filter((e) => e.plain).pop();
+  assert.equal(entry.text, "jawny tekst bez szyfrowania", "tresc lustrzana do historii");
+});
+
+test("blad gry w oknie wysylki: mask + wpis failed; poza oknem: pass", async () => {
+  const { A } = await makePaired();
+  await A.logic.sendText("Boria", "kolejny tajny");
+  const vIn = A.logic.onLine("Szepnij komu co?");
+  assert.equal(vIn.action, "mask", "blad w oknie zjada linie");
+  const entry = A.logic.getContact("Boria").history.filter((e) => e.dir === "out").pop();
+  assert.equal(entry.status, "failed", "wpis failed po kontekstowym bledzie");
+  const vOut = A.logic.onLine("Szepnij komu co?");
+  assert.equal(vOut.action, "pass", "poza oknem zero reakcji");
+});
+
+test("telepatia zdalna: rozbrzmiewa glos <dopelniacz> -> kontakt po indeksie odwrotnym", async () => {
+  const { A, B } = await makePaired();
+  B.logic.setBearer("Adal", "telepatia");
+  const sentBefore = B.sent.length;
+  const r = await B.logic.sendText("Adal", "telepatyczna tajemnica");
+  assert.equal(r.ok, true);
+  // komenda telepatii: pomysl do <dopelniacz>
+  assert.ok(B.sent[B.sent.length - 1].startsWith("pomysl do adala "), "komenda telepatii: " + B.sent[B.sent.length - 1]);
+  const frames = B.sent.slice(sentBefore);
+  for (const cmd of frames) {
+    const v = await deliver(cmd, A.logic, "Boria", "W twoim umysle rozbrzmiewa glos borii: <P>");
+    assert.equal(v.action, "mask");
+  }
+  const entry = A.logic.getContact("Boria").history.filter((e) => e.dir === "in").pop();
+  assert.equal(entry.text, "telepatyczna tajemnica");
+});
+
+test("persistence: nowa instancja na tym samym storage widzi kontakt i sesje", async () => {
+  const { A } = await makePaired();
+  const A2 = makeLogic("adal", A.storage);
+  await tick();
+  A2.logic.init();
+  const c = A2.logic.getContact("Boria");
+  assert.ok(c, "kontakt przywrocony");
+  assert.equal(c.machine.state, "sparowany", "stan maszyny przywrocony");
+  assert.equal(c.machine.session.active, true, "sesja aktywna po resecie klienta");
+});
+
+test("TTL: znikajaca wiadomosc dostaje expiresAt i znika po sweepie", async () => {
+  const { A, B } = await makePaired();
+  A.logic.setDisappearing("Boria", 30);
+  await A.logic.sendText("Boria", "paragon na 30 s");
+  const entry = A.logic.getContact("Boria").history.filter((e) => e.dir === "out").pop();
+  assert.equal(entry.ttlSec, 30);
+  assert.ok(entry.expiresAt > Date.now(), "liczy od wyslania");
+  entry.expiresAt = Date.now() - 1;
+  A.logic.sweepExpired();
+  assert.ok(
+    !A.logic.getContact("Boria").history.some((e) => e.text === "paragon na 30 s"),
+    "sweep zabral wygasly wpis"
+  );
+});
+
+test("/arkszept w W2: komenda zjedzona, notka o panelu w W3", async () => {
+  const A = makeLogic("adal");
+  assert.equal(A.logic.onCommand("/arkszept"), true);
+  assert.ok(A.printed.some((t) => t.includes("W3")));
+  assert.equal(A.logic.onCommand("szepnij ktos cos"), false, "poza aliasem nie ruszamy");
+});
