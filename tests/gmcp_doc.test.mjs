@@ -72,3 +72,13 @@ test('parametry Char.State kompletne (11 pól)', () => {
     assert.ok(doc.includes(`- \`${p}\``), `brak parametru Char.State ${p}`);
   }
 });
+
+// Pole `desc` NIE jest wymienione w spec forum t=740, ale jest na drucie —
+// konsumują je oba klienty (interfejs ObjectData w Dargothu, Game.data.
+// objects.descs w www). Dokument referencyjny musi to uzupełniać.
+test('Objects.Data: pole `desc` udokumentowane (luka specu forum)', () => {
+  assert.ok(
+    doc.includes('- `desc`'),
+    'brak parametru Objects.Data `desc` — obecny na drucie, nieudokumentowany w spec forum'
+  );
+});

@@ -246,6 +246,12 @@ Dane przesyłane są za pomocą dwóch typów wiadomości:
   (lub wszystkie, jeśli obiekt pojawił się na lokacji). Parametry to:
   - `living` — BOOLEAN, czy obiekt to istota żywa; na tę chwilę zawsze
     tak, należy to jednak sprawdzać, bo kiedyś może to ulec zmianie
+  - `desc` — STRING, krótki opis obiektu (wyświetlana nazwa); **pole
+    nie jest wymienione w spec forum t=740, ale jest obecne na
+    drucie** — konsumują je oba klienty (interfejs `ObjectData.desc`
+    w źródłach Dargotha, `Game.data.objects.descs` w kliencie www,
+    zweryfikowane 2026-10-03 w `client.min.js`); plugin rp używa go
+    jako nazwy przy celowaniu multicastu
   - `avatar` — BOOLEAN, czy obiekt to postać gracza
   - `hp` — INTEGER, od 0 do 6, poziom kondycji
   - `enemy` — BOOLEAN, czy obiekt jest wrogiem w walce postaci gracza

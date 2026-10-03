@@ -63,3 +63,33 @@ test('ANSI: strip przed matchem, kolor whisper po dekrypcji', () => {
     'kolor whisper z Char.Colors musi wracać na odszyfrowany tekst'
   );
 });
+
+// Domknięcia analizą 2026-10-03 (pełna weryfikacja w kodzie: plugin rp
+// index.ts:4785-4797, TeamManager/ObjectManager Dargotha, client.min.js www):
+// celowanie multicastu nie jest już "do weryfikacji w W4" — ma zapisany
+// design; e2e bez prawdziwych kont jest decyzją wiążącą.
+test('multicast: źródło danych domknięte designem, nie odłożone', () => {
+  assert.ok(
+    plan.includes('Objects.Nums') && plan.includes('Objects.Data'),
+    'shim musi zbierać ramki Objects.Nums/Objects.Data (potwierdzone w client.min.js www)'
+  );
+  assert.ok(
+    /własny stan/.test(plan),
+    'shim utrzymuje własny stan team/lokacja (nie czyta Game.data klienta)'
+  );
+  assert.ok(
+    !plan.includes('weryfikacji źródła danych w W4'),
+    'multicast nie może być nadal "do weryfikacji w W4" — analiza wykonana 2026-10-03'
+  );
+});
+
+test('e2e wyłącznie syntetyczne — zero prawdziwych kont', () => {
+  assert.ok(
+    /syntetyczn/.test(plan),
+    'e2e ma być syntetyczne (mock-websocket/fake-serwer)'
+  );
+  assert.ok(
+    /bez prawdziwych kont/.test(plan),
+    'prawdziwe konta i automatyczne logowanie zabronione regulaminem gry'
+  );
+});

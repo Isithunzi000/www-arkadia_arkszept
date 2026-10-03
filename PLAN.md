@@ -26,7 +26,19 @@ skorygowane — 8047 linii / 234 testy node, wektory = zależność testów;
 sekcja 6.5: harness scenariuszowy dargoth-testy — 249 przypadków
 przechodzi na www, macierz w dargoth-testy obok truwer-parity,
 zabezpieczenia minut Actions)
-Status planu: do akceptacji — **bez zielonego światła nie powstaje żadna linia kodu pluginu**
+Aktualizacja 2026-10-03 (fala W0): celowanie multicastu domknięte
+analizą w kodzie (rp index.ts:4785–4797 + TeamManager/ObjectManager
+Dargotha + client.min.js www — klient www sam parsuje
+`Objects.Nums`/`Objects.Data`; §3.3 z pełnym designem shimowego
+własnego stanu, źródło danych nie jest już "do weryfikacji w W4");
+e2e ustalone jako wyłącznie syntetyczne, bez prawdziwych kont
+(regulamin gry zabrania automatycznego logowania; §6.3). Strażnicy:
+`tests/test_plan.mjs` (red→green: 2/7 FAIL na starym planie),
+`tests/test_gmcp_doc.mjs` (red→green: 1/7 FAIL — pole `desc`
+dopisane do `Objects.Data`, obecne na drucie, nieudokumentowane
+w spec forum t=740).
+Status planu: W0 zaakceptowane zielonym światłem 2026-10-03 —
+**kolejne fale wymagają osobnego zielonego światła**
 
 ## 1. Cel i zakres
 
@@ -168,7 +180,7 @@ się da); wymieniane są wyłącznie adaptery IO.
 | adaptery audio Dargotha | `getUserMedia` + Web Audio | adapter minimalny: index.ts już używa browser-native (`AudioContext` ×10, `MediaRecorder` ×7, `getUserMedia` — zweryfikowane); vos.js już izoluje kodeki |
 | WebCrypto Dargoth | `crypto.subtle` (wire.js ma `createWebCryptoCrypt`) | adapter już istnieje |
 | `colors.fromHex` ×2 (output.print pomarańczowy, colorWhole) | stały kolor CSS w panelu | adapter trywialny — niewymieniony wcześniej, dopisany po audycie |
-| `team.getMembers` + `objects.getObjectsOnLocation` ×1 (celowanie multicastu) | dane GMCP room/team klienta www | oba za guardem (`apiRef && apiRef.team ? … : []`) — legalna degradacja do `[]`; adapter opcjonalny, wymaga weryfikacji źródła danych w W4 |
+| `team.getMembers` + `objects.getObjectsOnLocation` ×1 (celowanie multicastu, rp index.ts:4785–4797) | shim zbiera ramki `Objects.Nums`/`Objects.Data` w hooku `Gmcp.parse_option_subnegotiation` i utrzymuje **własny stan** (port ~80 linii wycinka TeamManager/ObjectManager Dargotha: nums = replace, data = merge per id, `team===true` wchodzi z `desc`, `team===false` usuwa po mapowaniu id→nazwa) | semantyka 1:1 z Dargoth; bez czytania `Game.data` klienta (ta sama zasada co akumulacja ramek `comm`); guard identyczny jak w rp (`apiRef && apiRef.team ? … : []`) — legalna degradacja do `[]`. Klient www sam parsuje te pakiety do `Game.data.objects` (potwierdzone w client.min.js), więc dane na drucie są; źródło danych **domknięte analizą 2026-10-03**, design + testy (jednostkowe semantyki stanu + macierz harnessu: istniejące scenariusze multicast dostają drugi silnik) przypisane do W4 |
 
 Cała powierzchnia Dargotha zamknięta w 13 punktach (audyt 2026-10-03):
 9× `triggers.register`, 1× `aliases.register`, 3× `command.send(…, false)`,
@@ -352,9 +364,12 @@ test (ścieżki dostosowane).
   cal/truwer, test akumulacji per `type` na sekwencji ramek z
   rozciętą linią (mid-line split).
 - **W2–W7**: testy modułu logiki (portowane z 6.2) + storage per postać.
-- **E2E**: ręczne scenariusze www↔Dargoth (dwie sesje gry); headless
-  chromium tylko do smoke ładowania (pełny login gry w e2e — decyzja
-  opcjonalna w W1).
+- **E2E**: wyłącznie **syntetyczne** (mock-websocket + fake-serwer
+  harnessu) — **bez prawdziwych kont** i bez automatycznego logowania
+  (zabronione regulaminem gry; decyzja wiążąca 2026-10-03, owner).
+  Headless chromium tylko do smoke ładowania strony bez sesji gry;
+  ręczne scenariusze www↔Dargoth (dwie sesje gry) pozostają testem
+  akceptacyjnym ownera, nie bramką CI.
 
 ### 6.4. Red→green
 
@@ -440,7 +455,7 @@ asercje w obu legach.
 
 ## 9. Tracker
 
-- [ ] W0 scaffold repo (zielone światło: __)
+- [x] W0 scaffold repo (zielone światło: 2026-10-03)
 - [ ] W1 shim drutu (zielone światło: __)
 - [ ] W2 rdzeń tekstowy 1:1 (zielone światło: __)
 - [ ] W3 UI panelu (zielone światło: __)
