@@ -1,0 +1,120 @@
+# ArkSzept v2 — ratchet symetryczny (PFS per wiadomość)
+
+Wersja dokumentu: 1.1 (2026-09-28)
+Status: normatywny — zatwierdzony 2026-09-28 (decyzja ownera: zero
+kompatybilności wstecznej, ratchet twardo obowiązkowy).
+
+**Stan implementacji (2026-10-02, aktualny plugin 4.0.2):** zrealizowane
+i zwolnione — fale W1–W4 zamknięte: rdzeń ratcheta w wire.js (plugin
+3.9.0, rp `a3ee207`), mirror `arkadia-dargoth-testy` + wektory
+ratcheta w Lua (32/32), release v3.9.0, macierz e2e 5/5 (chromium,
+firefox, webkit-a/b). 3.9.1 (fala A): kolor IoS bez degradacji do
+szarosci + skala szarości jako opcja, regresja e2e rozrzutu kanałów.
+ArkSzept v1 (`docs/ARKSZEPT-v1.md`) pozostaje zamrożony jako opis
+stanu do pluginu 3.8.3. 4.0.0 (fale W1–W5, spec v1.8 VoS-6linie):
+tiery budżetu głosu 1–6 linii, drabinka z budżetem per tier, cap 30 s
+solo / 10 s multicast (guard V5), cooldown 120 s po wysyłce (V6),
+budżet per noga i plan-wide min(tier, 2) dla solo-tele, złote wektory
+ramki VoS na drucie (4 kodeki × tiery 6/3/2/1). 4.0.1: etykieta
+kodeka per odbiorca w podglądzie głosówki. 4.0.2 (fala naprawcza A1-A7):
+pendingSends pod kluczem kontakt:msgId + namespace ctl: dla echa kontrolek,
+vint EBML powyżej 32 bitów (2**), cap 32767 ms na SimpleBlock, teardown
+stanu multicastu w destroy(), walidacja Reassembler przed buforem,
+rotacja EntropyPool przy draw — wiersz „Do:" pokazuje
+per wariant „odbiorcy: kodek (N linii/linie/linii)", warianty łączone
+„ · " (plan zbiorczy pkt 2; meta zbiorcza „jakość: ..." bez zmian).
+
+Zmiany v1.1 (2026-09-28, fala A1 — korekty z audytu przyrostowego):
+stan implementacji zaktualizowany po zamknięciu W2–W4; w pkt 6.7.5
+i 6.8.2 doprecyzowana jawna formuła kroków odtworzenia
+(`steps = licznik − max(lastRecv, 0)`).
+
+## 0. Zakres i relacja do v1
+
+ArkSzept v2 = ArkSzept v1 + jedna zmiana kryptograficzna: **ratchet
+symetryczny (hash-chain) na kluczach kierunkowych sesji**. Zmieniają
+się wyłącznie reguły życia klucza w warstwie sesji (`seal` nadawcy,
+`open` odbiorcy). Format ramki MSG, HKDF, X25519, SAS, caps, storage
+i UX pozostają bez zmian. Funkcje wolne `encryptMsg2`/`decryptMsg2`
+NIE ulegają zmianie — każdy wektor złoty v1 (TV) pozostaje ważny,
+bo wiadomość o liczniku 0 szyfrowana jest kluczem wyprowadzonym
+dokładnie jak w v1 (pkt 6.7.2).
+
+## 6.7. Ratchet symetryczny — reguły (normatywne)
+
+1. **Definicja.** `k_0` = klucz kierunkowy z pkt 6.2 v1 (kLO2HI albo
+   kHI2LO). Każdy kolejny: `k_{n+1} = SHA256(k_n)`. Ratchet idzie
+   niezależnie w każdym kierunku.
+2. **Bit-identyczność startu.** Wiadomość o liczniku `n` szyfrowana
+   jest kluczem `k_n`. Zatem pierwsza wiadomość kierunku (licznik 0)
+   jest bit-identyczna z v1 — wektory złote v1 zostają w mocy, a
+   para sparowanych klientów v2 wymienia pierwszą wiadomość tak,
+   jak gdyby oboje byli na v1.
+3. **Lokalizacja.** Ratchet żyje wyłącznie w Session2: `seal` po
+   stronie nadawcy, `open` po stronie odbiorcy. `encryptMsg2` /
+   `decryptMsg2` pozostają czyste i bezstanowe — biorą klucz
+   bieżący jako argument, nie wiedzą o łańcuchu.
+4. **Nadawca (seal).** Szyfruj bieżącym kSend; potem
+   `kSend ← SHA256(kSend)`, `nextSend ← nextSend + 1`; PERSIST
+   obu pól przed wysyłką; przy błędzie zapisu rollback obu pól
+   i przerwij wysyłkę (reguła 6.4 v1 zostaje w mocy, rozszerzona
+   o klucz).
+5. **Odbiorca (open).** `licznik ≤ lastRecv` → **dup, bez
+   deszyfracji** (klasyfikacja wyłącznie po liczniku — reguła twarda,
+   inaczej niż w v1, gdzie dup wykrywano po sukcesie deszyfracji).
+   Klucz `kRecv` trzyma klucz **ostatnio zaakceptowanego** licznika
+   (po akceptacji `c`: `kRecv = k_c`; dla `lastRecv = −1` jest to
+   `k_0` licznika 0). Liczba kroków odtworzenia:
+   `steps = licznik − max(lastRecv, 0)` (na starcie łańcucha, gdy
+   jeszcze nic nie zaakceptowano: `steps = licznik`).
+   `steps > MAX_SKIP` → odrzut (badtag). W przeciwnym razie kandydat =
+   `SHA256^steps(kRecv)`; deszyfruj kandydatem; sukces →
+   `kRecv ← kandydat`, `lastRecv ← licznik`, PERSIST; porażka → badtag
+   bez zmiany stanu.
+6. **MAX_SKIP = 4096.** Licznik jest jawny w ramce, więc koszt
+   nadrobienia luki jest ograniczony z góry i ponosi go wyłącznie
+   odbiorca jednym wywołaniem ratchetForward; ponad limit — odrzut.
+   To jedyny kosztowny punkt odbioru i jest twardo boundowany.
+7. **Grace × ratchet.** Grace (pkt 6.6 v1) przechowuje końcówkę
+   poprzedniego łańcucha jako parę `{kRecv, lastRecv}`. Odebrana
+   MSG: najpierw reguły bieżącego łańcucha (pkt 5); przy złym tagu —
+   próba w grace z własnym lastRecv. Sukces w grace winduje łańcuch
+   grace do przodu w RAM, bez persistu i bez aktualizacji bieżącego
+   lastRecv. Po restarcie klienta grace nie istnieje (jak w v1).
+8. **Forward secrecy.** Kompromitacja `k_n` nie odsłania wiadomości
+   o licznikach `< n` (jednokierunkowość SHA256). Brak future secrecy
+   (Double Ratchet) — świadomie odłożony; model zagrożeń z pkt 1 v1
+   (pasywny czytelnik serwera) pozostaje w mocy bez zmian.
+9. **Bezwarunkowość.** Ratchet obowiązuje zawsze: brak negocjacji, brak bitu caps, brak fallbacku.
+   Wartość caps pozostaje 0x37
+   (bit6 niewykorzystany) — v2 nie zmienia parowania.
+10. **Co się nie zmienia.** Format ramki MSG (`licznik(8B BE) ‖ ct ‖
+    tag(16B)`), nonce i AAD z pkt 6.3 v1, snapshot storage
+    `{kSend, kRecv, nextSend, lastRecv}` — zero migracji danych.
+    `rekey`/`retireKeys` z democją odbiorczego klucza do grace
+    (pkt 6.6 v1) zostają; grace trzyma końcówkę łańcucha, nie surowy
+    klucz.
+
+## 6.8. Twarde reguły v2 (normatywne, każda testowana)
+
+1. Ratchet obowiązkowy i bezwarunkowy — zero negocjacji, zero
+   fallbacku do v1.
+2. `MAX_SKIP = 4096` — liczba kroków odtworzenia
+   (`licznik − max(lastRecv, 0)`) ponad limit = odrzut (badtag), nigdy
+   próba odtworzenia dłuższego łańcucha.
+3. Dup klasyfikowany wyłącznie po liczniku (`licznik ≤ lastRecv` →
+   dup, bez deszyfracji).
+4. Nadawca: persist przed wysyłką obejmuje klucz i licznik; błąd
+   zapisu = rollback obu pól + przerwana wysyłka.
+5. Odbiorca: commit stanu (`kRecv`, `lastRecv`) wyłącznie po
+   zweryfikowanym tagu; porażka deszyfracji nie zmienia stanu.
+6. Grace: RAM-only, głębokość 1, 120 s; wind forward bez persistu;
+   brak grace po restarcie.
+7. Pierwsza wiadomość kierunku (licznik 0) bit-identyczna z v1 —
+   wektory złote v1 (TV) pozostają ważne bez przeliczania.
+8. `encryptMsg2`/`decryptMsg2` bezstanowe — cała logika łańcucha w
+   Session2; funkcje wolne nie wiedzą o ratchecie.
+9. Storage: kształt snapshotu bez zmian (`kSend`, `kRecv`,
+   `nextSend`, `lastRecv`) — zero migracji danych.
+10. Własność bezpieczeństwa: kompromitacja bieżącego klucza kierunku
+    nie odsłania wcześniejszych wiadomości tego kierunku.
