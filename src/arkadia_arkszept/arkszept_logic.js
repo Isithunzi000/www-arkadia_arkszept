@@ -1292,11 +1292,10 @@ export function createArkszeptLogic(deps) {
   }
 
   // --- komendy gracza (bramka Input.send w shim-ie) ---
-  // 1:1 z Dargoth: /arkszept otwiera panel. Panel jest w W3 — do tego czasu
-  // komenda drukuje notke o stanie (zero logiki ponad wzorzec).
+  // Alias /arkszept: logika tylko zjada komendę; otwarcie panelu robi
+  // warstwa UI (arkszept_main.js, W3) — tak samo jak klik w UI Dargotha.
   function onCommand(cmd) {
     if (!ALIAS_REGEX.test(cmd)) return false;
-    printGame("arkszept: panel ustawień jest budowany w fali W3 — parowanie i wysyłka dostępne przez panel (Dargoth) / API testowe.");
     return true;
   }
 

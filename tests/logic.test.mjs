@@ -191,9 +191,10 @@ test("TTL: znikajaca wiadomosc dostaje expiresAt i znika po sweepie", async () =
   );
 });
 
-test("/arkszept w W2: komenda zjedzona, notka o panelu w W3", async () => {
+test("/arkszept: alias zjedzony przez logike, akcja UI po stronie maina", async () => {
   const A = makeLogic("adal");
   assert.equal(A.logic.onCommand("/arkszept"), true);
-  assert.ok(A.printed.some((t) => t.includes("W3")));
+  // W3: otwarcie panelu robi arkszept_main.js — logika nie drukuje notki
+  assert.equal(A.printed.length, 0, "zero notek z logiki dla aliasu");
   assert.equal(A.logic.onCommand("szepnij ktos cos"), false, "poza aliasem nie ruszamy");
 });

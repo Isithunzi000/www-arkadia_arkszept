@@ -1,26 +1,29 @@
-// arkszept_main.js — punkt wejsciowy modulow ESM arkadia_arkszept (W2).
+// arkszept_main.js — punkt wejsciowy modulow ESM arkadia_arkszept (W2+W3).
 //
 // MV3: skrypt tresci (arkszept.js, klasyczny) wstrzykuje ten plik jako
 // <script type="module"> z URL rozszerzenia (web_accessible_resources;
 // arkadia.rpg.pl nie wysyla CSP). Tu laduje sie graf modulow
 // kryptograficznych 1:1 z repo A (bez zmian w modulach) + logika
-// pluginu (arkszept_logic.js, transliteracja index.ts) i most na shim
-// drutu (window.__arkszept_shim).
+// pluginu (arkszept_logic.js, transliteracja index.ts) + panel UI
+// (arkszept_panel.js, W3) i most na shim drutu (window.__arkszept_shim).
 //
 // Kolejnosc startu: shim (klasyczny) laduje sie jako pierwszy i do
 // momentu rejestracji handlera buforuje ramki comm (fail-open);
 // po zaladowaniu tego modulu bufor jest odtwarzany w kolejnosci.
+//
+// W3: deps.onEvent kieruje zdarzenia prosto do panelu (koniec ring
+// bufferu 50 — konsumentem jest UI); alias /arkszept otwiera panel.
 import * as Wire from "./wire.js";
 import * as Vos from "./vos.js";
 import * as Emoji from "./emoji.js";
 import { createArkszeptLogic } from "./arkszept_logic.js";
+import { createArkszeptPanel } from "./arkszept_panel.js";
 
 const ORANGE_ANSI = "\u001B[38;5;208m";
 const RESET_ANSI = "\u001B[0m";
 
-function depsForPage() {
+function depsForPage(onEventFn) {
   const shim = () => window.__arkszept_shim || null;
-  const lastEvents = [];
   return {
     sendCommand: (cmd) => {
       const s = shim();
@@ -46,20 +49,31 @@ function depsForPage() {
     clearTimeoutFn: (id) => window.clearTimeout(id),
     randomBytes: (n) => window.crypto.getRandomValues(new Uint8Array(n)),
     cryptoSubtle: (window.crypto && window.crypto.subtle) || null,
-    onEvent: (name, payload) => {
-      lastEvents.push({ name, payload, ts: Date.now() });
-      if (lastEvents.length > 50) lastEvents.shift();
-    },
+    onEvent: onEventFn,
   };
 }
 
-const deps = depsForPage();
+// Panel po logice, ale deps.onEvent musi go widziec od pierwszego
+// zdarzenia (init emituje contacts) — forwarder z późnym wiązaniem.
+let panelRef = null;
+const deps = depsForPage((name, payload) => {
+  if (panelRef) panelRef.handleEvent(name, payload);
+});
 const logic = createArkszeptLogic(deps);
+const panel = createArkszeptPanel({ logic, doc: document });
+panelRef = panel;
 logic.init();
 
 // Werdyktownik linii + brama komend: shim pytaja o kazda linie/komende.
 window.__arkszept_on_line__ = (line) => logic.onLine(line);
-window.__arkszept_on_command__ = (cmd) => logic.onCommand(cmd);
+window.__arkszept_on_command__ = (cmd) => {
+  // /arkszept = otwarcie/zamknięcie panelu (akcja UI, logika zjada alias)
+  if (/^\/arkszept$/i.test(cmd)) {
+    panel.toggle();
+    return true;
+  }
+  return logic.onCommand(cmd);
+};
 
 // Odtworzenie zbuforowanych ramek comm (shim czekal na ten handler).
 const shim = window.__arkszept_shim || null;
@@ -67,15 +81,18 @@ if (shim && typeof shim.setLineHandler === "function") {
   shim.setLineHandler(window.__arkszept_on_line__);
 }
 
-// cykliczny sweep TTL (F9): co 1 s jak w index.ts
-window.setInterval(() => {
+// cykliczny sweep TTL (F9): co 1 s jak w index.ts; unref, zeby w testach
+// jsdom nie trzymal petli zdarzen node (w przegladarce bez znaczenia)
+const sweepTimer = window.setInterval(() => {
   try { logic.sweepExpired(); } catch (e) { /* ignore */ }
 }, 1000);
+if (sweepTimer && typeof sweepTimer.unref === "function") sweepTimer.unref();
 
 window.__arkszept_core = {
   wire: Wire,
   vos: Vos,
   emoji: Emoji,
   logic: logic,
+  panel: panel,
   shim: () => window.__arkszept_shim || null,
 };
