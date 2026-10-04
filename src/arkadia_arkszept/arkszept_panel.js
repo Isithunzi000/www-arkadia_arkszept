@@ -18,6 +18,8 @@ const AVATAR_COLORS = [
   "#e0a03c", "#67b26f", "#d95f76", "#8d9db6",
 ];
 
+import { CODEC_LABELS } from "./vos.js";
+
 function avatarColor(name) {
   let h = 5381;
   for (let i = 0; i < name.length; i++) h = ((h << 5) + h + name.charCodeAt(i)) >>> 0;
@@ -163,6 +165,38 @@ export function createArkszeptPanel(opts) {
       width: 100%; padding-top: 4px; }
     .edit-form input, .edit-form select { background: #0e1015; border: 1px solid #2c313c;
       border-radius: 4px; color: #d7dae0; font: 11px monospace; padding: 3px 6px; }
+    /* glos (W5-krok 3, port rp U4b/U4c/U6b/U7b) */
+    .tool-btn { background: #2a2f3a; border: 1px solid #3a4150; color: #c9cfda;
+      border-radius: 5px; padding: 0 8px; font: 13px monospace; cursor: pointer; }
+    .tool-btn:hover:not(:disabled) { background: #343b48; }
+    .tool-btn:disabled { opacity: .45; cursor: default; }
+    .tool-btn.on { background: #4b3f8f; border-color: #6a5bc0; color: #fff; }
+    .rec { display: flex; gap: 8px; align-items: center; padding: 4px 10px;
+      color: #e08a99; font-size: 11px; border-top: 1px solid #2c313c; }
+    .rec b { color: #d95f76; }
+    .vos-preview { border: 1px solid #453a7a; border-radius: 8px; background: #1d1a2e;
+      padding: 8px; margin: 4px 0; font-size: 12px; display: flex; flex-direction: column; gap: 6px; }
+    .vos-preview h4 { margin: 0; color: #e8ebf0; font-size: 12px; }
+    .vos-src, .vos-cut, .vos-meta, .vos-recips, .vos-skipped { font-size: 11px; color: #9aa2b1; }
+    .vos-cut { color: #e0a03c; }
+    .vos-skipped { color: #e08a99; }
+    .vos-caprow { display: flex; gap: 6px; align-items: center; }
+    .vos-caprow input { flex: 1; background: #0e1015; border: 1px solid #2c313c;
+      border-radius: 4px; color: #d7dae0; font: 12px monospace; padding: 3px 6px; }
+    .vos-capcount { font-size: 10px; color: #6b7280; }
+    .vos-capcount.over { color: #e08a99; }
+    .vos-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .vos-replay { background: none; border: none; color: #a08ef0; cursor: pointer;
+      font-size: 11px; padding: 0 0 0 6px; }
+    .mute-toggle { background: none; border: none; cursor: pointer; font-size: 12px; padding: 0 2px; }
+    .settings { padding: 8px 10px; border-top: 1px solid #2c313c; background: #171a21;
+      display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
+    .settings h4 { margin: 0; color: #e8ebf0; font-size: 12px; }
+    .settings p { color: #9aa2b1; font-size: 11px; margin: 0; }
+    .settings label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+    .settings select { background: #0e1015; border: 1px solid #2c313c; border-radius: 4px;
+      color: #d7dae0; font: 11px monospace; padding: 2px 4px; }
+    .mic-cd { font-size: 9px; color: #e0a03c; }
   `;
   root.appendChild(style);
 
@@ -282,6 +316,16 @@ export function createArkszeptPanel(opts) {
   kontrolki.appendChild(editForm);
   main.appendChild(kontrolki);
 
+  // widok Ustawienia (W5-krok 3): autoplay globalny + bind nagrywania +
+  // tryb PTT (rp settingsOpen; www panel nie mial widoku ustawien)
+  let settingsOpen = false;
+  let bindCapturing = false;
+  let recStartedAt = 0;
+  const settingsView = doc.createElement("div");
+  settingsView.className = "settings";
+  settingsView.style.display = "none";
+  main.appendChild(settingsView);
+
   let ttlOpen = false;
   let menuOpen = false;
   let editOpen = false;
@@ -335,6 +379,11 @@ export function createArkszeptPanel(opts) {
       menuList.appendChild(b);
     };
     if (c) {
+      // W3e: wyciszenie glosu NIE wchodzi do menu (ikona w wierszu kontaktu);
+      // Ustawienia (autoplay/bind/PTT) — zawsze dostepne
+      mk("settings", "Ustawienia",
+        "Automatyczne odtwarzanie, bind nagrywania, tryb PTT", false,
+        () => { openSettings(); });
       // WIPE = szyfrowana ramka: zablokowane bez szyfrowania (U7a, rp)
       mk("wipe", "Wyczyść u obu stron",
         encOn ? "Czyści historię rozmowy u Ciebie i u rozmówcy"
@@ -437,9 +486,44 @@ export function createArkszeptPanel(opts) {
   const sendBtn = doc.createElement("button");
   sendBtn.type = "button";
   sendBtn.textContent = "Wyślij";
+  // --- glos (W5-krok 3): mic + plik dziela gate renderMicGate (rp L4578) ---
+  const micBtn = doc.createElement("button");
+  micBtn.type = "button";
+  micBtn.className = "tool-btn mic-btn";
+  micBtn.textContent = "🎤";
+  const micCd = doc.createElement("span");
+  micCd.className = "mic-cd";
+  micBtn.appendChild(micCd);
+  const fileBtn = doc.createElement("button");
+  fileBtn.type = "button";
+  fileBtn.className = "tool-btn file-btn";
+  fileBtn.textContent = "🎵";
+  const audioInput = doc.createElement("input");
+  audioInput.type = "file";
+  audioInput.accept = "audio/*";
+  audioInput.className = "audio-input";
+  audioInput.style.display = "none";
   composer.appendChild(textarea);
+  composer.appendChild(micBtn);
+  composer.appendChild(fileBtn);
   composer.appendChild(sendBtn);
   main.appendChild(composer);
+
+  // wskaznik nagrywania (rp renderVosRecIndicator + licznik .rec-time)
+  const recBar = doc.createElement("div");
+  recBar.className = "rec";
+  recBar.style.display = "none";
+  const recDot = doc.createElement("b");
+  recDot.textContent = "●";
+  const recTime = doc.createElement("span");
+  recTime.className = "rec-time";
+  recTime.textContent = "0:00";
+  const recNote = doc.createElement("span");
+  recNote.textContent = "Nagrywanie…";
+  recBar.appendChild(recDot);
+  recBar.appendChild(recTime);
+  recBar.appendChild(recNote);
+  main.insertBefore(recBar, statusLine);
 
   body.appendChild(main);
   doc.body.appendChild(host);
@@ -520,6 +604,24 @@ export function createArkszeptPanel(opts) {
         badge.textContent = String(c.unseenCount);
         row.appendChild(badge);
       }
+      // U7b: wyciszenie autoplay per kontakt — tylko sparowany; klik nie
+      // przelacza rozmowy (rp renderContactList L2883-2902)
+      if (c.machine && c.machine.session.active) {
+        const mt = doc.createElement("button");
+        mt.type = "button";
+        mt.className = "mute-toggle";
+        mt.setAttribute("aria-pressed", c.voiceMuted ? "false" : "true");
+        mt.title = c.voiceMuted
+          ? "Automatyczne odtwarzanie wiadomości głosowych od " + c.name + " wyciszone — kliknij, aby włączyć"
+          : "Automatyczne odtwarzanie wiadomości głosowych od " + c.name + " — kliknij, aby wyciszyć";
+        mt.textContent = c.voiceMuted ? "🔇" : "🔊";
+        mt.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          logic.setVoiceMuted(c.name, !c.voiceMuted);
+          renderList();
+        });
+        row.appendChild(mt);
+      }
       row.addEventListener("click", () => selectContact(c.name));
       clist.appendChild(row);
     }
@@ -560,10 +662,127 @@ export function createArkszeptPanel(opts) {
       if (e.ttlSec != null && e.revealed) m += " ⏳ " + e.ttlSec + "s";
       meta.textContent = m;
       bub.appendChild(meta);
+      // U4b (pkt. 16.7): replay głosówki w ramach sesji; data-vos-codec
+      // dla e2e (asercja wyboru drabinki)
+      if (e.voice) {
+        const rep = doc.createElement("button");
+        rep.type = "button";
+        rep.className = "vos-replay";
+        rep.textContent = "Odtwórz ponownie";
+        rep.title = "Odtwórz wiadomość głosową jeszcze raz";
+        rep.setAttribute("data-vos-codec", String(e.voice.codecId));
+        rep.addEventListener("click", () => { logic.replayVoice(c.name, e); });
+        bub.appendChild(rep);
+      }
       row.appendChild(bub);
       hist.appendChild(row);
     }
+    renderVoicePreview();
     hist.scrollTop = hist.scrollHeight;
+  }
+
+  // podglad glosowki (UI-v3 pkt 8, port rp renderVosPreview L6372):
+  // odtwarzacz zdekodowanej wiadomosci, caption z licznikiem bajtow,
+  // jakosc, lista odbiorcow, Wyslij/Anuluj
+  function renderVoicePreview() {
+    const c = activeContact();
+    const preview = logic.voicePreview && logic.voicePreview();
+    if (!c || !preview || settingsOpen) return;
+    const targets = currentVoiceTargets();
+    const plan = logic.voicePlan(c.name, targets);
+    const view = doc.createElement("div");
+    view.className = "vos-preview";
+
+    const h = doc.createElement("h4");
+    h.textContent = "Wiadomość głosowa — podgląd";
+    view.appendChild(h);
+
+    // U4c: zrodlo (plik) + notka o twardym cieciu do capu trybu
+    if (preview.sourceName) {
+      const src = doc.createElement("div");
+      src.className = "vos-src";
+      src.textContent = preview.sourceName;
+      view.appendChild(src);
+    }
+    if (preview.cut) {
+      const cut = doc.createElement("div");
+      cut.className = "vos-cut";
+      cut.textContent = "Nagranie przycięte do " + Math.round((preview.cutToMs || 10000) / 1000) + " s (maksymalny czas)";
+      view.appendChild(cut);
+    }
+
+    const sec = (preview.durationMs / 1000).toFixed(1).replace(".", ",");
+    const meta = doc.createElement("div");
+    meta.className = "vos-meta";
+    const qualities = plan.variants.map((v) => CODEC_LABELS[v.codecId] || "?");
+    meta.textContent = sec + " s · jakość: " + (qualities.length ? [...new Set(qualities)].join(" + ") : "—");
+    view.appendChild(meta);
+
+    // odslych per wariant (przy rozszczepieniu multicastu oba, 16.6 pkt 6)
+    for (const v of plan.variants) {
+      const play = mkBtn("", plan.variants.length > 1 ? "Odtwórz (" + (v.codecId === 6 ? "Opus" : "Codec2") + ")" : "Odtwórz",
+        "Odsłuch zdekodowanej wiadomości — dokładnie to usłyszy odbiorca", () => {
+          void logic.playVoicePreview(v.codecId);
+        });
+      view.appendChild(play);
+    }
+
+    const capRow = doc.createElement("div");
+    capRow.className = "vos-caprow";
+    const capInput = doc.createElement("input");
+    capInput.type = "text";
+    capInput.className = "vos-caption";
+    capInput.value = preview.caption;
+    capInput.placeholder = "np. atakujemy o świcie";
+    const capCount = doc.createElement("span");
+    capCount.className = "vos-capcount";
+    const updateCap = () => {
+      const bytes = new TextEncoder().encode(capInput.value).length;
+      capCount.textContent = bytes + "/100 B";
+      capCount.classList.toggle("over", bytes > 100);
+    };
+    updateCap();
+    capInput.addEventListener("input", () => {
+      logic.setVoiceCaption(capInput.value);
+      updateCap();
+      renderHistory(); // przeliczenie wariantow (caption je budzet)
+    });
+    capRow.appendChild(capInput);
+    capRow.appendChild(capCount);
+    view.appendChild(capRow);
+
+    // v4.0.1: etykieta per wariant — "Do: Boria: 3200C, 2 linie · ...";
+    // odmiana licznika: 1 linia / 2-4 linie / 5-6 linii
+    const linesWord = (n) => (n === 1 ? "linia" : n >= 2 && n <= 4 ? "linie" : "linii");
+    const rec = doc.createElement("div");
+    rec.className = "vos-recips";
+    const perVariant = plan.variants.map(
+      (v) => v.names.join(", ") + ": " + (CODEC_LABELS[v.codecId] || "?") + " (" + plan.lines + " " + linesWord(plan.lines) + ")"
+    );
+    rec.textContent = "Do: " + (perVariant.join(" · ") || "—");
+    view.appendChild(rec);
+    if (plan.skipped.length) {
+      const sk = doc.createElement("div");
+      sk.className = "vos-skipped";
+      sk.textContent = "Pominięto: " + plan.skipped.map((s) => s.name + " (" + s.reason + ")").join(", ");
+      view.appendChild(sk);
+    }
+
+    const row = doc.createElement("div");
+    row.className = "vos-row";
+    const capBytes = new TextEncoder().encode(preview.caption).length;
+    const sendV = mkBtn("primary", "Wyślij", "Wyślij wiadomość głosową do wskazanych odbiorców", () => {
+      void runBusy(() => logic.sendVoice(c.name, targets));
+    });
+    sendV.disabled = capBytes > 100 || plan.variants.length === 0;
+    row.appendChild(sendV);
+    row.appendChild(mkBtn("", "Anuluj", "Porzuć nagranie", () => {
+      logic.cancelVoice();
+      renderAll();
+    }));
+    view.appendChild(row);
+
+    hist.appendChild(view);
   }
 
   // --- strefa parowania ---
@@ -631,10 +850,12 @@ export function createArkszeptPanel(opts) {
     ttlBtn.title = sec ? "Znikające wiadomości: " + (TTL_LABELS[sec] || sec + " s") + " — kliknij, aby zmienić"
       : "Znikające wiadomości wyłączone — kliknij, aby włączyć";
     menuBtn.disabled = !c || busy;
+    renderMicGate();
     // otwarte menu odzwierciedla bieżący stan (rp: renderMenu reaktywnie)
     if (menuOpen) renderMenu();
     if (ttlOpen) renderTtlMenu();
     renderDoBtn();
+    renderSettings();
     // renderPicker zawsze czysci host (rp: replaceChildren przed early
     // return) — zamkniety picker znika z DOM, otwarty re-renderuje sie
     renderPicker();
@@ -654,6 +875,274 @@ export function createArkszeptPanel(opts) {
     try { await fn(); } catch { /* logika raportuje przez status */ }
     busy = false;
     renderAll();
+  }
+
+  // --- glos (W5-krok 3): kontrolki mic/plik, podglad, ustawienia ---
+  // cele glosowki = biezacy kontakt albo Wybrani (jak U3; telepatia zawsze
+  // 1:1 — picker zablokowany), stan pickera zyje w panelu (W4)
+  function currentVoiceTargets() {
+    const c = activeContact();
+    if (!c) return [];
+    if (mcMode === "picked" && c.bearer !== "telepatia") {
+      return [...mcPicked].sort((a, b) => a.localeCompare(b, "pl"));
+    }
+    return [c.name];
+  }
+
+  // U4b/U4c (spec 16.4): caps gate kontrolki VoS — odblokowana dla
+  // sparowanego peera z caps bit0; disabled Z POWODEM w pozostalych
+  // stanach; z pliku nigdy nie blokuje nagrywania w trakcie
+  function renderMicGate() {
+    const c = activeContact();
+    const st = logic.voiceState();
+    const paired = !!(c && c.machine && c.machine.session.active);
+    const capsOk = !!(c && (c.machine.peerCaps & 1) !== 0);
+    const encOn = c ? c.encryptOut !== false : true;
+    const enabled = paired && capsOk && encOn && !busy;
+    const reason = !paired
+      ? "Wiadomości głosowe — sparuj najpierw"
+      : !capsOk
+        ? "Rozmówca ma starszą wersję pluginu bez głosu — sparujcie się ponownie po aktualizacji"
+        : !encOn
+          ? "Wiadomości głosowe wymagają szyfrowania — włącz „Szyfruj szepty”"
+          : "";
+    const left = logic.voiceCooldownLeft();
+    const cdTxt = (v) => {
+      const s = Math.ceil(v / 1000);
+      return "Kolejna wiadomość głosowa za " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+    };
+    if (st.recording) {
+      micBtn.disabled = false;
+      micBtn.title = "Zatrzymaj nagrywanie";
+      micBtn.classList.add("on");
+    } else {
+      micBtn.classList.remove("on");
+      micBtn.disabled = !enabled || left > 0;
+      micBtn.title = !enabled ? reason : left > 0 ? cdTxt(left) : "Wiadomość głosowa — nagrywanie";
+    }
+    micCd.textContent = left > 0 && !st.recording
+      ? Math.floor(Math.ceil(left / 1000) / 60) + ":" + String(Math.ceil(left / 1000) % 60).padStart(2, "0")
+      : "";
+    fileBtn.disabled = !enabled || !!st.recording || left > 0;
+    fileBtn.title = !enabled ? reason : left > 0 ? cdTxt(left) : "Wiadomość głosowa z pliku";
+    // wskaznik nagrywania
+    recBar.style.display = st.recording ? "" : "none";
+    ensureVoiceTick();
+  }
+
+  micBtn.addEventListener("click", () => {
+    const c = activeContact();
+    if (!c) return;
+    const st = logic.voiceState();
+    if (st.recording) { void logic.finishVoice().then(() => renderAll()); return; }
+    void logic.startVoice(c.name, currentVoiceTargets()).then((r) => {
+      if (r && r.ok) recStartedAt = Date.now();
+      renderAll();
+    });
+  });
+
+  fileBtn.addEventListener("click", () => {
+    audioInput.value = "";
+    audioInput.click();
+  });
+  audioInput.addEventListener("change", () => {
+    const c = activeContact();
+    const f = audioInput.files && audioInput.files[0];
+    if (!c || !f) return;
+    void f.arrayBuffer().then((buf) =>
+      logic.voiceProcessFile(c.name, currentVoiceTargets(), new Uint8Array(buf), f.name)
+    ).then(() => renderAll());
+  });
+  // U4c: wklejenie pliku audio do textarei otwiera podglad
+  textarea.addEventListener("paste", (ev) => {
+    const c = activeContact();
+    const items = ev.clipboardData && ev.clipboardData.files;
+    const f = items && items[0];
+    if (!c || !f) return;
+    ev.preventDefault();
+    void f.arrayBuffer().then((buf) =>
+      logic.voiceProcessFile(c.name, currentVoiceTargets(), new Uint8Array(buf), f.name)
+    ).then(() => renderAll());
+  });
+
+  // odliczanie licznika nagrywania (rp: co 500 ms) + odswiezanie gate'u
+  // cooldownu; interval zyje tylko gdy cos pokazuje
+  let voiceTick = null;
+  function ensureVoiceTick() {
+    const win = doc.defaultView;
+    if (!win) return;
+    const st = logic.voiceState();
+    const active = st.recording || logic.voiceCooldownLeft() > 0;
+    if (active && !voiceTick) {
+      voiceTick = win.setInterval(() => {
+        if (logic.voiceState().recording) {
+          const s = Math.floor((Date.now() - recStartedAt) / 1000);
+          recTime.textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+        }
+        renderMicGate();
+      }, 500);
+    } else if (!active && voiceTick) {
+      win.clearInterval(voiceTick);
+      voiceTick = null;
+      recTime.textContent = "0:00";
+    }
+  }
+
+  function formatVoiceBind(b) {
+    if (!b) return "brak";
+    let key = b.code;
+    if (key.startsWith("Digit")) key = key.substring(5);
+    else if (key.startsWith("Key")) key = key.substring(3);
+    const parts = [];
+    if (b.ctrl) parts.push("CTRL");
+    if (b.alt) parts.push("ALT");
+    if (b.shift) parts.push("SHIFT");
+    parts.push(key);
+    return parts.join("+");
+  }
+
+  function openSettings() {
+    logic.voiceAbort(); // U4b: widok Ustawien porzuca podglad/nagrywanie
+    settingsOpen = true;
+    pickerOpen = false;
+    bindCapturing = false;
+    renderPicker();
+    renderAll();
+  }
+
+  function renderSettings() {
+    settingsView.style.display = settingsOpen ? "" : "none";
+    if (!settingsOpen) return;
+    settingsView.replaceChildren();
+    const h = doc.createElement("h4");
+    h.textContent = "Ustawienia";
+    settingsView.appendChild(h);
+    // autoplay globalny (U6a); wyciszenie per kontakt = ikona w wierszu
+    const apLabel = doc.createElement("label");
+    apLabel.title = "Automatyczne odtwarzanie przychodzących wiadomości głosowych";
+    const apCheck = doc.createElement("input");
+    apCheck.type = "checkbox";
+    apCheck.className = "ap-check";
+    apCheck.checked = logic.voiceAutoplay();
+    apCheck.addEventListener("change", () => {
+      logic.setVoiceAutoplay(apCheck.checked);
+      setStatus(apCheck.checked ? "Automatyczne odtwarzanie włączone" : "Automatyczne odtwarzanie wyłączone", "info");
+    });
+    apLabel.appendChild(apCheck);
+    apLabel.appendChild(doc.createTextNode(" Automatyczne odtwarzanie"));
+    settingsView.appendChild(apLabel);
+    // U6b: bind nagrywania — wlasny key-capture (NIE slot functional bind)
+    const sub = doc.createElement("p");
+    sub.textContent = "Bind nagrywania — klawisz szybkiego nagrywania wiadomości głosowej";
+    settingsView.appendChild(sub);
+    const bindRow = doc.createElement("div");
+    bindRow.className = "vos-row";
+    const bindLabel = doc.createElement("span");
+    bindLabel.className = "bind-label";
+    bindLabel.textContent = bindCapturing
+      ? "Ustawianie — naciśnij kombinację klawiszy (Esc anuluje)…"
+      : "Aktualny: " + formatVoiceBind(logic.getVoiceBind());
+    bindRow.appendChild(bindLabel);
+    const setBtn = mkBtn("", "Ustaw bind", "Przechwycenie następnej kombinacji klawiszy", () => {
+      bindCapturing = true;
+      renderSettings();
+    });
+    bindRow.appendChild(setBtn);
+    if (logic.getVoiceBind()) {
+      bindRow.appendChild(mkBtn("", "Wyczyść bind", "Kasuje zapisany bind nagrywania", () => {
+        logic.setVoiceBind(null);
+        setStatus("Bind nagrywania wyczyszczony", "info");
+        renderSettings();
+      }));
+    }
+    settingsView.appendChild(bindRow);
+    // W3e: tryb przelacznik / PTT; mysz zawsze przelacznik, PTT dotyczy
+    // wylacznie bindu klawiszowego
+    const pttRow = doc.createElement("label");
+    pttRow.textContent = "Tryb bindu: ";
+    const pttSelect = doc.createElement("select");
+    pttSelect.className = "ptt-select";
+    for (const opt of [["off", "Przełącznik"], ["on", "PTT (przytrzymaj)"]]) {
+      const o = doc.createElement("option");
+      o.value = opt[0];
+      o.textContent = opt[1];
+      pttSelect.appendChild(o);
+    }
+    pttSelect.value = logic.voicePtt() ? "on" : "off";
+    pttSelect.addEventListener("change", () => {
+      const on = pttSelect.value === "on";
+      logic.setVoicePtt(on);
+      setStatus(on ? "Tryb bindu: PTT (przytrzymaj)" : "Tryb bindu: przełącznik", "info");
+    });
+    pttRow.appendChild(pttSelect);
+    settingsView.appendChild(pttRow);
+  }
+
+  // routing klawiszy bindu na dokumencie strony (jak rp: window-level,
+  // capture; dziala tylko przy otwartym panelu)
+  function onDocKeydown(ev) {
+    if (!isOpen) return;
+    if (ev.repeat) return; // W3e/G2: powtorzone keydowny ignorowane
+    if (bindCapturing) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (ev.code === "Escape") {
+        bindCapturing = false;
+        renderSettings();
+        return;
+      }
+      if (["ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight"].includes(ev.code)) return;
+      logic.setVoiceBind({ code: ev.code, ctrl: ev.ctrlKey, alt: ev.altKey, shift: ev.shiftKey });
+      bindCapturing = false;
+      setStatus("Bind nagrywania: " + formatVoiceBind(logic.getVoiceBind()), "success");
+      renderSettings();
+      return;
+    }
+    const bind = logic.getVoiceBind();
+    if (!bind) return;
+    if (ev.code !== bind.code || ev.ctrlKey !== bind.ctrl || ev.altKey !== bind.alt || ev.shiftKey !== bind.shift) return;
+    // klawisz bez modyfikatora w polu tekstowym = pisanie, nie bind
+    const plain = !bind.ctrl && !bind.alt && !bind.shift;
+    const t = ev.target;
+    if (plain && t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT")) return;
+    ev.preventDefault();
+    const c = activeContact();
+    if (!c) return;
+    // W3e: PTT = keydown start (keyup konczy); przelacznik = toggle
+    if (logic.voicePtt()) {
+      if (!logic.voiceState().recording) {
+        void logic.startVoice(c.name, currentVoiceTargets()).then((r) => {
+          if (r && r.ok) recStartedAt = Date.now();
+          renderAll();
+        });
+      }
+    } else if (logic.voiceState().recording) {
+      void logic.finishVoice().then(() => renderAll());
+    } else {
+      void logic.startVoice(c.name, currentVoiceTargets()).then((r) => {
+        if (r && r.ok) recStartedAt = Date.now();
+        renderAll();
+      });
+    }
+  }
+
+  // 1i (B5c): PTT konczy sie na keyupie KAZDEGO skladnika kombinacji
+  function onDocKeyup(ev) {
+    if (!isOpen) return;
+    if (!logic.voicePtt()) return;
+    const bind = logic.getVoiceBind();
+    if (!bind) return;
+    if (ev.code === bind.code || (
+      (bind.ctrl && (ev.code === "ControlLeft" || ev.code === "ControlRight")) ||
+      (bind.alt && (ev.code === "AltLeft" || ev.code === "AltRight")) ||
+      (bind.shift && (ev.code === "ShiftLeft" || ev.code === "ShiftRight"))
+    )) {
+      if (logic.voiceState().recording) void logic.finishVoice().then(() => renderAll());
+    }
+  }
+  if (doc.addEventListener) {
+    doc.addEventListener("keydown", onDocKeydown, true);
+    doc.addEventListener("keyup", onDocKeyup, true);
   }
 
   // --- picker odbiorcow (W4-krok 5, port rp 4.0.2 U3) ---
@@ -900,8 +1389,9 @@ export function createArkszeptPanel(opts) {
 
   // --- naglowek peer + wybor kontaktu ---
   function selectContact(name) {
+    logic.voiceAbort(); // U4b: przelaczenie rozmowy porzuca nagrywanie/podglad
     activeName = name;
-    ttlOpen = false; menuOpen = false; editOpen = false;
+    ttlOpen = false; menuOpen = false; editOpen = false; settingsOpen = false;
     ttlMenu.style.display = "none";
     menuList.style.display = "none";
     editForm.style.display = "none";
@@ -927,7 +1417,7 @@ export function createArkszeptPanel(opts) {
   // --- zdarzenia z logiki (deps.onEvent -> main.js -> tu) ---
   function handleEvent(name, payload) {
     if (!isOpen) return;
-    if (name === "contacts") { renderList(); return; }
+    if (name === "contacts") { renderList(); renderMicGate(); return; }
     if (name === "status") {
       statusLine.textContent = (payload && payload.text) || "";
       return;
@@ -951,6 +1441,10 @@ export function createArkszeptPanel(opts) {
     renderAll();
   }
   function close() {
+    // www: strona zyje dalej po zamknieciu panelu — puszczamy mikrofon
+    // i podglad zamiast zostawiac nagrywanie bez interfejsu (rp: zamkniecie
+    // okna Dargothu niszczy kontekst JS, wiec tam problem nie istnieje)
+    logic.voiceAbort();
     isOpen = false;
     host.style.display = "none";
   }

@@ -69,7 +69,8 @@ const TELEPATHY_MAX_LINES = 2;
 const VOS_COOLDOWN_MS = 120000;
 const VOS_COOLDOWN_KEY = "arkszept.v3.vos.cooldown";
 const VOS_COOLDOWN_SRC_KEY = "arkszept.v3.vos.cooldown.src";
-const LS_VOICE_PTT_KEY = "arkszept.voice_ptt";
+const LS_VOICE_PTT_KEY = "arkszept.voice_ptt"; // per postac (rp: charPrefix + key)
+const LS_VOICE_BIND_KEY = "arkszept.voice_bind"; // globalny (rp 1:1)
 const LS_VOICE_AUTOPLAY_KEY = "arkszept.voice_autoplay";
 // U4b (pkt. 16.7 pkt 4): kolejka odtwarzania sekwencyjna, cap 4 (anty-spam)
 const VOS_QUEUE_CAP = 4;
@@ -1559,7 +1560,51 @@ export function createArkszeptLogic(deps) {
   }
 
   function loadVoicePtt() {
-    return storageGet(LS_VOICE_PTT_KEY) === "1";
+    // rp L2184: pref per postac (charPrefix + key), domyslnie false
+    return storageGet(charPrefix() + LS_VOICE_PTT_KEY) === "1";
+  }
+
+  function saveVoicePtt(v) {
+    storageSet(charPrefix() + LS_VOICE_PTT_KEY, v ? "1" : "0");
+  }
+
+  // U6b: bind nagrywania — wlasny key-capture w Ustawieniach (NIE slot
+  // functional bind klienta); zapis globalny w LS (rp L2010-2032)
+  function getVoiceBind() {
+    try {
+      const raw = storageGet(LS_VOICE_BIND_KEY);
+      if (!raw) return null;
+      const p = JSON.parse(raw);
+      if (typeof p.code !== "string" || p.code === "") return null;
+      return { code: p.code, ctrl: !!p.ctrl, alt: !!p.alt, shift: !!p.shift };
+    } catch {
+      return null;
+    }
+  }
+
+  function setVoiceBind(b) {
+    try {
+      if (b) storageSet(LS_VOICE_BIND_KEY, JSON.stringify(b));
+      else storageRemove(LS_VOICE_BIND_KEY);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function voiceState() {
+    return { recording: !!vosRecording, preview: !!vosPreview };
+  }
+
+  // porzucenie nagrywania/podgladu bez wysylki (przelaczenie rozmowy,
+  // otwarcie innego widoku modalnego) — cicho, bez statusu (rp vosAbort)
+  function voiceAbort() {
+    if (vosRecording) {
+      D.clearTimeoutFn(vosRecording.timer);
+      vosRecording = null;
+      if (vosAudio()) void vosAudio().stop().catch(() => undefined);
+    }
+    if (vosPreview) vosPreview = null;
   }
 
   function loadVoiceAutoplay() {
@@ -2324,5 +2369,12 @@ export function createArkszeptLogic(deps) {
     setVoiceMuted: setVoiceMuted,
     voiceAutoplay: () => loadVoiceAutoplay(),
     setVoiceAutoplay: saveVoiceAutoplay,
+    // panel (W5-krok 3): stan/abort/preferencje
+    voiceState: voiceState,
+    voiceAbort: voiceAbort,
+    voicePtt: loadVoicePtt,
+    setVoicePtt: saveVoicePtt,
+    getVoiceBind: getVoiceBind,
+    setVoiceBind: setVoiceBind,
   };
 }

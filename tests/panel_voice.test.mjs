@@ -1,0 +1,382 @@
+// Fala W5-krok 3: panel głosowy (arkszept_panel.js) — port rp 4.0.2:
+// mic/plik w kompozerze z gate (renderMicGate L4578), wskaźnik nagrywania,
+// podgląd (renderVosPreview L6372: odsłuch per wariant, caption 100 B,
+// etykieta Do:, Wyślij/Anuluj), dymek z replay (L3331, data-vos-codec),
+// ikona mute w wierszu (U7b L2883), menu bez "Wycisz głos" + Ustawienia
+// (autoplay U6a, bind U6b, PTT W3e per postać). Logika = W5.1/W5.2.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+import { createArkszeptLogic } from "../src/arkadia_arkszept/arkszept_logic.js";
+import { createArkszeptPanel } from "../src/arkadia_arkszept/arkszept_panel.js";
+
+const tick = () => new Promise((r) => setTimeout(r, 20));
+const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
+
+const bpf = { 0: 8, 1: 6, 2: 7, 3: 4 };
+function makeFakeAudio(opts = {}) {
+  return {
+    started: 0,
+    stopped: 0,
+    played: [],
+    durationMs: opts.durationMs ?? 1200,
+    async start() { this.started += 1; },
+    async stop() {
+      this.stopped += 1;
+      const sr = 8000;
+      const n = Math.round((this.durationMs * sr) / 1000);
+      const pcm = new Int16Array(n);
+      for (let i = 0; i < n; i++) pcm[i] = Math.round(8000 * Math.sin((2 * Math.PI * 440 * i) / sr));
+      return { pcm, sampleRate: sr, webm: null };
+    },
+    async encodeCodec2(pcm, codecId) {
+      const frame = codecId === 2 ? 320 : 160;
+      const out = new Uint8Array(Math.floor(pcm.length / frame) * bpf[codecId]);
+      for (let i = 0; i < out.length; i++) out[i] = (i * 7 + codecId) & 0xff;
+      return out;
+    },
+    async decodeCodec2(bits, codecId) {
+      const frame = codecId === 2 ? 320 : 160;
+      return new Int16Array(frame * Math.floor(bits.length / bpf[codecId]));
+    },
+    async playPcm(pcm, sampleRate) { this.played.push({ kind: "pcm", sampleRate }); },
+    async playWebm(bytes) { this.played.push({ kind: "webm", bytes: bytes.length }); },
+    async encodeOpusWebm() { throw new Error("brak opus w fake"); },
+    async decodeAudioFile() { throw new Error("fake decode: nieznany format"); },
+  };
+}
+
+function makeLogic(charName, sharedStorage, opts = {}) {
+  const storage = sharedStorage || new Map();
+  const sent = [];
+  const logic = createArkszeptLogic({
+    sendCommand: async (cmd) => { sent.push(cmd); },
+    printLine: () => {},
+    storageGet: (k) => (storage.has(k) ? storage.get(k) : null),
+    storageSet: (k, v) => { storage.set(k, String(v)); return true; },
+    storageRemove: (k) => { storage.delete(k); },
+    currentChar: () => charName,
+    setTimeoutFn: (cb, ms) => ({ cb, ms, dead: false }),
+    clearTimeoutFn: (t) => { if (t) t.dead = true; },
+    randomBytes: (n) => globalThis.crypto.getRandomValues(new Uint8Array(n)),
+    cryptoSubtle: globalThis.crypto.subtle,
+    onEvent: () => {},
+    ...opts,
+  });
+  logic.init();
+  return { logic, storage, sent };
+}
+
+function makeDom() {
+  return new JSDOM("<!doctype html><html><body></body></html>", { url: "https://arkadia.local/" });
+}
+
+const $ = (root, sel) => root.querySelector(sel);
+const $$ = (root, sel) => [...root.querySelectorAll(sel)];
+const fire = (doc, type, init) => {
+  const win = doc.defaultView;
+  doc.dispatchEvent(new win.KeyboardEvent(type, { bubbles: true, ...init }));
+};
+
+// parowanie A<->Boria z panelami (dowod druciany jak w panel.test.mjs)
+async function setupPaired(optsA = {}, optsB = {}) {
+  const audioA = optsA.audio || makeFakeAudio();
+  const audioB = optsB.audio || makeFakeAudio();
+  const domA = makeDom();
+  const domB = makeDom();
+  const A = makeLogic("adal", null, { audio: audioA });
+  const B = makeLogic("boria", null, { audio: audioB });
+  const panelA = createArkszeptPanel({ logic: A.logic, doc: domA.window.document });
+  const panelB = createArkszeptPanel({ logic: B.logic, doc: domB.window.document });
+  A.panel = panelA; B.panel = panelB;
+  await tick();
+  A.logic.addContact("Boria", "borii", "borii");
+  B.logic.addContact("Adal", "adala", "adalowi");
+  await A.logic.pair("Boria");
+  const offer = payloadOf(A.sent[A.sent.length - 1]);
+  A.logic.onLine("Szepczesz do Boria: " + offer);
+  B.logic.onLine("Adal szepcze do ciebie: " + offer);
+  await tick();
+  await B.logic.accept("Adal");
+  const acc = payloadOf(B.sent[B.sent.length - 1]);
+  B.logic.onLine("Szepczesz do Adal: " + acc);
+  A.logic.onLine("Boria szepcze do ciebie: " + acc);
+  await tick();
+  panelA.open();
+  panelB.open();
+  panelA.selectContact("Boria");
+  panelB.selectContact("Adal");
+  return { A, B, audioA, audioB, domA, domB, panelA, panelB };
+}
+
+// przyjmuje i cały ctx (setupPaired), i sam pakiet A (ma .panel)
+const rootA = (x) => (x.panelA ? x.panelA._root : x.panel._root);
+
+test("W5.3: mic w kompozerze — sparowany enabled; niesparowany disabled z powodem", async () => {
+  const dom = makeDom();
+  const L = makeLogic("adal");
+  L.logic.addContact("Boria", "borii", "borii");
+  const panel = createArkszeptPanel({ logic: L.logic, doc: dom.window.document });
+  panel.open();
+  panel.selectContact("Boria");
+  const mic = $(panel._root, ".mic-btn");
+  const file = $(panel._root, ".file-btn");
+  assert.equal(mic.disabled, true);
+  assert.match(mic.title, /sparuj najpierw/);
+  assert.equal(file.disabled, true);
+  // brak caps bit0 (przed parowaniem peerCaps=0) — ten sam stan
+  const { A } = await setupPaired();
+  const micA = $(rootA(A), ".mic-btn");
+  assert.equal(micA.disabled, false, "sparowany + caps 0x37 -> mic aktywny");
+  assert.equal(micA.title, "Wiadomość głosowa — nagrywanie");
+});
+
+test("W5.3: gate micu — caps bit0=0 i encryptOut OFF blokują z powodem", async () => {
+  const ctx = await setupPaired();
+  const { A } = ctx;
+  const mic = $(rootA(A), ".mic-btn");
+  A.logic.getContact("Boria").machine.peerCaps = 0x36;
+  A.panel.handleEvent("contacts", {});
+  assert.equal(mic.disabled, true);
+  assert.match(mic.title, /starszą wersję pluginu bez głosu/);
+  A.logic.getContact("Boria").machine.peerCaps = 0x37;
+  A.logic.setEncryptOut("Boria", false);
+  A.panel.handleEvent("contacts", {});
+  assert.equal(mic.disabled, true);
+  assert.match(mic.title, /wymagają szyfrowania/);
+});
+
+test("W5.3: klik mic -> nagrywanie (wskaźnik), drugi klik -> podgląd z Wyślij/Anuluj", async () => {
+  const ctx = await setupPaired();
+  const { A, audioA } = ctx;
+  const mic = $(rootA(A), ".mic-btn");
+  mic.click();
+  await tick();
+  assert.equal(audioA.started, 1);
+  assert.equal($(rootA(A), ".rec").style.display, "", "wskaźnik nagrywania widoczny");
+  assert.equal(mic.title, "Zatrzymaj nagrywanie");
+  mic.click();
+  await tick();
+  assert.equal(audioA.stopped, 1);
+  assert.ok($(rootA(A), ".vos-preview"), "blok podglądu po stopie");
+  assert.match($(rootA(A), ".vos-preview h4").textContent, /Wiadomość głosowa — podgląd/);
+  assert.ok($(rootA(A), ".vos-caption"), "input caption");
+  const doTxt = $(rootA(A), ".vos-recips").textContent;
+  assert.match(doTxt, /Do: Boria/);
+  assert.match(doTxt, /dobra radiowa \(6 linii\)/);
+  // Anuluj zamyka podgląd
+  const cancel = $$(rootA(A), ".vos-preview .pbtn").find((b) => b.textContent === "Anuluj");
+  cancel.click();
+  await tick();
+  assert.equal($(rootA(A), ".vos-preview"), null);
+});
+
+test("W5.3: caption >100 B — licznik czerwony, Wyślij disabled", async () => {
+  const ctx = await setupPaired();
+  const { A, domA } = ctx;
+  $(rootA(A), ".mic-btn").click();
+  await tick();
+  $(rootA(A), ".mic-btn").click();
+  await tick();
+  const input = $(rootA(A), ".vos-caption");
+  input.value = "x".repeat(101);
+  input.dispatchEvent(new domA.window.Event("input", { bubbles: true }));
+  await tick();
+  const count = $(rootA(A), ".vos-capcount");
+  assert.match(count.textContent, /101\/100 B/);
+  assert.equal(count.classList.contains("over"), true);
+  const sendV = $$(rootA(A), ".vos-preview .pbtn").find((b) => b.textContent === "Wyślij");
+  assert.equal(sendV.disabled, true, "Wyślij zablokowane ponad 100 B");
+  input.value = "krótko";
+  input.dispatchEvent(new domA.window.Event("input", { bubbles: true }));
+  await tick();
+  assert.equal($(rootA(A), ".vos-capcount").classList.contains("over"), false);
+  assert.equal($(rootA(A), ".vos-preview .pbtn.primary")?.disabled ?? false, false);
+});
+
+test("W5.3: Wyślij z podglądu — komenda na drut, dymek z replay data-vos-codec", async () => {
+  const ctx = await setupPaired();
+  const { A, B } = ctx;
+  $(rootA(A), ".mic-btn").click();
+  await tick();
+  $(rootA(A), ".mic-btn").click();
+  await tick();
+  const input = $(rootA(A), ".vos-caption");
+  input.value = "hej głosowo";
+  input.dispatchEvent(new ctx.domA.window.Event("input", { bubbles: true }));
+  await tick();
+  const sentBefore = A.sent.length;
+  const sendV = $$(rootA(A), ".vos-preview .pbtn").find((b) => b.textContent === "Wyślij");
+  sendV.click();
+  await tick();
+  await tick();
+  assert.equal(A.sent.length, sentBefore + 1, "ramka na drut");
+  // echo -> delivered + dymek z replay u nadawcy
+  A.logic.onLine("Szepczesz do Boria: " + payloadOf(A.sent[A.sent.length - 1]));
+  await tick();
+  A.panel.handleEvent("history", { name: "Boria" });
+  const rep = $(rootA(A), ".vos-replay");
+  assert.ok(rep, "przycisk Odtwórz ponownie w dymku");
+  assert.equal(rep.getAttribute("data-vos-codec"), "0");
+  // odbiorca: dymek z replay, klik gra (konwencja panel.test.mjs: onEvent
+  // jest puste, wiec po onLine recznie pchamy zdarzenie do panelu)
+  B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(A.sent[A.sent.length - 1]));
+  await tick();
+  B.panel.handleEvent("history", { name: "Adal" });
+  const repB = $(B.panel._root, ".vos-replay");
+  assert.ok(repB);
+  repB.click();
+  await tick();
+  // autoplay odtwarza odebraną głosówkę (1.), klik replay = drugie odtworzenie
+  assert.equal(ctx.audioB.played.length, 2, "autoplay + replay u odbiorcy gra");
+  assert.equal(ctx.audioB.played[1].kind, "pcm");
+});
+
+test("W5.3: mute w wierszu kontaktu — tylko sparowany, klik wycisza (persist), drugi odcisza", async () => {
+  const ctx = await setupPaired();
+  const { B } = ctx;
+  const row = $(B.panel._root, ".crow");
+  const mt = $(row, ".mute-toggle");
+  assert.ok(mt, "ikona mute przy sparowanym");
+  assert.equal(mt.getAttribute("aria-pressed"), "true");
+  assert.equal(mt.textContent, "🔊");
+  mt.click();
+  await tick();
+  const mt2 = $(B.panel._root, ".crow .mute-toggle");
+  assert.equal(mt2.getAttribute("aria-pressed"), "false");
+  assert.equal(mt2.textContent, "🔇");
+  assert.match(mt2.title, /wyciszone — kliknij, aby włączyć/);
+  const raw = JSON.parse(B.storage.get("arkszept.contacts"));
+  assert.equal(raw[0].voiceMuted, true, "persist w zapisie kontaktów");
+  mt2.click();
+  await tick();
+  assert.equal($(B.panel._root, ".crow .mute-toggle").getAttribute("aria-pressed"), "true");
+});
+
+test("W5.3: menu ⋮ ma Ustawienia, NIE ma 'Wycisz głos'", async () => {
+  const ctx = await setupPaired();
+  const { A } = ctx;
+  $(rootA(A), ".menu-btn").click();
+  await tick();
+  const items = $$(rootA(A), ".menu-list .menu-item").map((b) => b.textContent);
+  assert.ok(items.includes("Ustawienia"), "pozycja Ustawienia w menu");
+  assert.ok(!items.some((t) => /Wycisz głos/.test(t)), "mute nie wchodzi do menu (W3e)");
+});
+
+test("W5.3: Ustawienia — autoplay globalny persist + status", async () => {
+  const ctx = await setupPaired();
+  const { A } = ctx;
+  $(rootA(A), ".menu-btn").click();
+  await tick();
+  $$(rootA(A), ".menu-list .menu-item").find((b) => b.textContent === "Ustawienia").click();
+  await tick();
+  const ap = $(rootA(A), ".ap-check");
+  assert.equal(ap.checked, true, "domyślnie ON");
+  ap.click();
+  await tick();
+  assert.equal(A.storage.get("arkszept.voice_autoplay"), "0");
+  assert.match($(rootA(A), ".status").textContent, /wyłączone/);
+  ap.click();
+  await tick();
+  assert.equal(A.storage.get("arkszept.voice_autoplay"), "1");
+});
+
+test("W5.3: bind — capture zapisuje kombinację, Wyczyść kasuje, Esc anuluje", async () => {
+  const ctx = await setupPaired();
+  const { A, domA } = ctx;
+  $(rootA(A), ".menu-btn").click();
+  await tick();
+  $$(rootA(A), ".menu-list .menu-item").find((b) => b.textContent === "Ustawienia").click();
+  await tick();
+  const setBtn = $$(rootA(A), ".settings .pbtn").find((b) => b.textContent === "Ustaw bind");
+  setBtn.click();
+  await tick();
+  assert.match($(rootA(A), ".bind-label").textContent, /Ustawianie/);
+  fire(domA.window.document, "keydown", { code: "KeyB", ctrlKey: true, key: "b" });
+  await tick();
+  assert.deepEqual(A.logic.getVoiceBind(), { code: "KeyB", ctrl: true, alt: false, shift: false });
+  assert.match($(rootA(A), ".bind-label").textContent, /Aktualny: CTRL\+B/);
+  assert.ok(JSON.parse(A.storage.get("arkszept.voice_bind")).ctrl, "persist w LS");
+  // capture ponownie + Esc = anulowanie
+  setBtn.click();
+  await tick();
+  fire(domA.window.document, "keydown", { code: "Escape" });
+  await tick();
+  assert.deepEqual(A.logic.getVoiceBind(), { code: "KeyB", ctrl: true, alt: false, shift: false }, "Esc nie nadpisuje");
+  const clearBtn = $$(rootA(A), ".settings .pbtn").find((b) => b.textContent === "Wyczyść bind");
+  clearBtn.click();
+  await tick();
+  assert.equal(A.logic.getVoiceBind(), null);
+  assert.equal(A.storage.get("arkszept.voice_bind"), undefined);
+});
+
+test("W5.3: PTT — keydown startuje, keyup kończy; per-postać persist", async () => {
+  const ctx = await setupPaired();
+  const { A, audioA, domA } = ctx;
+  A.logic.setVoiceBind({ code: "KeyV", ctrl: true, alt: false, shift: false });
+  A.logic.setVoicePtt(true);
+  assert.equal(A.storage.get("adal:arkszept.voice_ptt"), "1", "PTT per postać (charPrefix)");
+  const doc = domA.window.document;
+  fire(doc, "keydown", { code: "KeyV", ctrlKey: true, key: "v" });
+  await tick();
+  assert.equal(audioA.started, 1, "PTT: keydown startuje");
+  assert.equal(A.logic.voiceState().recording, true);
+  // puszczenie samego CTRL też kończy (B5c)
+  fire(doc, "keyup", { code: "ControlLeft" });
+  await tick();
+  assert.equal(A.logic.voiceState().recording, false, "keyup modyfikatora kończy PTT");
+  assert.ok(A.logic.voicePreview(), "auto-podgląd po PTT");
+});
+
+test("W5.3: przełącznik — keydown toggle; klawisz bez modyfikatora w polu tekstowym = pisanie", async () => {
+  const ctx = await setupPaired();
+  const { A, audioA, domA } = ctx;
+  A.logic.setVoiceBind({ code: "KeyG", ctrl: false, alt: false, shift: false });
+  A.logic.setVoicePtt(false);
+  const doc = domA.window.document;
+  const textarea = $(rootA(A), ".composer textarea");
+  textarea.focus();
+  // event musi wylecieć z samej textarei — target ustawia dispatchEvent, nie init
+  textarea.dispatchEvent(new domA.window.KeyboardEvent("keydown", { bubbles: true, code: "KeyG" }));
+  await tick();
+  assert.equal(audioA.started, 0, "plain bind w textarea nie nagrywa");
+  fire(doc, "keydown", { code: "KeyG" });
+  await tick();
+  assert.equal(audioA.started, 1, "poza polem tekstowym: start");
+  fire(doc, "keydown", { code: "KeyG" });
+  await tick();
+  assert.equal(audioA.stopped, 1, "drugi keydown: stop (przełącznik)");
+  assert.ok(A.logic.voicePreview());
+});
+
+test("W5.3: cooldown po wysyłce — mic disabled z odliczaniem", async () => {
+  const ctx = await setupPaired();
+  const { A } = ctx;
+  $(rootA(A), ".mic-btn").click();
+  await tick();
+  $(rootA(A), ".mic-btn").click();
+  await tick();
+  const sentBefore = A.sent.length;
+  $$(rootA(A), ".vos-preview .pbtn").find((b) => b.textContent === "Wyślij").click();
+  await tick();
+  await tick();
+  A.logic.onLine("Szepczesz do Boria: " + payloadOf(A.sent[A.sent.length - 1]));
+  await tick();
+  const mic = $(rootA(A), ".mic-btn");
+  assert.equal(mic.disabled, true, "cooldown blokuje mic");
+  assert.match(mic.title, /Kolejna wiadomość głosowa za/);
+});
+
+test("W5.3: przełączenie kontaktu w trakcie nagrywania przerywa (voiceAbort)", async () => {
+  const ctx = await setupPaired();
+  const { A, audioA } = ctx;
+  A.logic.addContact("Celia", "celii", "celii");
+  A.panel.handleEvent("contacts", {});
+  $(rootA(A), ".mic-btn").click();
+  await tick();
+  assert.equal(A.logic.voiceState().recording, true);
+  A.panel.selectContact("Celia");
+  await tick();
+  assert.deepEqual(A.logic.voiceState(), { recording: false, preview: false });
+  assert.equal(audioA.stopped, 1, "stop() puszcza mikrofon");
+});
