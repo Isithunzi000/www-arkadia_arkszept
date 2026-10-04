@@ -84,8 +84,8 @@ async function setupPaired(optsA = {}, optsB = {}) {
   const audioB = optsB.audio || makeFakeAudio();
   const domA = makeDom();
   const domB = makeDom();
-  const A = makeLogic("adal", null, { audio: audioA });
-  const B = makeLogic("boria", null, { audio: audioB });
+  const A = makeLogic("adal", null, { audio: audioA, ...(optsA.deps || {}) });
+  const B = makeLogic("boria", null, { audio: audioB, ...(optsB.deps || {}) });
   const panelA = createArkszeptPanel({ logic: A.logic, doc: domA.window.document });
   const panelB = createArkszeptPanel({ logic: B.logic, doc: domB.window.document });
   A.panel = panelA; B.panel = panelB;
@@ -379,4 +379,81 @@ test("W5.3: przełączenie kontaktu w trakcie nagrywania przerywa (voiceAbort)",
   await tick();
   assert.deepEqual(A.logic.voiceState(), { recording: false, preview: false });
   assert.equal(audioA.stopped, 1, "stop() puszcza mikrofon");
+});
+
+// W5.5 (twiny www wyłapały dwa braki UI): (1) twardy stop capu w logice
+// nie emitował zdarzenia — panel nie wiedział o podglądzie i pasek rec
+// zostawał; (2) ukryty input .audio-input nigdy nie wszedł do DOM — klik
+// 🎵 w produkcji nie otwierał pickera pliku.
+test("W5.5: twardy stop capu (timer) emituje zdarzenie — panel pokazuje podgląd i chowa pasek rec", async () => {
+  const timersA = [];
+  const eventsA = [];
+  const domA = makeDom();
+  let panelA = null;
+  const audioA = makeFakeAudio({ durationMs: 32000 });
+  const A = makeLogic("adal", null, {
+    audio: audioA,
+    setTimeoutFn: (cb, ms) => { const t = { cb, ms, dead: false }; timersA.push(t); return t; },
+    clearTimeoutFn: (t) => { if (t) t.dead = true; },
+    // jak arkszept_main.js: zdarzenia logiki idą do panelu
+    onEvent: (n, p) => { eventsA.push(n); if (panelA) panelA.handleEvent(n, p); },
+  });
+  panelA = createArkszeptPanel({ logic: A.logic, doc: domA.window.document });
+  await tick();
+  A.logic.addContact("Boria", "borii", "borii");
+  const B = makeLogic("boria");
+  B.logic.addContact("Adal", "adala", "adalowa");
+  await A.logic.pair("Boria");
+  const offer = payloadOf(A.sent[A.sent.length - 1]);
+  A.logic.onLine("Szepczesz do Boria: " + offer);
+  B.logic.onLine("Adal szepcze do ciebie: " + offer);
+  await tick();
+  await B.logic.accept("Adal");
+  const acc = payloadOf(B.sent[B.sent.length - 1]);
+  B.logic.onLine("Szepczesz do Adal: " + acc);
+  A.logic.onLine("Boria szepcze do ciebie: " + acc);
+  await tick();
+  panelA.open();
+  panelA.selectContact("Boria");
+  assert.equal($(panelA._root, ".mic-btn").disabled, false, "sparowany: mic odblokowany");
+
+  const capMark = timersA.length;
+  $(panelA._root, ".mic-btn").click();
+  await tick();
+  assert.equal($(panelA._root, ".rec").style.display, "", "pasek rec widoczny podczas nagrywania");
+  // timer capu = NOWY timer 30 s zarejestrowany przez startVoice (inne
+  // podsystemy też zakładają timery 30 s — bierzemy świeży po kliku)
+  const cap = timersA.slice(capMark).find((t) => t.ms === 30000 && !t.dead);
+  assert.ok(cap, "timer twardego stopu solo 30 s zarejestrowany");
+  cap.cb(); // twardy stop zegara
+  await tick();
+  await tick();
+  assert.ok(eventsA.includes("history"), "twardy stop emituje zdarzenie do panelu (jak forwarder main.js)");
+  assert.ok($(panelA._root, ".vos-preview"), "podgląd pojawia się bez kliku");
+  assert.ok($(panelA._root, ".vos-preview").textContent.includes("30,0 s"));
+  assert.equal($(panelA._root, ".rec").style.display, "none", "pasek rec schowany");
+});
+
+test("W5.5: ukryty input .audio-input w DOM kompozera — change trafia do logiki", async () => {
+  const events = [];
+  const ctx = await setupPaired({
+    deps: { onEvent: (n, p) => { events.push({ n, p }); } },
+  });
+  const root = rootA(ctx);
+  const inp = $(root, ".audio-input");
+  assert.ok(inp, ".audio-input w DOM panelu (inaczej klik 🎵 nie otwiera pickera)");
+  assert.equal(inp.style.display, "none", "input pozostaje niewidoczny");
+  // śmieciowy plik: logika ma raportować Format nieobsługiwany — dowód, że
+  // listener change żyje (jsdom: File bez arrayBuffer, fake dostarcza)
+  const f = new ctx.domA.window.File([new Uint8Array([1, 2, 3])], "nieaudio.mp3", { type: "audio/mpeg" });
+  f.arrayBuffer = async () => new Uint8Array([1, 2, 3]).buffer;
+  Object.defineProperty(inp, "files", { value: [f], configurable: true });
+  inp.dispatchEvent(new ctx.domA.window.Event("change", { bubbles: true }));
+  await tick();
+  await tick();
+  const st = events.find((e) => e.n === "status" && /Format nieobsługiwany/.test(e.p.text));
+  assert.ok(st, "logika raportuje Format nieobsługiwany przez onEvent");
+  // forwarder z main.js przekazałby zdarzenie do panelu:
+  ctx.A.panel.handleEvent("status", st.p);
+  assert.match($(root, ".status").textContent, /Format nieobsługiwany/);
 });

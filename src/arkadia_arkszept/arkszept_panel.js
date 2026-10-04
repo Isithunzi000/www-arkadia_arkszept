@@ -506,6 +506,9 @@ export function createArkszeptPanel(opts) {
   composer.appendChild(textarea);
   composer.appendChild(micBtn);
   composer.appendChild(fileBtn);
+  // W5.5: input MUSI być w DOM — klik 🎵 wywołuje audioInput.click() i
+  // bez montażu przeglądarka nie otwiera pickera (twin www złapał)
+  composer.appendChild(audioInput);
   composer.appendChild(sendBtn);
   main.appendChild(composer);
 
@@ -1430,6 +1433,9 @@ export function createArkszeptPanel(opts) {
     if (name === "history") {
       if (payload && payload.name === activeName) renderHistory();
       renderList(); // podglad ostatniej wiadomosci + sortowanie
+      // W5.5: stan nagrywania/cooldownu może zmienić się bez kliku
+      // (twardy stop capu) — gate jak przy zdarzeniu contacts (W5.3)
+      renderMicGate();
     }
   }
 

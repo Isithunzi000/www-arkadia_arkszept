@@ -1775,7 +1775,12 @@ export function createArkszeptLogic(deps) {
     const mode = voiceModeOf(targetNames);
     const capMs = mode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
     const timer = D.setTimeoutFn(() => {
-      void finishVoice();
+      // W5.5: twardy stop musi odświeżyć panel (podgląd + pasek rec) —
+      // ścieżka klik-stop robi renderAll w handlerze micu, timer nie ma
+      // panelu pod ręką; zdarzenie przekazuje forwarder z arkszept_main.js
+      void finishVoice().then((r) => {
+        if (r && r.ok && D.onEvent) D.onEvent("history", { name: hostName });
+      });
     }, capMs);
     vosRecording = { mode: mode, timer: timer };
     const maxTxt = mode === "multi" ? "max 10 s — wielu odbiorców" : "max 30 s";
