@@ -580,7 +580,8 @@ export function createArkszeptLogic(deps) {
   };
 
   function appendHistory(c, e) {
-    pushCapped(c.history, e, HISTORY_CAP);
+    // F-4c: ewiccja z capa zwalnia blob URL ewictowanego wpisu (obraz)
+    pushCapped(c.history, e, HISTORY_CAP, revokeImageUrl);
     emitHistory(c.name);
   }
 
@@ -697,7 +698,22 @@ export function createArkszeptLogic(deps) {
       return;
     }
     if (r.kind === "image") {
-      // W5: render obrazu — tu tylko wpis + notka
+      // I1 (pkt. 15.3): obraz ponad 6 linii = błąd protokołu (notka,
+      // zero renderu); częściowo złożony NIGDY nie renderowany (L6
+      // obsługuje timeout reassembly osobno)
+      if (lineCount > IMAGE_MAX_LINES) {
+        appendHistory(contact, {
+          ts: now(),
+          dir: "info",
+          kind: "error",
+          text: "Obraz nie dotarł — przekroczony limit wiadomości",
+        });
+        return;
+      }
+      if (contact.desync) {
+        contact.desync = false;
+        emitPair(contact.name);
+      }
       const capI = new TextDecoder().decode(r.image.caption);
       appendHistory(contact, {
         ts: now(),
@@ -706,12 +722,17 @@ export function createArkszeptLogic(deps) {
         bearer: bearer,
         counter: counter,
         sessionFp: fp8Hex(contact.machine.fp8),
-        imagePending: true,
+        // TTL jak tekst (15.6 pkt 3): ttlSec z ramki (rozszerzenie U5);
+        // expiresAt dopiero przy odsłonięciu (reveal = W7)
+        ttlSec: r.image.ttlSec === null ? undefined : r.image.ttlSec,
+        image: {
+          format: r.image.format,
+          width: r.image.width,
+          height: r.image.height,
+          caption: capI,
+          bytes: r.image.bytes,
+        },
       });
-      if (contact.desync) {
-        contact.desync = false;
-        emitPair(contact.name);
-      }
       const whoI = sender !== "" ? sender : contact.name;
       printGame(bearer === "telepatia" ? noticeTelepathy(whoI) : noticeIncoming(whoI));
       return;
@@ -1223,7 +1244,7 @@ export function createArkszeptLogic(deps) {
       entry.revealed = true;
       entry.expiresAt = now() + ttlSec * 1000;
     }
-    pushCapped(c.history, entry, HISTORY_CAP);
+    pushCapped(c.history, entry, HISTORY_CAP, revokeImageUrl);
     emitHistory(c.name);
     noteSent(c.name, entry);
     const contactName = c.name;
@@ -1375,6 +1396,8 @@ export function createArkszeptLogic(deps) {
     if (!c.machine.session.active) return { ok: false, reason: "Brak aktywnej sesji" };
     if (!gateForms(c, "szept", "wyczyszczenie rozmowy")) return { ok: false, reason: "Brak form" };
     stirEntropy("wipe");
+    // teardown A5: wipe zwalnia blob URL-e czyszczonych wpisów (obraz)
+    for (const e of c.history) revokeImageUrl(e);
     c.history = [];
     vosPurgeContact(c.name); // U4b: wipe obejmuje głos (16.7)
     c.unseenCount = 0;
@@ -1577,6 +1600,27 @@ export function createArkszeptLogic(deps) {
 
   function iosAdapter() {
     return D.ios || null;
+  }
+
+  // F-4c (audyt W8): URL obrazu zapamiętany na wpisie (jeden na wpis,
+  // lazy — rp imageUrlFor L5932) i zwalniany przy ewiccji/TTL/wipe/
+  // destroy; stary kod rp tworzył nowy blob URL przy każdym renderze
+  // i nigdy go nie revokował
+  function imageUrlFor(e) {
+    if (!e.image) return "";
+    if (!e.image.url) {
+      e.image.url = iosAdapter()
+        ? iosAdapter().createImageUrl(e.image.bytes, e.image.format)
+        : "";
+    }
+    return e.image.url;
+  }
+
+  function revokeImageUrl(e) {
+    if (e.image && e.image.url) {
+      try { URL.revokeObjectURL(e.image.url); } catch { /* jsdom: brak revoke */ }
+      e.image.url = undefined;
+    }
   }
 
   function loadVoicePtt() {
@@ -2397,7 +2441,14 @@ export function createArkszeptLogic(deps) {
       const hasTimed = c.history.some((e) => e.expiresAt !== undefined && e.expiresAt !== null);
       if (!hasTimed) continue;
       const before = c.history.length;
-      c.history = c.history.filter((e) => !(e.expiresAt != null && e.expiresAt <= t));
+      const expired = [];
+      c.history = c.history.filter((e) => {
+        const dead = e.expiresAt != null && e.expiresAt <= t;
+        if (dead) expired.push(e);
+        return !dead;
+      });
+      // F-4c: TTL zabiera wpis — zwalniamy jego blob URL
+      for (const e of expired) revokeImageUrl(e);
       if (c.history.length !== before) {
         c.unseenCount = Math.min(c.unseenCount, c.history.length);
         emitHistory(c.name);
@@ -2528,6 +2579,10 @@ export function createArkszeptLogic(deps) {
     for (const obj of [controlEcho, noticedEchoes, reassembly]) {
       if (obj && typeof obj.destroy === "function") obj.destroy();
     }
+    // teardown A5: destroy zwalnia blob URL-e wszystkich wpisów (obraz)
+    for (const c of contacts.values()) {
+      for (const e of c.history) revokeImageUrl(e);
+    }
   }
 
   return {
@@ -2580,6 +2635,9 @@ export function createArkszeptLogic(deps) {
     imageCooldownLeft: imageCooldownLeft,
     iosGray: () => loadIosGray(),
     setIosGray: saveIosGray,
+    // odbiór (W6-krok 2): lazy URL obrazu dla panelu + sweep z revoke
+    imageUrlFor: imageUrlFor,
+    revokeImageUrl: revokeImageUrl,
     // odtwarzanie odebranych (W5-krok 2)
     replayVoice: replayVoice,
     setVoiceMuted: setVoiceMuted,
