@@ -49,6 +49,16 @@ function depsForPage(onEventFn) {
     clearTimeoutFn: (id) => window.clearTimeout(id),
     randomBytes: (n) => window.crypto.getRandomValues(new Uint8Array(n)),
     cryptoSubtle: (window.crypto && window.crypto.subtle) || null,
+    // celowanie multicastu (W4-krok 2): stan z ramek Objects w shimie;
+    // degradacja do [] jak w rp (apiRef && apiRef.team ? … : [])
+    getTeamMembers: () => {
+      const s = shim();
+      return s && typeof s.getTeamMembers === 'function' ? s.getTeamMembers() : [];
+    },
+    getLocationPlayers: () => {
+      const s = shim();
+      return s && typeof s.getObjectsOnLocation === 'function' ? s.getObjectsOnLocation() : [];
+    },
     onEvent: onEventFn,
   };
 }

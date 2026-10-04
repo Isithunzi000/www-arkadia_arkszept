@@ -1391,6 +1391,10 @@ export function createArkszeptLogic(deps) {
     setDisappearing: setDisappearing,
     getContact: (name) => contacts.get(name) || null,
     listContacts: () => Array.from(contacts.keys()),
+    // celowanie multicastu (W4-krok 2): czytelnicy stanu team/objects z
+    // deps; degradacja do [] 1:1 z rp (guard apiRef && apiRef.team)
+    teamMembers: () => (typeof D.getTeamMembers === "function" ? D.getTeamMembers() : []),
+    locationPlayers: () => (typeof D.getLocationPlayers === "function" ? D.getLocationPlayers() : []),
     sweepExpired: sweepExpired,
     init: init,
     destroy: destroy,

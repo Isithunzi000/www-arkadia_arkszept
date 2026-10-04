@@ -37,6 +37,14 @@
   var lineHandler = null;     // werdyktownik z arkszept_logic (W2)
   var preModuleBuffer = [];   // surowe teksty comm zanim logika wstala
   var PRE_MODULE_CAP = 200;
+
+  // Stan team/objects (W4-krok 2): port ~80 linii TeamManager/ObjectManager
+  // Dargotha. Semantyka 1:1 z klientem www (Game.data.objects w
+  // client.min.js): Nums = replace (id spoza listy wypada ze stanu),
+  // Data = merge per id. Ramki zawsze idą dalej do oryginalnego parsera —
+  // shim tylko podgląda. Źródło danych domknięte analizą 2026-10-03.
+  var objNums = [];       // ostatnia lista id z Objects.Nums
+  var objData = {};       // id (string) -> scalone pola Objects.Data
   var preModuleOpen = false;  // cap przekroczony: juz nigdy nie bramkujemy
 
   // Druk do outputu gry: dokladnie sciezka klienta www dla gmcp_msgs
@@ -109,6 +117,56 @@
     else pendingMsgTails.comm = rest;
   }
 
+  // Objects.Nums: nowa lista id = pełny opis lokacji; id spadające z listy
+  // przestają być aktualne (replace, jak w Game.data.objects klienta).
+  function handleObjectsNums(payload) {
+    if (!Array.isArray(payload)) return;
+    objNums = payload.map(function (n) { return parseInt(n, 10); });
+    var keep = {};
+    for (var i = 0; i < objNums.length; i++) keep[objNums[i]] = true;
+    Object.keys(objData).forEach(function (id) {
+      if (!keep[id]) delete objData[id];
+    });
+  }
+
+  // Objects.Data: pola per id scalane przyrostowo (merge per id).
+  function handleObjectsData(payload) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return;
+    Object.keys(payload).forEach(function (id) {
+      var cur = objData[id] || {};
+      var add = payload[id] && typeof payload[id] === 'object' ? payload[id] : {};
+      objData[id] = Object.assign({}, cur, add);
+    });
+  }
+
+  function objectsOnLocation() {
+    var out = [];
+    Object.keys(objData).forEach(function (id) {
+      var o = objData[id];
+      var entry = Object.assign({}, o);
+      entry.id = id;
+      // __category jak w ObjectManager Dargotha: avatar→player,
+      // sam team→team; konsument (picker multicastu) filtruje obie.
+      entry.__category = o.avatar === true ? 'player'
+        : (o.team === true ? 'team' : '');
+      out.push(entry);
+    });
+    return out;
+  }
+
+  function teamMembers() {
+    var seen = {};
+    var out = [];
+    Object.keys(objData).forEach(function (id) {
+      var o = objData[id];
+      if (o.team === true && typeof o.desc === 'string' && !seen[o.desc]) {
+        seen[o.desc] = true;
+        out.push(o.desc);
+      }
+    });
+    return out;
+  }
+
   function handleGmcpMsgs(payload) {
     var type = payload && payload.type;
     var text = payload && payload.text;
@@ -147,7 +205,17 @@
         var message = match.substring(2, match.length - 2);
         if (message.charCodeAt(0) === 0xC9) {
           var spaceIdx = message.indexOf(' ');
-          if (spaceIdx > 0 && message.substring(1, spaceIdx) === 'gmcp_msgs') {
+          var pkg = spaceIdx > 0 ? message.substring(1, spaceIdx) : '';
+          if (pkg === 'Objects.Nums' || pkg === 'Objects.Data') {
+            // podgląd dla celowania multicastu; ramka idzie dalej zawsze
+            var objPayload = null;
+            try { objPayload = JSON.parse(message.substring(spaceIdx + 1)); }
+            catch (e) { objPayload = null; }
+            if (objPayload !== null) {
+              if (pkg === 'Objects.Nums') handleObjectsNums(objPayload);
+              else handleObjectsData(objPayload);
+            }
+          } else if (pkg === 'gmcp_msgs') {
             var payload = null;
             try { payload = JSON.parse(message.substring(spaceIdx + 1)); }
             catch (e) { payload = null; }
@@ -225,7 +293,9 @@
     setLineHandler: setLineHandler,
     flushAll: flushAllTails,
     stripAnsi: stripAnsi,
-    sendQuiet: sendQuiet
+    sendQuiet: sendQuiet,
+    getTeamMembers: teamMembers,
+    getObjectsOnLocation: objectsOnLocation
   };
 
   // =========================================================================
