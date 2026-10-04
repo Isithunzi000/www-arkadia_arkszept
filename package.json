@@ -1,0 +1,13 @@
+{
+  "name": "www-arkadia_arkszept",
+  "version": "0.2.0-wip",
+  "private": true,
+  "type": "module",
+  "description": "ArkSzept — szyfrowane szepty dla oficjalnego klienta www Arkadii (MV3)",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0"
+  }
+}

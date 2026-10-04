@@ -1007,11 +1007,11 @@ export function createArkszeptLogic(deps) {
     const c = typeof name === "string" ? contacts.get(name) : name;
     if (!c) return { ok: false, reason: "Brak kontaktu" };
     if (!gateForms(c, bearerOf(c), "wysyłka")) return { ok: false, reason: "Brak form" };
-    if (!c.machine.session.active) {
-      setStatus("Brak parowania — kliknij Sparuj", "error");
-      return { ok: false, reason: "Brak parowania" };
-    }
     if (!c.encryptOut) {
+      // 1:1 z index.ts (L5596): jawna wiadomosc NIE wymaga parowania;
+      // statusu dostarczenia nie sledzimy. Szyfrowana sciezka probuje
+      // seal — nieaktywna sesja odpowie reason z maszyny (bez tego gate'u:
+      // wyrzucenie go naprawia rozjazd wykryty testami panelu W3)
       // szyfrowanie wylaczone per kontakt: jawny szept 1:1 (bez ramki)
       await D.sendCommand(bearerCommandFor(bearerOf(c), c, m));
       appendHistory(c, { ts: now(), dir: "out", text: m, plain: true, bearer: bearerOf(c) });

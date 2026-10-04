@@ -25,6 +25,7 @@ FILES = [
     "arkszept.js",
     "arkszept_main.js",
     "arkszept_logic.js",
+    "arkszept_panel.js",
     "manifest.json",
     "wire.js",
     "vos.js",
