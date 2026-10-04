@@ -386,6 +386,42 @@ zip. W0 zasiewa szkielet jak cal/truwer przy 1.0.0.
 - getUserMedia + Web Audio + vos.js/webm.js 1:1; kodeki WASM;
   odtwarzanie z autoplay preference.
 - Done: głosówka www→Dargoth i z powrotem, wszystkie tiery.
+- Krokowanie (decyzje zablokowane 2026-10-04, zielone światło W5):
+  - **W5.0** domknięcie planu (ta sekcja + ryzyko 8 + pinezki strażnika).
+  - **W5.1** logika toru wysyłki: kontrakt `deps.audio`
+    (getUserMedia/MediaRecorder/AudioContext/decodeAudioFile/playWebm/
+    playPcm wstrzykiwane wyłącznie z `arkszept_main.js`), drabinka
+    kodeków z `vos.js`, wpis głosowy z bitstreamem, nogi szeregowe
+    przez istniejący `sendMulticastLeg`, budżet per noga
+    (`voiceBudgetBytes`), cap 10 s multicast / hard-stop solo,
+    interlock encryptOut z twardym gatem, cooldown V6 120 s od
+    pierwszej udanej nogi.
+  - **W5.2** logika odtwarzania: placeholder `voicePending` (W2)
+    zastąpiony decode+odtwarzaniem, kolejka autoplay (`vosPump`/
+    `vosEnqueue`), `vosPurgeContact` w `wipe`.
+  - **W5.3** panel: mikrofon w kompozerze, wskaźnik nagrywania,
+    podgląd (odtwarzaj/wyślij/anuluj), dymek głosowy z ▶, mini-ikonka
+    wyciszenia w wierszu kontaktu, ustawienia autoplay (globalny
+    checkbox wg uproszczenia U6a), gate cooldownu na micu,
+    **PTT i voice bind portowane razem z ustawieniami** (pełna
+    parzystość z rp, nie odraczane).
+  - **W5.4** adapter produkcyjny w `arkszept_main.js` (browser-native)
+    + smoke test na żywej stronie (bez logowania, jak W1).
+  - **W5.5** harness www-leg: `makeWwwInstance` z `deps.audio`
+    (fake adapter z `makeFakeVos`), twiny 5 scenariuszy (vos 16,
+    vos-etykiety 4, vos-file 8, vos-legs-guard 1, mute 5 = 34 testy).
+  - **W5.6** twin produkcyjnego adaptera www na syntetycznym
+    Web Audio w node (osobny krok końcowy; w Dargothu pokrywa
+    `createWebVosAdapter`, w www nowy plik testowy).
+  - **W5.7** strażnicy repoB (przegląd pinezek głosowych z pythona),
+    zamknięcie fali w PLAN + tracker `[x] W5`.
+- Granica modułów (decyzja 2026-10-04): logika = tor szyfrowany +
+  kolejka autoplay + decyzje odtwarzania; panel = wyłącznie render i
+  kliki; adapter audio = tylko `arkszept_main.js` (kontrakt `deps.audio`).
+  Największe ryzyko fali: rp trzyma całość VoS w jednym `index.ts` —
+  podział wykonywać konsekwentnie wg tej granicy.
+- Twiny bez `fake-mic-stub`: dotyczy e2e Dargotha (chromium); www-leg
+  ma determinizm z natury przez wstrzyknięcie adaptera (zapis w §6.3).
 
 ### W6 — IoS (obrazki)
 
@@ -504,7 +540,10 @@ asercje w obu legach.
 - **W3:** lista-layout, ui-polish, kompozer, w3b, w3e
 - **W4:** formy-telepatia, multicast, mc-delete, mc-reactions,
   telepatia-limity, nosniki, del-1of1, interlock, emoji
-- **W5:** vos (6 suit), fake-mic-stub, mute
+- **W5:** vos (6 suit), fake-mic-stub, mute — twiny www-leg: vos,
+  vos-etykiety, vos-file, vos-legs-guard, mute (34 testy); fake-mic-stub
+  pomijany (e2e Dargotha — www-leg deterministyczny przez wstrzyknięcie
+  adaptera); prod-adapter = nowy twin syntetyczny w W5.6
 - **W6:** ios (4 suit)
 - **W7:** reakcje, lifecycle-w8
 - Kontrole negatywne portować z pierwszą suitą, którą pinezkują.
@@ -537,6 +576,15 @@ asercje w obu legach.
    łańcuchowa hooków musi być nieszkodliwa (test w W1).
 5. **Sesja gry** — reconnect/reload karty: snapshoty LS przywracają
    sesje kryptograficzne, ale grace/clock-skew wymaga testu praktycznego.
+6. **Web Audio w content script world MAIN (W5)** — getUserMedia/
+   MediaRecorder/AudioContext działają w kontekście origin strony
+   (`arkadia.rpg.pl`, HTTPS): zgoda użytkownika na mikrofon jest
+   wymagana przy pierwszym nagraniu, a autoplay policy może wymagać
+   gestu przed odtworzeniem. Mitigacja: smoke test na żywej stronie
+   w W5.4 (bez logowania, jak W1), ręczne ▶ na dymku jako ścieżka
+   obejścia polityki autoplay, preferencja autoplay 1:1 z rp (LS,
+   domyślnie włączona). Drut i szyfrowanie nietknięte — ryzyko dotyczy
+   wyłącznie warstwy audio przeglądarki.
 
 ## 8. Zasady wiążące dla prac w tym repo
 

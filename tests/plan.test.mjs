@@ -151,3 +151,48 @@ test('W2 krok 3: kontrakt logic<->shim pinezkowany w planie', () => {
     'bufor pre-module bez handlera = fail-open (zero utraty tekstu gry)'
   );
 });
+
+// Fala W5 (2026-10-04, krok W5.0): zasieg fali glosowek zablokowany
+// w planie przed jakimkolwiek kodem pluginu. Decyzje 2026-10-04:
+// kontrakt deps.audio, PTT + voice bind portowane w W5.3 (pelna
+// parzystosc, nie odroczone), prod-adapter jako osobny krok W5.6.
+test('W5: krokowanie fali zapisane w planie', () => {
+  assert.ok(
+    plan.includes('W5.1') && plan.includes('W5.7'),
+    'plan musi rozpisywac fale W5 na kroki W5.1..W5.7 (domkniecie w W5.0)'
+  );
+  assert.ok(
+    plan.includes('deps.audio'),
+    'kontrakt adaptera audio (getUserMedia/MediaRecorder/AudioContext przez deps z main.js) pinezkowany w planie'
+  );
+  assert.ok(
+    /granica: logika|logika = .*autoplay|kolejka autoplay/i.test(plan),
+    'granica logika/panel/adapter: logika = kolejka autoplay + tor szyfrowany, panel = render, adapter tylko w main.js'
+  );
+});
+
+test('W5: decyzje zablokowane (PTT/bind w W5.3, prod-adapter w W5.6)', () => {
+  assert.ok(
+    /PTT.*voice bind|voice bind.*PTT/.test(plan),
+    'PTT i voice bind portowane w W5.3 (pelna parzystosc z rp, decyzja 2026-10-04)'
+  );
+  assert.ok(
+    plan.includes('W5.6'),
+    'twin produkcyjnego adaptera audio jako osobny krok koncowy W5.6'
+  );
+  assert.ok(
+    plan.includes('voicePending'),
+    'placeholder voicePending (W2) zastepowany decode+odtwarzaniem w W5.2'
+  );
+});
+
+test('W5: ryzyko 6 (Web Audio w content script MAIN world) w sekcji 7', () => {
+  assert.ok(
+    /Web Audio/.test(plan) && /world MAIN/.test(plan),
+    'getUserMedia/autoplay policy w world MAIN musi byc wpisane jako ryzyko z mitigacja (smoke test w W5.4)'
+  );
+  assert.ok(
+    /arkadia\.rpg\.pl/.test(plan),
+    'ryzyko musi wskazywac origin strony jako kontekst uprawnien'
+  );
+});
