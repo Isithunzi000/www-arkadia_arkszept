@@ -59,6 +59,31 @@ reakcje = toggle lokalny bez multicast (W4), UI panelu = zdarzenia
 `deps.onEvent` (W3), `/arkszept` w W2 zjada komendę z notką o panelu;
 kolorowanie obcego echa pomarańczowo (colorWhole) przesunięte do W3 (werdykt
 `replace` niesie już tekst). FILES zipa: +arkszept_logic.js (15 wpisów).
+Aktualizacja 2026-10-04 (fala W3, zamknięcie — 5 kroków: kontrakt foreign, panel,
+main, leg harnessu + fixup unseen): (1) werdykt `replace` niesie flagę `foreign`
+— obce echo koloruje shim ANSI 38;5;208 (port `colorWhole` z index.ts L1633;
+drut nietknięty, zmiana UI-kontraktu wg decyzji 2026-10-04). (2) Panel
+`arkszept_panel.js` — shadow DOM (izolacja od styli strony), lista kontaktów
+(sort po aktywności, avatar djb2, badge, podgląd, szukajka), historia
+(bubbles + statusy + info), kompozer (Enter=wyślij, Shift+Enter=nl, gate
+`paired || !encryptOut`), strefa parowania Sparuj/Akceptuj/Napraw/Usuń jako
+kliki na prawdziwej logice; zakres świadomie bez kontrolek per-kontakt (W4),
+głosu/obrazu (W5/W6), reakcji (W7); devDep jsdom + `npm ci` w workflow; FILES
+zipa 16 wpisów. (3) `arkszept_main.js` — forwarder `deps.onEvent` → panel
+(koniec ring bufferu 50), `/arkszept` = `panel.toggle()` przez bramkę komend,
+sweep TTL unref-owany. (4) Leg harnessu `arkadia-dargoth-testy` @ 6d7d8fcc —
+re-sync mirrora (pin a79198a4, +panel), adapter `withDom` (jsdom na Clock,
+panel jak w main), 5 scenariuszy panelowych przez fake-serwer (/arkszept
+toggle, Sparuj→Akceptuj po szynie, Enter = szyfrogram na drucie + jawka w
+historii, badge, restart na wspólnym storage). (5) Fixup: `unseenCount` w
+logice (dostawa +1, wysyłka zeruje — w Dargothu robi to warstwa triggerów,
+w www jedynym konsumentem jest panel); bugfix plain-send (gate `session.active`
+z W2 przed gałęzią `encryptOut` — plain nie wymaga parowania, rozjazd
+wykryły testy panelu). Dowody red→green: foreign (logic 8/9 + shim 22/23 na
+starym), panel (ERR_MODULE_NOT_FOUND), main (3/3 FAIL na starym mainie),
+unseen (badge = null w lecie harnessu). Bramki: www 309/309, harness 436
+passed / 3 skipped, kontrole negatywne OK, CI zielone na wszystkich commitach
+(d16ae99e, f674785e, a1f43cf8, a79198a4, 6d7d8fcc).
 Aktualizacja 2026-10-04 (fala W2, krok 4 = leg www w harnessie, zamknięcie W2):
 `arkadia-dargoth-testy` @ 8442627e — (a) mirror `engines/www-arkadia_arkszept/`
 (te 15 plików z FILES, pin d5ea4bf) ze strażnikiem
@@ -526,7 +551,7 @@ asercje w obu legach.
 - [x] W0 scaffold repo (zielone światło: 2026-10-03)
 - [x] W1 shim drutu (zielone światło: 2026-10-03)
 - [x] W2 rdzeń tekstowy 1:1 (zielone światło: 2026-10-03, leg www w harnessie 2026-10-04)
-- [ ] W3 UI panelu (zielone światło: __)
+- [x] W3 UI panelu (zielone światło: 2026-10-04)
 - [ ] W4 echo resolution + kontrolki (zielone światło: __)
 - [ ] W5 głosówki (zielone światło: __)
 - [ ] W6 IoS (zielone światło: __)
