@@ -29,6 +29,7 @@ import {
   bufferKey,
   buildTextTimedInner,
   buildWipeHistoryInner,
+  buildDeleteInner,
   makeKeygen2,
   matchHeader2,
   msgIdFromCounter,
@@ -468,7 +469,11 @@ export function createArkszeptLogic(deps) {
         setStatus("Żądanie dostarczone do serwera", "success");
         return;
       }
-      if (meta.kind === "del") {
+      if (meta.kind === "mc-del-leg") {
+        // C2: echo DELETE nogi = odbiorca dostał zadanie kasowania
+        mcDelLegDelivered(meta);
+        if (meta.resolve) meta.resolve(true);
+      } else if (meta.kind === "del") {
         const host = meta.contactName ? contacts.get(meta.contactName) : null;
         if (host && meta.entry) removeEntry(host, meta.entry);
         setStatus("Usunięto u rozmówcy — dostarczono do serwera", "success");
@@ -491,7 +496,11 @@ export function createArkszeptLogic(deps) {
         setStatus("Żądanie wysłane (brak potwierdzenia z serwera)", "info");
         return;
       }
-      if (meta.kind === "del") {
+      if (meta.kind === "mc-del-leg") {
+        // C2: brak echa DELETE nogi — noga nietknięta, status + retry
+        setStatus("Niedoręczono usunięcie: " + (meta.contactName || "?"), "error");
+        if (meta.resolve) meta.resolve(false);
+      } else if (meta.kind === "del") {
         setStatus(
           "Niedoręczono usunięcie: " + (meta.contactName || "?") + " (brak potwierdzenia z serwera)",
           "error"
@@ -858,8 +867,15 @@ export function createArkszeptLogic(deps) {
       if (pending && pKey) {
         D.clearTimeoutFn(pending.timer);
         pendingSends.delete(pKey);
-        pending.entry.status = "delivered";
-        emitHistory(pending.contactName);
+        // U3: noga multicastu rozstrzyga się per odbiorca, agregat na wpisie;
+        // 1:1 bez zmian
+        if (pending.mcLeg) {
+          pending.mcLeg.status = "delivered";
+          mcAggregate(pending.entry);
+        } else {
+          pending.entry.status = "delivered";
+        }
+        emitHistory(pending.viewName || pending.contactName);
         noticedEchoes.add(msgId);
         const echoTargetT = trimEdges(echoTarget);
         printGame(bearer === "telepatia" ? noticeTelepathyEcho(echoTargetT) : noticeEcho(echoTargetT));
@@ -1271,6 +1287,278 @@ export function createArkszeptLogic(deps) {
     }
   }
 
+  // --- multicast (U3 + C1/C2, port rp 4.0.2) ---
+  function mcTextInner(m, ttlSec) {
+    if (ttlSec !== null) return buildTextTimedInner(ttlSec, m);
+    const body = new TextEncoder().encode(m);
+    const inner = new Uint8Array(1 + body.length);
+    inner[0] = INNER2_TEXT;
+    inner.set(body, 1);
+    return inner;
+  }
+
+  // Agregat stanu dymka multicast z nog per odbiorca: dowolna pending ->
+  // pending; wszystkie delivered -> delivered; inaczej failed
+  function mcAggregate(entry) {
+    const legs = entry.recipients;
+    if (!legs) return;
+    if (legs.some((l) => l.status === "pending")) entry.status = "pending";
+    else if (legs.every((l) => l.status === "delivered")) entry.status = "delivered";
+    else entry.status = "failed";
+  }
+
+  // Jedna szyfrowana noga multicastu: seal sesją odbiorcy + ramki szeptem
+  // (forceBearer — multicast zakazany na telepatii) + śledzenie echa.
+  // Promise rozstrzyga się dopiero na echu / błędzie gry / timeoutie,
+  // co serializuje kolejkę (atrybucja błędów wymaga jednej nogi w locie).
+  function sendMulticastLeg(host, rc, entry, leg, inner, forceBearer) {
+    return new Promise((resolve) => {
+      void (async () => {
+        let sealed;
+        try {
+          sealed = await rc.machine.session.seal(inner);
+        } catch {
+          leg.status = "failed";
+          leg.reason = "błąd szyfrowania";
+          mcAggregate(entry);
+          resolve();
+          return;
+        }
+        if (!sealed.ok) {
+          leg.status = "failed";
+          leg.reason = sealed.reason ? humanizeSealReason(sealed.reason) : "błąd szyfrowania";
+          mcAggregate(entry);
+          resolve();
+          return;
+        }
+        // C1: wpis grupowy celowo bez countera (ratchet per odbiorca);
+        // counter + fp epoki zapisujemy PER NOGA (cel reakcji i zdalnego
+        // kasowania per odbiorca): lookup counter + fp jak w ścieżce 1-1
+        if (entry.recipients) {
+          const fr = parseFrame2(sealed.frame);
+          if (fr && fr.type === "msg") {
+            leg.counter = fr.counter;
+            leg.sessionFp = fp8Hex(rc.machine.fp8);
+          }
+        }
+        const msgId = msgIdOfMsgFrame(sealed.frame);
+        const result = await sendFrameLines(rc, sealed.frame, msgId, forceBearer);
+        if (!result.ok) {
+          leg.status = "failed";
+          leg.reason = result.reason ? humanizeSealReason(result.reason) : "błąd wysyłki";
+          mcAggregate(entry);
+          resolve();
+          return;
+        }
+        stirEntropy("send");
+        const legKey = pendingKey(rc.name, msgId);
+        const timer = D.setTimeoutFn(() => {
+          const p = pendingSends.get(legKey);
+          if (!p) return;
+          pendingSends.delete(legKey);
+          leg.status = "failed";
+          leg.reason = "brak echa";
+          mcAggregate(entry);
+          emitHistory(host.name);
+          resolve();
+        }, SEND_ECHO_TIMEOUT_MS);
+        pendingSends.set(legKey, {
+          contactName: rc.name,
+          entry: entry,
+          timer: timer,
+          mcLeg: leg,
+          viewName: host.name,
+          onDone: resolve,
+        });
+        emitHistory(host.name);
+      })();
+    });
+  }
+
+  // Wysyłka multicast do zaznaczonych odbiorców; dymek własny ląduje
+  // w aktywnej rozmowie (host), TTL z hosta. Pomijanie niesparowanych
+  // z powodem w statusie (mogą stracić parowanie po zaznaczeniu).
+  async function sendMulticast(hostName, m, targetNames) {
+    const host = contacts.get(hostName);
+    if (!host) return { ok: false, skipped: [], failed: [{ name: String(hostName), reason: "brak hosta" }] };
+    const skipped = [];
+    const targets = [];
+    for (const n of targetNames || []) {
+      const k = contacts.get(n);
+      if (!k) { skipped.push({ name: String(n), reason: "brak kontaktu" }); continue; }
+      if (k.machine.session.active) targets.push(k);
+      else skipped.push({ name: k.name, reason: "niesparowany" });
+    }
+    if (targets.length === 0) {
+      return { ok: false, skipped, failed: [] };
+    }
+    const ttlSec = loadTtlSec(host.name);
+    const legs = targets.map((t) => ({ name: t.name, status: "pending" }));
+    const entry = { ts: now(), dir: "out", text: m, status: "pending", recipients: legs };
+    if (ttlSec !== null) {
+      entry.ttlSec = ttlSec;
+      entry.revealed = true;
+      entry.expiresAt = now() + ttlSec * 1000;
+    }
+    appendHistory(host, entry);
+    host.unseenCount = 0;
+    const failed = [];
+    for (let i = 0; i < targets.length; i++) {
+      const rc = targets[i];
+      const leg = legs[i];
+      if (!rc.encryptOut) {
+        // noga jawna: encryptOut odbiorcy OFF — jak 1:1, bez śledzenia
+        try {
+          await D.sendCommand(bearerCommandFor("szept", rc, m));
+          leg.status = "delivered";
+          leg.plain = true;
+        } catch {
+          leg.status = "failed";
+          leg.reason = "błąd wysyłki";
+        }
+        mcAggregate(entry);
+        if (leg.status === "failed") failed.push({ name: leg.name, reason: leg.reason });
+        continue;
+      }
+      if (!gateForms(rc, "szept", "wysyłka multicast")) {
+        leg.status = "failed";
+        leg.reason = "zła forma";
+        mcAggregate(entry);
+        failed.push({ name: leg.name, reason: leg.reason });
+        continue;
+      }
+      await sendMulticastLeg(host, rc, entry, leg, mcTextInner(m, ttlSec), "szept");
+      if (leg.status === "failed") failed.push({ name: leg.name, reason: leg.reason || "niedoręczono" });
+    }
+    mcAggregate(entry);
+    emitHistory(host.name);
+    const parts = [];
+    if (skipped.length)
+      parts.push("Pominięto: " + skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+    if (failed.length)
+      parts.push("Niedoręczono: " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+    setStatus(parts.join(" · ") || "Wysłano do: " + targets.map((t) => t.name).join(", "), parts.length ? "error" : "info");
+    return { ok: failed.length === 0, skipped, failed };
+  }
+
+  // --- zdalne kasowanie (fala D 1:1 + C2 per noga, port rp 4.0.2) ---
+  // Guard jednego kasowania wpisu w locie (msgId "AAA" kontrolek
+  // nadpisują się w controlEcho, więc mcDeleteAll czeka na echo/fail nogi
+  // przed wysyłką kolejnej — kolejka jak przy wysyłce U3).
+  const deletingEntries = new Set();
+
+  // DELETE 1:1 (wariant B): ramka DELETE leci ścieżką echa; wpis znika
+  // lokalnie DOPERO w onDelivered kind "del", nie optymistycznie.
+  async function deleteRemote(name, entry) {
+    const c = typeof name === "string" ? contacts.get(name) : name;
+    if (!c || entry.counter === undefined || !c.machine.session.active) return false;
+    if (deletingEntries.has(entry)) return false;
+    if (!gateForms(c, "szept", "usunięcie wiadomości")) return false;
+    deletingEntries.add(entry);
+    try {
+      const sealed = await c.machine.session.seal(buildDeleteInner([entry.counter]));
+      if (!sealed.ok) {
+        setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
+        return false;
+      }
+      const msgId = msgIdOfMsgFrame(sealed.frame);
+      return await new Promise((res) => {
+        let done = false;
+        const finish = (ok) => {
+          if (done) return;
+          done = true;
+          res(ok);
+        };
+        controlEcho.register(ctlKey(msgId), { kind: "del", contactName: c.name, entry: entry, resolve: finish });
+        lastSentAt = now();
+        lastSentRef = { contactName: c.name, entry: entry, ctrl: "del", resolve: finish };
+        void sendFrameLines(c, sealed.frame, msgId).then((r) => {
+          if (!r.ok) {
+            controlEcho.discard(ctlKey(msgId));
+            setStatus("Niedoręczono usunięcie: " + c.name, "error");
+            finish(false);
+          }
+        });
+      });
+    } catch {
+      setStatus("Błąd wysyłki żądania", "error");
+      return false;
+    } finally {
+      deletingEntries.delete(entry);
+    }
+  }
+
+  // C2: zdalne kasowanie pojedynczej nogi multicastu. DELETE na counter
+  // nogi (C1). Sukces = echo ramki (onDelivered mc-del-leg): noga oznaczona
+  // "usunięto u odbiorcy"; wpis kasuje dopiero mcDeleteAll, gdy wszystkie
+  // dostarczone nogi oznaczono.
+  async function mcDeleteLeg(host, entry, leg) {
+    if (leg.counter === undefined || leg.deleted) return false;
+    const rc = contacts.get(leg.name);
+    if (!rc || !rc.machine.session.active) return false;
+    if (!gateForms(rc, "szept", "usunięcie wiadomości")) return false;
+    try {
+      const sealed = await rc.machine.session.seal(buildDeleteInner([leg.counter]));
+      if (!sealed.ok) {
+        setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
+        return false;
+      }
+      const msgId = msgIdOfMsgFrame(sealed.frame);
+      return await new Promise((res) => {
+        let done = false;
+        const finish = (ok) => {
+          if (done) return;
+          done = true;
+          res(ok);
+        };
+        controlEcho.register(ctlKey(msgId), {
+          kind: "mc-del-leg", contactName: rc.name,
+          hostName: host.name, entry: entry, leg: leg, resolve: finish,
+        });
+        lastSentAt = now();
+        lastSentRef = {
+          contactName: rc.name, entry: entry, mcLeg: leg,
+          ctrl: "del-leg", resolve: finish,
+        };
+        void sendFrameLines(rc, sealed.frame, msgId).then((r) => {
+          if (!r.ok) {
+            controlEcho.discard(ctlKey(msgId));
+            setStatus("Niedoręczono usunięcie: " + rc.name, "error");
+            finish(false);
+          }
+        });
+      });
+    } catch {
+      setStatus("Błąd wysyłki żądania", "error");
+      return false;
+    }
+  }
+
+  // C2: "Usuń u wszystkich odbiorców" — DELETE szeregowo per dostarczona
+  // noga; błąd jednej nogi nie zatrzymuje kolejki (status per noga).
+  async function mcDeleteAll(hostName, entry) {
+    const host = contacts.get(hostName);
+    if (!host || !entry.recipients) return;
+    for (const leg of entry.recipients) {
+      if (leg.status !== "delivered" || leg.deleted || leg.counter === undefined) continue;
+      await mcDeleteLeg(host, entry, leg);
+    }
+  }
+
+  // C2: po echu DELETE nogi — oznacz noga; jeśli wszystkie dostarczone
+  // nogi wpisu grupowego oznaczono, wpis znika lokalnie (razem ze statusem)
+  function mcDelLegDelivered(meta) {
+    if (!meta.leg || !meta.entry) return;
+    meta.leg.deleted = true;
+    mcAggregate(meta.entry);
+    const legs = meta.entry.recipients || [];
+    if (legs.every((l) => l.deleted || l.status !== "delivered")) {
+      const host = meta.hostName ? contacts.get(meta.hostName) : null;
+      if (host) removeEntry(host, meta.entry);
+    }
+    emitHistory(meta.hostName || (meta.entry && meta.viewName) || "");
+  }
+
   // --- TTL (F9) ---
   function loadTtlSec(contactName) {
     try {
@@ -1438,6 +1726,10 @@ export function createArkszeptLogic(deps) {
     ttlSec: (name) => loadTtlSec(name),
     TTL_LABELS: TTL_LABELS,
     wipe: wipe,
+    // multicast (W4-krok 4) + zdalne kasowanie (fala D / C2)
+    sendMulticast: sendMulticast,
+    mcDeleteAll: mcDeleteAll,
+    deleteRemote: deleteRemote,
     getContact: (name) => contacts.get(name) || null,
     listContacts: () => Array.from(contacts.keys()),
     // celowanie multicastu (W4-krok 2): czytelnicy stanu team/objects z

@@ -36,13 +36,15 @@ test('A1: pendingKey łączy "nazwa:msgId"', () => {
   assert.ok(body.includes('":"'), 'pendingKey musi łączyć przez ":"');
 });
 
-test('A1: set tylko z kluczem per kontakt', () => {
+test('A1: set tylko z kluczem per kontakt (sendText + sendMulticastLeg)', () => {
   const setsAll = SRC.match(/pendingSends\.set\(/g) || [];
-  assert.ok(setsAll.length >= 1, 'pendingSends.set: minimum sendText');
+  assert.equal(setsAll.length, 2, 'set: sendText + sendMulticastLeg');
   const bare = SRC.match(/pendingSends\.set\(\s*msgId/g) || [];
   assert.deepEqual(bare, [], 'pendingSends.set(msgId, ...) - klucz bez kontaktu');
-  assert.ok((SRC.match(/pendingKey\(/g) || []).length >= 3,
-    'pendingKey: definicja + resolvePendingKey + set');
+  assert.ok((SRC.match(/pendingKey\(/g) || []).length >= 4,
+    'pendingKey: definicja + resolvePendingKey + 2 sety');
+  assert.ok(/pendingKey\(/.test(fnBody('sendMulticastLeg')),
+    'sendMulticastLeg bez pendingKey');
 });
 
 test('A1: get/delete nigdy bare msgId', () => {
