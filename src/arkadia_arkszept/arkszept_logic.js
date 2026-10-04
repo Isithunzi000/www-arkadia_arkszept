@@ -731,32 +731,73 @@ export function createArkszeptLogic(deps) {
   // Ramka DELETE: nagrobki tylko z BIEZACEJ epoki sesji (straznik fp8)
   function deleteIncoming(contact, counters) {
     const fp = fp8Hex(contact.machine.fp8);
-    for (const counter of counters) {
-      const entry = contact.history.find(
-        (e) => e.counter === counter && e.sessionFp === fp && e.dir !== "info"
-      );
-      if (!entry) continue;
-      entry.text = "Wiadomość usunięta przez rozmówcę";
-      entry.deleted = true;
-      delete entry.voice;
-      delete entry.image;
-      entry.reaction = undefined;
-    }
+    const set = new Set(counters);
+    let removed = 0;
+    contact.history = contact.history.map((e) => {
+      if (e.counter === undefined || !set.has(e.counter)) return e;
+      if (e.sessionFp !== fp) return e; // inna epoka sesji — cicho
+      removed++;
+      return {
+        ts: now(),
+        dir: "info",
+        kind: "info",
+        text: "Rozmówca usunął wiadomość",
+      };
+    });
+    if (removed === 0) return;
+    contact.unseenCount = Math.min(contact.unseenCount, contact.history.length);
     emitHistory(contact.name);
   }
 
+  // odebrana reakcja: toggle na wpisie z biezacej epoki; brak wpisu = cicho
+  // (idempotentne, replay-safe, zero odpowiedzi na drut - jak DELETE)
   function reactionIncoming(contact, emoji, counter) {
     const fp = fp8Hex(contact.machine.fp8);
     const target = contact.history.find((e) => e.counter === counter && e.sessionFp === fp);
     if (target) {
-      toggleReactionLocal(target, emoji);
+      toggleReactionLocal(target, emoji, contact.name);
       emitHistory(contact.name);
+      return;
+    }
+    // C3: multicast — ramka od odbiorcy niesie counter RAMKI, ktora
+    // odbiorca dostal; u nadawcy lookup trafia w NOGE wpisu grupowego
+    // (counter+fp per noga z C1), nie w sam wpis (celowo bez countera)
+    for (const c of contacts.values()) {
+      const e = c.history.find(
+        (h) => h.recipients && h.recipients.some(
+          (l) => l.counter === counter && l.sessionFp === fp
+        )
+      );
+      if (!e || !e.recipients) continue;
+      const leg = e.recipients.find(
+        (l) => l.counter === counter && l.sessionFp === fp
+      );
+      if (!leg) continue;
+      toggleReactionLeg(leg, emoji, contact.name);
+      emitHistory(c.name);
+      return;
     }
   }
 
-  function toggleReactionLocal(entry, emoji) {
-    if (entry.reaction === emoji) delete entry.reaction;
-    else entry.reaction = emoji;
+  // toggle lokalny: ta sama emotka od tej samej osoby zdejmuje, inna zamienia
+  function toggleReactionLocal(entry, emoji, from) {
+    const list = entry.reactions || [];
+    const idx = list.findIndex((r) => r.from === from);
+    if (idx >= 0 && list[idx].emoji === emoji) list.splice(idx, 1);
+    else if (idx >= 0) list[idx] = { emoji, from };
+    else list.push({ emoji, from });
+    entry.reactions = list;
+  }
+
+  // C3: toggle reakcji na nodze multicastu (per odbiorca; agregat w
+  // UI sumuje reakcje z nog — port 1:1 z rp, render w W7)
+  function toggleReactionLeg(leg, emoji, from) {
+    const list = leg.reactions || [];
+    const idx = list.findIndex((r) => r.from === from);
+    if (idx >= 0 && list[idx].emoji === emoji) list.splice(idx, 1);
+    else if (idx >= 0) list[idx] = { emoji: emoji, from: from };
+    else list.push({ emoji: emoji, from: from });
+    leg.reactions = list;
   }
 
   function reportDesync(c) {
@@ -835,7 +876,15 @@ export function createArkszeptLogic(deps) {
     const mcLeg = lastSentRef.mcLeg;
     const ctrl = lastSentRef.ctrl;
     const resolve = lastSentRef.resolve;
-    lastSentRef = null;
+    lastSentRef = null; // jednorazowe: kolejny blad w oknie = kolejna wysylka
+    if (ctrl === "del-leg") {
+      // C2: blad gry przy DELETE per noga — NIE ruszamy statusu nogi
+      // wysylki (noga zostaje delivered), tylko dedykowany status;
+      // retry zostaje dostepny
+      setStatus("Niedoręczono usunięcie: " + contactName, "error");
+      if (resolve) resolve(false);
+      return true;
+    }
     if (ctrl && CTRL_ERROR_MSGS[ctrl]) {
       setStatus(CTRL_ERROR_MSGS[ctrl] + contactName, "error");
       if (resolve) resolve(false);
@@ -1078,7 +1127,10 @@ export function createArkszeptLogic(deps) {
       // wyrzucenie go naprawia rozjazd wykryty testami panelu W3)
       // szyfrowanie wylaczone per kontakt: jawny szept 1:1 (bez ramki)
       await D.sendCommand(bearerCommandFor(bearerOf(c), c, m));
-      appendHistory(c, { ts: now(), dir: "out", text: m, plain: true, bearer: bearerOf(c) });
+      const plainEntry = { ts: now(), dir: "out", text: m, plain: true, bearer: bearerOf(c) };
+      appendHistory(c, plainEntry);
+      // atrybucja bledow gry w oknie wysylki (rp: noteSent tez na jawce)
+      noteSent(c.name, plainEntry);
       return { ok: true };
     }
 
