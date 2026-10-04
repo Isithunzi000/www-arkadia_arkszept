@@ -207,11 +207,12 @@ test("W5.1: E2E solo — wpis z voice{codecId,durationMs,caption,bitstream}, pee
   assert.equal(new TextDecoder().decode(entry.voice.caption), "atakujemy");
   assert.ok(entry.voice.bitstream.length > 0);
   assert.equal(entry.bearer, "szept");
-  // drut: B rozbija ramkę na wpis głosowy (obecnie placeholder voicePending)
+  // drut: B rozbija ramkę na pełny wpis głosowy (W5.2: prawdziwe voice)
   B.logic.onLine("Adal szepcze do ciebie: " + wire);
   await tick();
   const bEntry = B.logic.getContact("Adal").history.at(-1);
-  assert.equal(bEntry.voicePending, true);
+  assert.equal(bEntry.voice.codecId, 0);
+  assert.equal(bEntry.voice.caption, "atakujemy");
   assert.match(bEntry.text, /wiadomość głosowa \(1,5 s\) — atakujemy/);
   // echo -> delivered
   A.logic.onLine("Szepczesz do Boria: " + wire);
@@ -249,8 +250,8 @@ test("W5.1: multicast 2 odbiorcow — nogi szeregowe, agregat, jeden dymek z rec
   C.logic.onLine("Adal szepcze do ciebie: " + payloadOf(A.sent[A.sent.length - 1]));
   await tick();
   await tick();
-  assert.equal(B.logic.getContact("Adal").history.at(-1).voicePending, true);
-  assert.equal(C.logic.getContact("Adal").history.at(-1).voicePending, true);
+  assert.equal(B.logic.getContact("Adal").history.at(-1).voice.codecId, 0);
+  assert.equal(C.logic.getContact("Adal").history.at(-1).voice.codecId, 0);
 });
 
 test("W5.1: rozjazd kodekow — bit5=1 dostaje Opus-diet (6), bit5=0 dostaje Codec2", async () => {
@@ -398,7 +399,7 @@ test("W5.1: solo telepatia — noga capowana do 2 linii budzetu, ramka leci pomy
   B.logic.setBearer("Adal", "telepatia");
   B.logic.onLine("W twoim umysle rozbrzmiewa glos Adal: " + payloadOf(A.sent[A.sent.length - 1]));
   await tick();
-  assert.equal(B.logic.getContact("Adal").history.at(-1).voicePending, true);
+  assert.equal(B.logic.getContact("Adal").history.at(-1).voice.codecId, 0);
   A.logic.onLine("Myslisz do Borii: " + payloadOf(A.sent[A.sent.length - 1]));
   const res = await p;
   assert.equal(res.ok, true);

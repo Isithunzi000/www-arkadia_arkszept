@@ -70,6 +70,9 @@ const VOS_COOLDOWN_MS = 120000;
 const VOS_COOLDOWN_KEY = "arkszept.v3.vos.cooldown";
 const VOS_COOLDOWN_SRC_KEY = "arkszept.v3.vos.cooldown.src";
 const LS_VOICE_PTT_KEY = "arkszept.voice_ptt";
+const LS_VOICE_AUTOPLAY_KEY = "arkszept.voice_autoplay";
+// U4b (pkt. 16.7 pkt 4): kolejka odtwarzania sekwencyjna, cap 4 (anty-spam)
+const VOS_QUEUE_CAP = 4;
 const OUR_CAPS = 0x37;
 const LS_CONTACTS_KEY_BASE = "arkszept.contacts";
 const LS_CURRENT_CHAR_KEY = "currentCharacter";
@@ -653,23 +656,30 @@ export function createArkszeptLogic(deps) {
   function dispatchInner(contact, inner, sender, counter, bearer, lineCount) {
     const r = contact.machine.applyInner(inner);
     if (r.kind === "voice") {
-      // W5: odtwarzanie glosu — tu tylko wpis + notka (semantyka 1:1 z D3)
+      // U4b: pelny wpis głosowy + kolejka autoplay (port rp L1335-1348)
       const cap = new TextDecoder().decode(r.voice.caption);
-      appendHistory(contact, {
+      const entry = {
         ts: now(),
         dir: "in",
         text: voiceLabelText(r.voice.durationMs, cap),
         bearer: bearer,
         counter: counter,
         sessionFp: fp8Hex(contact.machine.fp8),
-        voicePending: true,
-      });
+        voice: {
+          codecId: r.voice.codecId,
+          durationMs: r.voice.durationMs,
+          caption: cap,
+          bitstream: r.voice.bitstream,
+        },
+      };
+      appendHistory(contact, entry);
       if (contact.desync) {
         contact.desync = false;
         emitPair(contact.name);
       }
       const whoV = sender !== "" ? sender : contact.name;
       printGame(bearer === "telepatia" ? noticeTelepathy(whoV) : noticeIncoming(whoV));
+      vosEnqueue(contact, entry, false);
       return;
     }
     if (r.kind === "image") {
@@ -716,6 +726,7 @@ export function createArkszeptLogic(deps) {
     }
     if (r.kind === "wipe") {
       contact.history = [];
+      vosPurgeContact(contact.name); // U4b: wipe obejmuje głos (16.7)
       const tsWipe = formatTs(now());
       appendHistory(contact, {
         ts: now(),
@@ -1351,6 +1362,7 @@ export function createArkszeptLogic(deps) {
     if (!gateForms(c, "szept", "wyczyszczenie rozmowy")) return { ok: false, reason: "Brak form" };
     stirEntropy("wipe");
     c.history = [];
+    vosPurgeContact(c.name); // U4b: wipe obejmuje głos (16.7)
     c.unseenCount = 0;
     emitHistory(c.name);
     setStatus("Wysyłanie żądania wyczyszczenia do rozmówcy…", "info");
@@ -1548,6 +1560,96 @@ export function createArkszeptLogic(deps) {
 
   function loadVoicePtt() {
     return storageGet(LS_VOICE_PTT_KEY) === "1";
+  }
+
+  function loadVoiceAutoplay() {
+    const raw = storageGet(LS_VOICE_AUTOPLAY_KEY);
+    return raw === null ? true : raw === "1"; // VOICE_AUTOPLAY_DEFAULT = true
+  }
+
+  function saveVoiceAutoplay(v) {
+    storageSet(LS_VOICE_AUTOPLAY_KEY, v ? "1" : "0");
+  }
+
+  // --- odtwarzanie odebranych (U4b, port rp L6490-6544) ---
+  const vosQueue = []; // { c, e }
+  let vosPlaying = false;
+
+  async function vosPlayEntry(e) {
+    if (!e.voice || !vosAudio()) return;
+    try {
+      if (e.voice.codecId === 6) {
+        await playDietBits(e.voice.bitstream);
+      } else {
+        const pcm = await vosAudio().decodeCodec2(e.voice.bitstream, e.voice.codecId);
+        await vosAudio().playPcm(pcm, 8000);
+      }
+    } catch {
+      setStatus("Błąd odtwarzania wiadomości głosowej", "error");
+    }
+  }
+
+  async function vosPump() {
+    if (vosPlaying) return;
+    const next = vosQueue.shift();
+    if (!next) return;
+    vosPlaying = true;
+    try {
+      await vosPlayEntry(next.e);
+    } finally {
+      vosPlaying = false;
+    }
+    void vosPump();
+  }
+
+  // autoplay: globalny pref (domyślnie ON) + wyciszenie per kontakt; ponad
+  // cap 4 -> odrzut z wpisem (anty-spam); replay ręczny omija cap i mute
+  function vosEnqueue(c, e, manual) {
+    if (manual) {
+      vosQueue.push({ c: c, e: e });
+      void vosPump();
+      return;
+    }
+    if (c.voiceMuted) return;
+    if (!loadVoiceAutoplay()) return;
+    // cap 4 liczy grającą + czekające (anty-spam od sparowanego kontaktu)
+    if (vosQueue.length + (vosPlaying ? 1 : 0) >= VOS_QUEUE_CAP) {
+      appendHistory(c, {
+        ts: now(),
+        dir: "info",
+        kind: "info",
+        text: "wiadomość głosowa pominięta — kolejka odtwarzania pełna (maks. 4 naraz)",
+      });
+      return;
+    }
+    vosQueue.push({ c: c, e: e });
+    void vosPump();
+  }
+
+  // wipe obejmuje głos (korekta 2026-09-19): wpisy znikają jak każde inne +
+  // kolejka odtwarzania kontaktu czyszczona natychmiast
+  function vosPurgeContact(name) {
+    for (let i = vosQueue.length - 1; i >= 0; i--) {
+      if (vosQueue[i].c.name === name) vosQueue.splice(i, 1);
+    }
+  }
+
+  // replay ręczny z dymka (port rp L3337: reczny replay omija cap kolejki)
+  function replayVoice(contactName, entry) {
+    const c = contacts.get(contactName);
+    if (!c || !entry || !entry.voice) return { ok: false, reason: "brak wpisu" };
+    vosEnqueue(c, entry, true);
+    return { ok: true };
+  }
+
+  // W3e/U7b: wyciszenie per kontakt (persist w zapisie kontaktów 1:1 z rp)
+  function setVoiceMuted(contactName, muted) {
+    const c = contacts.get(contactName);
+    if (!c) return { ok: false, reason: "Brak kontaktu" };
+    c.voiceMuted = !!muted;
+    saveContacts();
+    emitContacts();
+    return { ok: true };
   }
 
   // W6: diet-Opus (codec_id 6) — suchy kontener zamiast WebM. Pakiety
@@ -2217,5 +2319,10 @@ export function createArkszeptLogic(deps) {
     sendVoice: sendVoice,
     voiceProcessFile: voiceProcessFile,
     voiceCooldownLeft: voiceCooldownLeft,
+    // odtwarzanie odebranych (W5-krok 2)
+    replayVoice: replayVoice,
+    setVoiceMuted: setVoiceMuted,
+    voiceAutoplay: () => loadVoiceAutoplay(),
+    setVoiceAutoplay: saveVoiceAutoplay,
   };
 }
