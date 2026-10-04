@@ -28,6 +28,7 @@ import {
   base32Decode,
   bufferKey,
   buildTextTimedInner,
+  buildVoiceInner,
   buildWipeHistoryInner,
   buildDeleteInner,
   makeKeygen2,
@@ -41,8 +42,18 @@ import {
   parseFrame2,
   pushCapped,
   telepathyCommand,
+  voiceBudgetBytes,
   whisperCommand,
 } from "./wire.js";
+import {
+  VOICE_HARD_STOP_MS,
+  VOICE_HARD_STOP_SOLO_MS,
+  cutVoiceCap,
+  planMulticastVariants,
+  trimSilence,
+  voiceTierLines,
+} from "./vos.js";
+import { demuxOpusWebM, muxOpusWebM, packOpusDiet, unpackOpusDiet } from "./webm.js";
 
 // --- stałe 1:1 z index.ts repo A (bez zmian wartości) ---
 const NAME_RE = /^[A-Za-z]+$/;
@@ -52,6 +63,13 @@ const SEND_ECHO_TIMEOUT_MS = 5000;
 const ECHO_NOTICE_TTL_MS = 30000;
 const SEND_ERROR_WINDOW_MS = 3000;
 const TELEPATHY_MAX_LINES = 2;
+// V6 (spec 16.3, v1.8): cooldown wiadomości głosowej 120 s — globalny
+// (mic + file, jeden licznik), persist w storage jak rp; .src zapamiętuje
+// źródło ostatniej wysyłki (informacyjnie, do diagnostyki)
+const VOS_COOLDOWN_MS = 120000;
+const VOS_COOLDOWN_KEY = "arkszept.v3.vos.cooldown";
+const VOS_COOLDOWN_SRC_KEY = "arkszept.v3.vos.cooldown.src";
+const LS_VOICE_PTT_KEY = "arkszept.voice_ptt";
 const OUR_CAPS = 0x37;
 const LS_CONTACTS_KEY_BASE = "arkszept.contacts";
 const LS_CURRENT_CHAR_KEY = "currentCharacter";
@@ -1514,6 +1532,376 @@ export function createArkszeptLogic(deps) {
     return { ok: failed.length === 0, skipped, failed };
   }
 
+  // --- wiadomość głosowa: tor wysyłki (W5-krok 1, port rp 1:1) ---
+  // startVosRecording L6016 / finishVosRecording L6059 / sendVosPreview
+  // L6153 / vosProcessAudioFile L6311. Kontrakt deps.audio (adapter Web
+  // Audio: start/stop/encodeCodec2/decodeCodec2/playPcm/playWebm/
+  // encodeOpusWebm/decodeAudioFile) wstrzykuje wyłącznie arkszept_main.js
+  // (produkcja) albo test — logika sama z siebie nie dotyka przeglądarki.
+  // Odtwarzanie odebranych (vosPump/vosEnqueue) = W5-krok 2.
+  let vosPreview = null; // { pcm, durationMs, diet, caption, sourceName?, cut?, cutToMs? }
+  let vosRecording = null; // { mode: "solo"|"multi", timer }
+
+  function vosAudio() {
+    return D.audio || null;
+  }
+
+  function loadVoicePtt() {
+    return storageGet(LS_VOICE_PTT_KEY) === "1";
+  }
+
+  // W6: diet-Opus (codec_id 6) — suchy kontener zamiast WebM. Pakiety
+  // identyczne jak w webm, więc demux + repack wystarcza; awaria demux
+  // = diet null i drabinka normalnie spada na Codec2 (port rp L5947).
+  function dietFromWebm(webm) {
+    if (!webm) return null;
+    const local = new Uint8Array(webm);
+    try {
+      return packOpusDiet(demuxOpusWebM(local).packets);
+    } catch {
+      return null;
+    }
+  }
+
+  // odtworzenie bitstreamu diet: unpack (walidacja -> throw przy uszkodzeniu)
+  // + mux z powrotem do WebM, bo adapter playWebm przyjmuje WebM
+  async function playDietBits(diet) {
+    const d = unpackOpusDiet(diet);
+    if (!d) throw new Error("diet: uszkodzony kontener");
+    await vosAudio().playWebm(muxOpusWebM(d.packets));
+  }
+
+  function voiceCooldownLeft() {
+    const raw = storageGet(VOS_COOLDOWN_KEY);
+    if (!raw) return 0;
+    const start = Number(raw);
+    if (!Number.isFinite(start)) return 0;
+    return Math.max(0, VOS_COOLDOWN_MS - (now() - start));
+  }
+
+  // start dopiero PO pierwszej udanej nodze wysyłki (spec 16.3 V6)
+  function vosCooldownStart(src) {
+    storageSet(VOS_COOLDOWN_KEY, String(now()));
+    storageSet(VOS_COOLDOWN_SRC_KEY, src);
+  }
+
+  // cele głosówki (rp mcVoiceTargets L5991): tylko sparowani + encryptOut;
+  // stan pickera żyje w panelu (W4) i przychodzi jako targetNames — jak
+  // w sendMulticast, nie w logice
+  function voiceTargets(targetNames) {
+    const skipped = [];
+    const targets = [];
+    for (const n of targetNames || []) {
+      const k = contacts.get(n);
+      if (!k) { skipped.push({ name: String(n), reason: "brak kontaktu" }); continue; }
+      if (!k.machine.session.active) { skipped.push({ name: k.name, reason: "niesparowany" }); continue; }
+      if (!k.encryptOut) { skipped.push({ name: k.name, reason: "szyfrowanie wyłączone (kontakt)" }); continue; }
+      targets.push(k);
+    }
+    return { targets, skipped };
+  }
+
+  function voiceModeOf(targetNames) {
+    return voiceTargets(targetNames).targets.length >= 2 ? "multi" : "solo";
+  }
+
+  async function startVoice(hostName, targetNames) {
+    const c = contacts.get(hostName);
+    if (!c) return { ok: false, reason: "Brak kontaktu" };
+    if (vosRecording || vosPreview) return { ok: false, reason: "Zajęte" };
+    if (!c.encryptOut) {
+      setStatus("Wiadomości głosowe wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
+      return { ok: false, reason: "szyfrowanie wyłączone" };
+    }
+    if (!vosAudio()) {
+      setStatus("Głos niedostępny — brak adaptera audio", "error");
+      return { ok: false, reason: "brak adaptera audio" };
+    }
+    try {
+      await vosAudio().start();
+    } catch {
+      setStatus("Brak dostępu do mikrofonu — sprawdź uprawnienia przeglądarki", "error");
+      return { ok: false, reason: "brak mikrofonu" };
+    }
+    // V2/V5 (v1.8): twardy stop per tryb — solo 30 s, multi 10 s —
+    // z auto-podgladem; tryb z liczby celów pickera (jak rp mcVoiceTargets)
+    const mode = voiceModeOf(targetNames);
+    const capMs = mode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
+    const timer = D.setTimeoutFn(() => {
+      void finishVoice();
+    }, capMs);
+    vosRecording = { mode: mode, timer: timer };
+    const maxTxt = mode === "multi" ? "max 10 s — wielu odbiorców" : "max 30 s";
+    setStatus(
+      loadVoicePtt()
+        ? "Nagrywanie… puść klawisz, aby zakończyć (" + maxTxt + ")"
+        : "Nagrywanie… kliknij ponownie 🎤, aby zakończyć (" + maxTxt + ")",
+      "info"
+    );
+    return { ok: true };
+  }
+
+  async function finishVoice() {
+    if (!vosRecording) return { ok: false, reason: "Brak nagrywania" };
+    const recMode = vosRecording.mode; // V5: cap per tryb (przed zerowaniem stanu)
+    D.clearTimeoutFn(vosRecording.timer);
+    vosRecording = null;
+    let res;
+    try {
+      res = await vosAudio().stop();
+    } catch {
+      setStatus("Błąd nagrywania", "error");
+      return { ok: false, reason: "błąd nagrywania" };
+    }
+    const trimmed = trimSilence(res.pcm, res.sampleRate);
+    if (trimmed.durationMs < 1) {
+      setStatus("Za cicho — nic nie nagrano", "info");
+      return { ok: false, reason: "za cicho" };
+    }
+    vosPreview = {
+      pcm: trimmed.pcm,
+      durationMs: Math.min(trimmed.durationMs, recMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS),
+      diet: dietFromWebm(res.webm),
+      caption: "",
+    };
+    setStatus("");
+    return { ok: true };
+  }
+
+  function cancelVoice() {
+    if (!vosPreview) return;
+    vosPreview = null;
+    setStatus("Wiadomość głosowa anulowana", "info");
+  }
+
+  function setVoiceCaption(caption) {
+    if (vosPreview) vosPreview.caption = caption;
+  }
+
+  function voicePreview() {
+    return vosPreview;
+  }
+
+  // warianty kodeka dla bieżącego podglądu (rp vosPreviewPlan L6106):
+  // caption wchodzi do budżetu, więc przeliczane przy każdej edycji;
+  // budżet = tier z liczby odbiorców, VoS po telepatii capowany do 2 linii
+  function voicePlan(hostName, targetNames) {
+    const pre = voiceTargets(targetNames);
+    const capLen = new TextEncoder().encode(vosPreview ? vosPreview.caption : "").length;
+    const n = pre.targets.length;
+    const soloTele = n === 1 && bearerOf(pre.targets[0]) === "telepatia";
+    const budgetLines =
+      n === 0 ? 1 : soloTele ? Math.min(voiceTierLines(n), TELEPATHY_MAX_LINES) : voiceTierLines(n);
+    const plan = planMulticastVariants({
+      durationMs: vosPreview ? vosPreview.durationMs : 0,
+      captionLen: capLen,
+      dietBytes: vosPreview && vosPreview.diet ? vosPreview.diet.length : null,
+      recipients: pre.targets.map((t) => ({ name: t.name, caps: t.machine.peerCaps })),
+      budgetBytes: voiceBudgetBytes(budgetLines),
+    });
+    return { variants: plan.variants, skipped: [...pre.skipped, ...plan.skipped], targets: pre.targets.map((t) => t.name), lines: budgetLines };
+  }
+
+  // odsłuch ZDEKODOWANEGO bitstreamu (rp vosPreviewPlay L6137) — słyszysz
+  // to, co usłyszy odbiorca
+  async function playVoicePreview(codecId) {
+    if (!vosPreview) return;
+    try {
+      if (codecId === 6) {
+        if (vosPreview.diet) await playDietBits(vosPreview.diet);
+      } else {
+        const bits = await vosAudio().encodeCodec2(vosPreview.pcm, codecId);
+        const pcm = await vosAudio().decodeCodec2(bits, codecId);
+        await vosAudio().playPcm(pcm, 8000);
+      }
+    } catch {
+      setStatus("Błąd odtwarzania podglądu", "error");
+    }
+  }
+
+  async function sendVoice(hostName, targetNames) {
+    const host = contacts.get(hostName);
+    if (!host) return { ok: false, skipped: [], failed: [{ name: String(hostName), reason: "brak hosta" }] };
+    if (!vosPreview) return { ok: false, skipped: [], failed: [], reason: "brak podglądu" };
+    const plan = voicePlan(hostName, targetNames);
+    if (plan.targets.length === 0) {
+      setStatus("Zaznacz co najmniej jednego odbiorcę wiadomości głosowej", "error");
+      return { ok: false, skipped: plan.skipped, failed: [] };
+    }
+    const capBytes = new TextEncoder().encode(vosPreview.caption);
+    const caption = vosPreview.caption;
+    const durationMs = vosPreview.durationMs;
+    // V5 (spec 16.3, v1.8): cap czasu multicastu — deterministyczna odmowa
+    // PRZED jakąkolwiek ramką; cooldown V6 NIE startuje (nie było wysyłki)
+    if (plan.targets.length >= 2 && durationMs > VOICE_HARD_STOP_MS) {
+      setStatus("Nagranie ponad 10 s może iść tylko do jednego odbiorcy", "error");
+      return { ok: false, skipped: plan.skipped, failed: [] };
+    }
+    if (plan.variants.length === 0) {
+      setStatus(
+        "Wszyscy odbiorcy pominięci: " +
+          plan.skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "),
+        "error"
+      );
+      return { ok: false, skipped: plan.skipped, failed: [] };
+    }
+
+    // enkodowanie per wariant (co najwyżej dwa — decyzja 26)
+    const bitsByCodec = new Map();
+    try {
+      for (const v of plan.variants) {
+        if (v.codecId === 6) {
+          if (vosPreview.diet) bitsByCodec.set(6, vosPreview.diet);
+        } else {
+          bitsByCodec.set(v.codecId, await vosAudio().encodeCodec2(vosPreview.pcm, v.codecId));
+        }
+      }
+    } catch {
+      setStatus("Błąd przetwarzania nagrania", "error");
+      return { ok: false, skipped: plan.skipped, failed: [] };
+    }
+
+    // jeden dymek w aktywnej rozmowie; nogi szeregowo (jak U3)
+    const legsAll = [];
+    for (const v of plan.variants) {
+      for (const name of v.names) {
+        const rc = contacts.get(name);
+        if (rc) legsAll.push({ rc: rc, leg: { name: name, status: "pending" }, codecId: v.codecId });
+      }
+    }
+    // F-6: odbiorca mógł zniknąć ze stanu w trakcie enkodowania — bez guarda
+    // TypeError na pierwszym elemencie pustej listy (port rp L6209)
+    if (legsAll.length === 0) {
+      setStatus("Odbiorcy niedostępni — wiadomość głosowa nie wysłana", "error");
+      return { ok: false, skipped: plan.skipped, failed: [] };
+    }
+    const firstBits = bitsByCodec.get(legsAll[0].codecId);
+    const entry = {
+      ts: now(),
+      dir: "out",
+      text: voiceLabelText(durationMs, caption),
+      status: "pending",
+      voice: { codecId: legsAll[0].codecId, durationMs: durationMs, caption: capBytes, bitstream: firstBits },
+      bearer: legsAll.length === 1 ? bearerOf(legsAll[0].rc) : "szept",
+    };
+    if (legsAll.length > 1) entry.recipients = legsAll.map((l) => l.leg);
+    appendHistory(host, entry);
+    host.unseenCount = 0;
+    const vosSrc = vosPreview.sourceName ? "file" : "mic"; // V6: źródło do .src
+    vosPreview = null;
+
+    const failed = [];
+    let vosCdStarted = false;
+    for (const { rc, leg, codecId } of legsAll) {
+      const bits = bitsByCodec.get(codecId);
+      if (!bits) {
+        leg.status = "failed";
+        leg.reason = "brak bitstreamu";
+        mcAggregate(entry);
+        failed.push({ name: leg.name, reason: leg.reason });
+        continue;
+      }
+      if (!gateForms(rc, bearerOf(rc) === "telepatia" && legsAll.length === 1 ? "telepatia" : "szept", "wysyłka wiadomości głosowej")) {
+        leg.status = "failed";
+        leg.reason = "zła forma";
+        mcAggregate(entry);
+        failed.push({ name: leg.name, reason: leg.reason });
+        continue;
+      }
+      // v1.8: budżet per noga — tier z liczby odbiorców, noga telepatii
+      // capowana do 2 linii (pkt 19); plan liczył to samo, guard na wypadek
+      // rozjazdu (budget throw = noga failed, nie wywala wysyłki)
+      const teleLeg = legsAll.length === 1 && bearerOf(rc) === "telepatia";
+      const legLines = teleLeg
+        ? Math.min(voiceTierLines(legsAll.length), TELEPATHY_MAX_LINES)
+        : voiceTierLines(legsAll.length);
+      let inner;
+      try {
+        inner = buildVoiceInner(codecId, durationMs, capBytes, bits, voiceBudgetBytes(legLines));
+      } catch {
+        leg.status = "failed";
+        leg.reason = "nagranie nie mieści się w limicie linii";
+        mcAggregate(entry);
+        failed.push({ name: leg.name, reason: leg.reason });
+        continue;
+      }
+      await sendMulticastLeg(host, rc, entry, leg, inner, legsAll.length === 1 ? undefined : "szept");
+      if (leg.status === "failed") failed.push({ name: leg.name, reason: leg.reason || "niedoręczono" });
+      // V6: cooldown globalny 120 s — start PO pierwszej udanej nodze
+      if (leg.status !== "failed" && !vosCdStarted) {
+        vosCdStarted = true;
+        vosCooldownStart(vosSrc);
+      }
+    }
+    if (entry.recipients) mcAggregate(entry);
+    else entry.status = legsAll[0].leg.status;
+    emitHistory(host.name);
+    const parts = [];
+    if (plan.skipped.length)
+      parts.push("Pominięto: " + plan.skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+    if (failed.length)
+      parts.push("Niedoręczono: " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+    setStatus(parts.join(" · "), parts.length ? "error" : "info");
+    return { ok: failed.length === 0, skipped: plan.skipped, failed };
+  }
+
+  // U4c: głosówka z pliku (spec 16.6 pkt 1b) — wejście bajty, potem TEN SAM
+  // pipeline co nagranie (decode -> trim -> cap -> kandydat Opus -> podgląd)
+  async function voiceProcessFile(hostName, targetNames, bytes, name) {
+    const c = contacts.get(hostName);
+    if (!c) return { ok: false, reason: "Brak kontaktu" };
+    if (vosPreview || vosRecording) return { ok: false, reason: "Zajęte" };
+    if (!c.encryptOut) {
+      setStatus("Wiadomości głosowe wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
+      return { ok: false, reason: "szyfrowanie wyłączone" };
+    }
+    if (!vosAudio()) {
+      setStatus("Głos niedostępny — brak adaptera audio", "error");
+      return { ok: false, reason: "brak adaptera audio" };
+    }
+    let pcm8k;
+    try {
+      pcm8k = await vosAudio().decodeAudioFile(bytes);
+    } catch {
+      setStatus("Format nieobsługiwany — nie da się zdekodować pliku audio", "error");
+      return { ok: false, reason: "format nieobsługiwany" };
+    }
+    const trimmed = trimSilence(pcm8k, 8000);
+    if (trimmed.durationMs < 1) {
+      setStatus("Za cicho — plik nie zawiera słyszalnego dźwięku", "info");
+      return { ok: false, reason: "za cicho" };
+    }
+    // V5 (v1.8): cap per tryb z pickera — solo 30 s, multi 10 s
+    const vosMode = voiceModeOf(targetNames);
+    const vosCapMs = vosMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
+    const capped = cutVoiceCap(trimmed.pcm, 8000, vosMode);
+    const durationMs = Math.min(
+      Math.round((capped.pcm.length / 8000) * 1000),
+      vosCapMs
+    );
+    // kandydat Opus dla pliku czysto z WASM (bez real-time); liczony tylko
+    // gdy nagranie ma szansę wejść na szczebel Opus (<= ~2,6 s)
+    let webm = null;
+    if (durationMs <= 2600) {
+      try {
+        webm = await vosAudio().encodeOpusWebm(capped.pcm);
+      } catch {
+        webm = null; // drabinka spadnie na Codec2
+      }
+    }
+    vosPreview = {
+      pcm: capped.pcm,
+      durationMs: durationMs,
+      diet: dietFromWebm(webm),
+      caption: "",
+      sourceName: "z pliku: " + name,
+      cut: capped.cut,
+      cutToMs: vosCapMs,
+    };
+    setStatus("");
+    return { ok: true };
+  }
+
   // --- zdalne kasowanie (fala D 1:1 + C2 per noga, port rp 4.0.2) ---
   // Guard jednego kasowania wpisu w locie (msgId "AAA" kontrolek
   // nadpisują się w controlEcho, więc mcDeleteAll czeka na echo/fail nogi
@@ -1776,6 +2164,11 @@ export function createArkszeptLogic(deps) {
   }
 
   function destroy() {
+    if (vosRecording) {
+      D.clearTimeoutFn(vosRecording.timer);
+      vosRecording = null;
+    }
+    vosPreview = null;
     for (const [, p] of pendingSends) D.clearTimeoutFn(p.timer);
     pendingSends.clear();
     for (const obj of [controlEcho, noticedEchoes, reassembly]) {
@@ -1812,5 +2205,17 @@ export function createArkszeptLogic(deps) {
     sweepExpired: sweepExpired,
     init: init,
     destroy: destroy,
+    // wiadomość głosowa — tor wysyłki (W5-krok 1; odtwarzanie = krok 2,
+    // panel mic/podgląd/PTT = krok 3)
+    startVoice: startVoice,
+    finishVoice: finishVoice,
+    cancelVoice: cancelVoice,
+    setVoiceCaption: setVoiceCaption,
+    voicePreview: voicePreview,
+    voicePlan: voicePlan,
+    playVoicePreview: playVoicePreview,
+    sendVoice: sendVoice,
+    voiceProcessFile: voiceProcessFile,
+    voiceCooldownLeft: voiceCooldownLeft,
   };
 }
