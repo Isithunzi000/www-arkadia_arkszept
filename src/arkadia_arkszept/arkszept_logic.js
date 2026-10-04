@@ -854,8 +854,10 @@ export function createArkszeptLogic(deps) {
       }
       if (noticedEchoes.has(msgId)) return { action: "mask" };
     }
-    // obce echo z markerem (nie z tej sesji): zostaje widoczne, pomaranczowo
-    return { action: "replace", text: tRawT };
+    // obce echo z markerem (nie z tej sesji): zostaje widoczne, pomaranczowo.
+    // W3: flaga foreign — kolorowanie robi shim (colorWhole z index.ts);
+    // zmiana UI-kontraktu, drut nietkniety.
+    return { action: "replace", text: tRawT, foreign: true };
   }
 
   function resolvePendingKey(msgId, echoTarget) {

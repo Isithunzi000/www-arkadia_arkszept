@@ -123,6 +123,9 @@ test("obce echo z markerem (nie z tej sesji): replace, zostaje widoczne", async 
   const v = A.logic.onLine(markerEcho);
   assert.equal(v.action, "replace");
   assert.equal(typeof v.text, "string");
+  // W3: flaga foreign — shim koloruje taki werdykt pomaranczowo (colorWhole
+  // w index.ts); pozostale werdykty replace flagi nie niosa
+  assert.equal(v.foreign, true, "obce echo = foreign do kolorowania");
 });
 
 test("jawny szept od kontaktu z wylaczonym szyfrowaniem: pass + lustrzany wpis", async () => {

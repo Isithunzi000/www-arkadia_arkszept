@@ -66,7 +66,11 @@
     }
     if (verdict.action === 'mask') return;
     if (verdict.action === 'replace') {
-      pushToOutput(String(verdict.text == null ? '' : verdict.text));
+      // W3: werdykt foreign (obce echo z markerem) kolorujemy pomaranczowo
+      // — port colorWhole z index.ts; reszta replace idzie bez koloru
+      var repl = String(verdict.text == null ? '' : verdict.text);
+      if (verdict.foreign) repl = '\x1B[38;5;208m' + repl + '\x1B[0m';
+      pushToOutput(repl);
       return;
     }
     completedLines.push(stripped);

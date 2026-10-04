@@ -152,6 +152,25 @@ test('werdykt replace: do Output.buffer idzie podmieniony tekst', () => {
   assert.equal(sb.Output.buffer[0].text, 'odszyfrowana wiadomosc');
 });
 
+test('werdykt replace foreign: tekst kolorowany pomaranczowo (colorWhole)', () => {
+  const sb = makeSandbox();
+  withHandler(sb, () => ({ action: 'replace', text: 'obce echo', foreign: true }));
+  sb.Gmcp.parse_option_subnegotiation(msgFrame('comm', 'szyfrogram\n'));
+  assert.equal(sb.Output.buffer.length, 1);
+  assert.equal(
+    sb.Output.buffer[0].text,
+    '\x1B[38;5;208mobce echo\x1B[0m',
+    'foreign = pomarancz jak colorWhole w index.ts',
+  );
+});
+
+test('werdykt replace bez flagi foreign: bez kolorowania', () => {
+  const sb = makeSandbox();
+  withHandler(sb, () => ({ action: 'replace', text: 'zwykla podmiana' }));
+  sb.Gmcp.parse_option_subnegotiation(msgFrame('comm', 'szyfrogram\n'));
+  assert.equal(sb.Output.buffer[0].text, 'zwykla podmiana');
+});
+
 test('akumulacja: mid-line split (ramki comm sklejone w jedna linie)', () => {
   const sb = makeSandbox();
   withHandler(sb, PASS);
