@@ -376,7 +376,10 @@ zip. W0 zasiewa szkielet jak cal/truwer przy 1.0.0.
 - Port pendingKey/ctlKey/resolvePendingKey, WIPE/UNPAIR/DELETE/
   REACTION/RESET_NOTIFY, multicast z budżetami.
 - Done: scenariusze kolizji echa przechodzą (regresje A1/A2), multicast
-  per noga z agregatem.
+  per noga z agregatem (szeregowy, C1 counter+fp per noga), picker
+  odbiorców (UI-v3 7.2), leg www 9 scenariuszy W4 w harnessie (50
+  testów) z fixami portu 1:1 (del-leg, deleteIncoming F10, C3 reakcje
+  per noga, noteSent na jawce).
 
 ### W5 — głosówki
 
