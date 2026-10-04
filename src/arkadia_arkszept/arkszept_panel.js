@@ -128,6 +128,24 @@ export function createArkszeptPanel(opts) {
       border-radius: 5px; padding: 0 14px; font: 12px monospace; cursor: pointer; }
     .composer button:hover:not(:disabled) { background: #5a4ba8; }
     .composer button:disabled, .composer textarea:disabled { opacity: .45; cursor: default; }
+    /* picker odbiorcow (W4-krok 5, port rp 4.0.2 U3) */
+    .do-btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .picker { padding: 6px 8px; border-top: 1px solid #2c313c; background: #171a21; }
+    .picker-head { font-size: 11px; color: #8d94a3; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+    .picker-radio { display: block; width: 100%; text-align: left; background: none; border: none;
+      color: #d7dae0; font: 12px/1.6 monospace; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+    .picker-radio:hover:not(:disabled) { background: #1f2430; }
+    .picker-radio:disabled { opacity: .55; cursor: default; }
+    .pick-list { max-height: 120px; overflow-y: auto; margin: 4px 0; }
+    .pick-item { display: flex; align-items: center; gap: 6px; font: 12px/1.8 monospace; padding: 0 4px; cursor: pointer; }
+    .pick-item input { accent-color: #6a5bc0; }
+    .pick-item input:disabled { cursor: not-allowed; }
+    .pick-auto { display: flex; gap: 6px; margin: 4px 0; }
+    .pick-auto button { flex: 1; background: #232838; border: 1px solid #3a4152; color: #c9cedb;
+      font: 11px monospace; padding: 3px 6px; border-radius: 4px; cursor: pointer; }
+    .pick-auto button:hover { background: #2b3247; }
+    .pick-count { font-size: 11px; color: #8d94a3; }
+    .picker-note { font-size: 11px; color: #d8a04a; margin-top: 4px; }
     .kontrolki { display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
       padding: 4px 8px; border-top: 1px solid #2c313c; font: 11px monospace;
       color: #9aa2b1; position: relative; }
@@ -210,6 +228,21 @@ export function createArkszeptPanel(opts) {
   // Usuń parowanie) ---
   const kontrolki = doc.createElement("div");
   kontrolki.className = "kontrolki";
+
+  // --- picker odbiorcow (W4-krok 5, port rp 4.0.2 U3 / UI-v3 pkt 7.2):
+  // etykieta Do: + checklista Wybranych + auto-select druzyna/lokacja ---
+  let pickerOpen = false;
+  let mcMode = "current";
+  let mcPicked = new Set();
+  // 1d: trwala notka po auto-zaznaczeniu z 0 dopasowaniami; kasowana
+  // przy kazdej recznej zmianie
+  let mcAutoNote = null;
+
+  const doBtn = doc.createElement("button");
+  doBtn.type = "button";
+  doBtn.className = "pbtn do-btn";
+  doBtn.textContent = "Odbiorcy: — ▾";
+  kontrolki.appendChild(doBtn);
 
   const encLabel = doc.createElement("label");
   encLabel.className = "enc-label";
@@ -392,6 +425,10 @@ export function createArkszeptPanel(opts) {
     menuList.style.display = menuOpen ? "" : "none";
     if (menuOpen) renderMenu();
   });
+
+  const pickerHost = doc.createElement("div");
+  pickerHost.className = "picker-host";
+  main.appendChild(pickerHost);
 
   const composer = doc.createElement("div");
   composer.className = "composer";
@@ -597,7 +634,13 @@ export function createArkszeptPanel(opts) {
     // otwarte menu odzwierciedla bieżący stan (rp: renderMenu reaktywnie)
     if (menuOpen) renderMenu();
     if (ttlOpen) renderTtlMenu();
+    renderDoBtn();
+    // renderPicker zawsze czysci host (rp: replaceChildren przed early
+    // return) — zamkniety picker znika z DOM, otwarty re-renderuje sie
+    renderPicker();
   }
+
+  doBtn.addEventListener("click", () => { togglePicker(); });
 
   function setStatus(text, kind) {
     statusLine.textContent = text || "";
@@ -613,11 +656,237 @@ export function createArkszeptPanel(opts) {
     renderAll();
   }
 
+  // --- picker odbiorcow (W4-krok 5, port rp 4.0.2 U3) ---
+  // kontakty w kolejnosci alfabetycznej (stabilna, przewidywalna - lista
+  // rozmow sortuje po aktywnosci, checklista ma sie nie ruszac pod rekami)
+  function mcSortedContacts() {
+    return logic.listContacts()
+      .map((n) => logic.getContact(n))
+      .filter(Boolean)
+      .sort((a, b) => a.name.localeCompare(b.name, "pl"));
+  }
+
+  function isPaired(c) {
+    return !!(c && c.machine && c.machine.state === "sparowany" && c.machine.session.active);
+  }
+
+  // 1d: GMCP desc to pelny opis postaci (MUD anonimowy), nigdy czyste
+  // imie — dopasowanie po normalizacji (lowercase + strip diakrytykow,
+  // obie strony) i imieniu jako SLOWIE w opisie (word-boundary)
+  function mcNorm(s) {
+    return String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  }
+  function mcWordRe(name) {
+    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp("(?:^|\\W)" + esc + "(?:$|\\W)");
+  }
+
+  // auto-zaznaczenie: NIGDY nie wysyla (UI-v3 pkt 7.2) — tylko ustawia
+  // zaznaczenie; wysylka zawsze swiadomym [Wyslij]
+  function mcAutoSelect(names, emptyNote) {
+    const wanted = (names || []).map((n) => mcNorm(n));
+    mcPicked = new Set(
+      mcSortedContacts()
+        .filter((c) => isPaired(c) && wanted.some((w) => w.length > 0 && mcWordRe(mcNorm(c.name)).test(w)))
+        .map((c) => c.name)
+    );
+    if (mcPicked.size === 0) {
+      // brak imienia w opisie = brak oficjalnego poznania — 0 jest
+      // POPRAWNE; wracamy na Biezacy kontakt i pokazujemy notke
+      mcMode = "current";
+      mcAutoNote = emptyNote.replace(/^(.)/, (m) => m.toUpperCase()) + " — wybrano: 0 (opisy z gry ≠ imiona kontaktów)";
+    } else {
+      mcMode = "picked";
+      mcAutoNote = null;
+    }
+    renderPicker();
+    renderDoBtn();
+  }
+
+  // U3 (pkt 7.2): etykieta Do: — biezacy kontakt albo zestaw Wybranych
+  // (pierwsze dwa nazwiska alfabetycznie + "+K"); przy nosniku telepatia
+  // zawsze biezacy kontakt (multicast zakazany — ARKSZEPT-v1 v1.4)
+  function mcLabel() {
+    const c = activeContact();
+    if (!c) return "—";
+    if (mcMode !== "picked" || c.bearer === "telepatia") return c.name;
+    const names = [...mcPicked].sort((a, b) => a.localeCompare(b, "pl"));
+    if (names.length === 0) return c.name;
+    const head = names.slice(0, 2).join(", ");
+    return names.length > 2 ? head + " +" + (names.length - 2) : head;
+  }
+
+  function renderDoBtn() {
+    const c = activeContact();
+    doBtn.textContent = "Odbiorcy: " + mcLabel() + " ▾";
+    doBtn.disabled = !c;
+    doBtn.title = "Wybierz odbiorców wiadomości";
+  }
+
+  function togglePicker() {
+    if (!pickerOpen && !activeContact()) return;
+    pickerOpen = !pickerOpen;
+    if (pickerOpen) {
+      // wzajemnie rozlaczny z menu TTL i menu ⋮ (port rp)
+      ttlOpen = false;
+      ttlMenu.style.display = "none";
+      menuOpen = false;
+      menuList.style.display = "none";
+      editOpen = false;
+      editForm.style.display = "none";
+    }
+    renderPicker();
+    renderDoBtn();
+  }
+
+  function renderPicker() {
+    pickerHost.replaceChildren();
+    const c = activeContact();
+    if (!pickerOpen || !c) return;
+
+    const panel = doc.createElement("div");
+    panel.className = "picker";
+
+    const tele = c.bearer === "telepatia";
+    if (tele) {
+      // multicast zakazany na telepatii (ARKSZEPT-v1 v1.4): picker
+      // pokazuje tylko Biezacy kontakt z notka
+      const r = doc.createElement("button");
+      r.type = "button";
+      r.className = "picker-radio";
+      r.textContent = "● Bieżący kontakt (" + c.name + ")";
+      r.title = "Telepatia jest 1:1";
+      r.setAttribute("role", "radio");
+      r.setAttribute("aria-checked", "true");
+      r.disabled = true;
+      panel.appendChild(r);
+      const note = doc.createElement("div");
+      note.className = "picker-note";
+      note.textContent = "Telepatia jest 1:1 — wysyłka do wielu odbiorców działa tylko szeptem";
+      panel.appendChild(note);
+      pickerHost.appendChild(panel);
+      return;
+    }
+
+    const head = doc.createElement("div");
+    head.className = "picker-head";
+    head.textContent = "Odbiorcy";
+    panel.appendChild(head);
+
+    const radioCurrent = doc.createElement("button");
+    radioCurrent.type = "button";
+    radioCurrent.className = "picker-radio";
+    radioCurrent.textContent = (mcMode === "current" ? "● " : "○ ") + "Bieżący kontakt (" + c.name + ")";
+    radioCurrent.title = "Wysyłka tylko do rozmowy, którą widzisz";
+    radioCurrent.setAttribute("role", "radio");
+    radioCurrent.setAttribute("aria-checked", mcMode === "current" ? "true" : "false");
+    radioCurrent.addEventListener("click", () => {
+      mcMode = "current";
+      mcAutoNote = null; // 1d: reczna zmiana kasuje notke auto-zaznaczenia
+      renderPicker();
+      renderDoBtn();
+    });
+    panel.appendChild(radioCurrent);
+
+    const radioPicked = doc.createElement("button");
+    radioPicked.type = "button";
+    radioPicked.className = "picker-radio";
+    radioPicked.textContent = (mcMode === "picked" ? "● " : "○ ") + "Wybrani:";
+    radioPicked.title = "Wysyłka do zaznaczonych sparowanych kontaktów";
+    radioPicked.setAttribute("role", "radio");
+    radioPicked.setAttribute("aria-checked", mcMode === "picked" ? "true" : "false");
+    radioPicked.addEventListener("click", () => {
+      mcMode = "picked";
+      mcAutoNote = null;
+      renderPicker();
+      renderDoBtn();
+    });
+    panel.appendChild(radioPicked);
+
+    const list = doc.createElement("div");
+    list.className = "pick-list";
+    for (const k of mcSortedContacts()) {
+      const paired = isPaired(k);
+      const item = doc.createElement("label");
+      item.className = "pick-item";
+      if (!paired) item.title = "Sparuj najpierw";
+      const cb = doc.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = mcPicked.has(k.name);
+      cb.disabled = !paired;
+      cb.addEventListener("change", () => {
+        if (cb.checked) mcPicked.add(k.name);
+        else mcPicked.delete(k.name);
+        mcMode = "picked";
+        mcAutoNote = null; // 1d
+        renderPicker();
+        renderDoBtn();
+      });
+      item.appendChild(cb);
+      item.appendChild(doc.createTextNode(k.name));
+      list.appendChild(item);
+    }
+    panel.appendChild(list);
+
+    const auto = doc.createElement("div");
+    auto.className = "pick-auto";
+    const teamBtn = doc.createElement("button");
+    teamBtn.type = "button";
+    teamBtn.className = "pick-team";
+    teamBtn.textContent = "Cała drużyna";
+    teamBtn.title = "Zaznacz sparowane kontakty z aktualnej drużyny";
+    teamBtn.addEventListener("click", () => {
+      const names = typeof logic.teamMembers === "function" ? logic.teamMembers() : [];
+      mcAutoSelect(names, "Drużyna: brak sparowanych kontaktów do zaznaczenia");
+    });
+    const locBtn = doc.createElement("button");
+    locBtn.type = "button";
+    locBtn.className = "pick-location";
+    locBtn.textContent = "Wszyscy na lokacji";
+    locBtn.title = "Zaznacz sparowane kontakty obecne na lokacji";
+    locBtn.addEventListener("click", () => {
+      const objs = typeof logic.locationPlayers === "function" ? logic.locationPlayers() : [];
+      const names = objs
+        .filter((o) => o.__category === "player" || o.__category === "team")
+        .map((o) => o.desc || "");
+      mcAutoSelect(names, "Lokacja: brak sparowanych kontaktów do zaznaczenia");
+    });
+    auto.appendChild(teamBtn);
+    auto.appendChild(locBtn);
+    panel.appendChild(auto);
+
+    const count = doc.createElement("div");
+    count.className = "pick-count";
+    count.textContent = "wybrano: " + mcPicked.size + " — sparowani";
+    panel.appendChild(count);
+
+    // 1d: trwala notka po auto-zaznaczeniu z 0 dopasowaniami
+    if (mcAutoNote) {
+      const note = doc.createElement("div");
+      note.className = "picker-note";
+      note.textContent = mcAutoNote;
+      panel.appendChild(note);
+    }
+
+    pickerHost.appendChild(panel);
+  }
+
   async function sendNow() {
     const c = activeContact();
     const text = textarea.value;
     if (!c || !text.trim()) return;
     textarea.value = "";
+    // U3 (UI-v3 pkt 7.2): jawny wybor "Wybrani" przy nosniku szept =
+    // multicast szeregowy; telepatia zawsze 1:1 (picker zablokowany)
+    if (mcMode === "picked" && c.bearer !== "telepatia") {
+      const targets = [...mcPicked].sort((a, b) => a.localeCompare(b, "pl"));
+      if (targets.length === 0) {
+        setStatus("Zaznacz co najmniej jednego odbiorcę", "error");
+        return;
+      }
+      await runBusy(() => logic.sendMulticast(c.name, text, targets));
+      return;
+    }
     await runBusy(() => logic.sendText(c.name, text));
   }
 
@@ -636,6 +905,12 @@ export function createArkszeptPanel(opts) {
     ttlMenu.style.display = "none";
     menuList.style.display = "none";
     editForm.style.display = "none";
+    // U3: zaznaczenie multicastu resetuje sie przy przelaczeniu rozmowy —
+    // wysylka zawsze do zestawu widocznego na etykiecie Do:
+    pickerOpen = false;
+    mcMode = "current";
+    mcPicked = new Set();
+    mcAutoNote = null; // 1d: notka auto-zaznaczenia ginie z pickerem
     const c = logic.getContact(name);
     if (c) { c.unseenCount = 0; }
     peerName.textContent = escName(name || "");
