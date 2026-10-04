@@ -532,10 +532,17 @@ export function createArkszeptLogic(deps) {
   let lastSentAt = -1e15;
   let lastSentRef = null;
 
-  function noteSent(contactName, entry) {
+  function noteSent(contactName, entry, mcLeg) {
     lastSentAt = now();
-    lastSentRef = { contactName: contactName, entry: entry };
+    lastSentRef = { contactName: contactName, entry: entry, mcLeg: mcLeg };
   }
+
+  // U3: powody błędów gry per noga multicastu (port rp MC_ERROR_REASONS)
+  const MC_ERROR_REASONS = {
+    generic: "zła forma albo offline",
+    offline: "offline",
+    inactive: "telepatia nie działa",
+  };
 
   function appendHistory(c, e) {
     pushCapped(c.history, e, HISTORY_CAP);
@@ -825,6 +832,7 @@ export function createArkszeptLogic(deps) {
     if (!lastSentRef || now() - lastSentAt > SEND_ERROR_WINDOW_MS) return false;
     const contactName = lastSentRef.contactName;
     const entry = lastSentRef.entry;
+    const mcLeg = lastSentRef.mcLeg;
     const ctrl = lastSentRef.ctrl;
     const resolve = lastSentRef.resolve;
     lastSentRef = null;
@@ -833,7 +841,18 @@ export function createArkszeptLogic(deps) {
       if (resolve) resolve(false);
       return true;
     }
-    if (entry) entry.status = "failed";
+    // U3: błąd dotyczy bieżącej nogi (kolejka szeregowa = jedna noga w
+    // locie); powód w wierszu statusu dymka, bez wpisu w historii
+    if (mcLeg && entry) {
+      mcLeg.status = "failed";
+      mcLeg.reason = MC_ERROR_REASONS[errKind];
+      mcAggregate(entry);
+    } else if (mcLeg) {
+      mcLeg.status = "failed";
+      mcLeg.reason = MC_ERROR_REASONS[errKind];
+    } else if (entry) {
+      entry.status = "failed";
+    }
     for (const [id, p] of pendingSends) {
       if (p.entry === entry) {
         D.clearTimeoutFn(p.timer);
@@ -843,7 +862,7 @@ export function createArkszeptLogic(deps) {
     }
     const msg = SEND_ERROR_MSGS[errKind];
     const c = contacts.get(contactName);
-    if (c) appendHistory(c, { ts: now(), dir: "info", kind: "error", text: msg });
+    if (c && !mcLeg) appendHistory(c, { ts: now(), dir: "info", kind: "error", text: msg });
     setStatus(msg, "error");
     return true;
   }
@@ -1351,6 +1370,8 @@ export function createArkszeptLogic(deps) {
           return;
         }
         stirEntropy("send");
+        // atrybucja błędów gry do nogi (port rp: noteSent z mcLeg)
+        noteSent(rc.name, entry, leg);
         const legKey = pendingKey(rc.name, msgId);
         const timer = D.setTimeoutFn(() => {
           const p = pendingSends.get(legKey);
