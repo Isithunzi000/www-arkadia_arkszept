@@ -128,6 +128,23 @@ export function createArkszeptPanel(opts) {
       border-radius: 5px; padding: 0 14px; font: 12px monospace; cursor: pointer; }
     .composer button:hover:not(:disabled) { background: #5a4ba8; }
     .composer button:disabled, .composer textarea:disabled { opacity: .45; cursor: default; }
+    .kontrolki { display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+      padding: 4px 8px; border-top: 1px solid #2c313c; font: 11px monospace;
+      color: #9aa2b1; position: relative; }
+    .enc-label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+    .ttl-menu, .menu-list { position: absolute; right: 8px; bottom: 100%;
+      background: #1a1d24; border: 1px solid #2c313c; border-radius: 5px;
+      display: flex; flex-direction: column; min-width: 160px; z-index: 5;
+      box-shadow: 0 -2px 8px rgba(0,0,0,.4); }
+    .ttl-item, .menu-item { background: none; border: none; color: #d7dae0;
+      font: 11px monospace; text-align: left; padding: 5px 10px; cursor: pointer; }
+    .ttl-item:hover:not(:disabled), .menu-item:hover:not(:disabled) { background: #232733; }
+    .ttl-item.current { color: #a08ef0; }
+    .ttl-item:disabled, .menu-item:disabled { opacity: .45; cursor: default; }
+    .edit-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
+      width: 100%; padding-top: 4px; }
+    .edit-form input, .edit-form select { background: #0e1015; border: 1px solid #2c313c;
+      border-radius: 4px; color: #d7dae0; font: 11px monospace; padding: 3px 6px; }
   `;
   root.appendChild(style);
 
@@ -187,6 +204,194 @@ export function createArkszeptPanel(opts) {
   const statusLine = doc.createElement("div");
   statusLine.className = "status";
   main.appendChild(statusLine);
+
+  // --- kontrolki per-contact (W4-krok 3, port rp 4.0.2): szyfruj /
+  // TTL z presetami / menu ⋮ (WIPE, Edytuj kontakt, Usuń kontakt,
+  // Usuń parowanie) ---
+  const kontrolki = doc.createElement("div");
+  kontrolki.className = "kontrolki";
+
+  const encLabel = doc.createElement("label");
+  encLabel.className = "enc-label";
+  const encCheck = doc.createElement("input");
+  encCheck.type = "checkbox";
+  encCheck.className = "enc-check";
+  encCheck.checked = true;
+  encLabel.appendChild(encCheck);
+  encLabel.appendChild(doc.createTextNode(" Szyfruj szepty"));
+  kontrolki.appendChild(encLabel);
+
+  const ttlBtn = doc.createElement("button");
+  ttlBtn.type = "button";
+  ttlBtn.className = "pbtn ttl-btn";
+  ttlBtn.textContent = "⏱ Wyłączone";
+  kontrolki.appendChild(ttlBtn);
+
+  const ttlMenu = doc.createElement("div");
+  ttlMenu.className = "ttl-menu";
+  ttlMenu.style.display = "none";
+  kontrolki.appendChild(ttlMenu);
+
+  const menuBtn = doc.createElement("button");
+  menuBtn.type = "button";
+  menuBtn.className = "pbtn menu-btn";
+  menuBtn.textContent = "⋮";
+  kontrolki.appendChild(menuBtn);
+
+  const menuList = doc.createElement("div");
+  menuList.className = "menu-list";
+  menuList.style.display = "none";
+  kontrolki.appendChild(menuList);
+
+  const editForm = doc.createElement("div");
+  editForm.className = "edit-form";
+  editForm.style.display = "none";
+  kontrolki.appendChild(editForm);
+  main.appendChild(kontrolki);
+
+  let ttlOpen = false;
+  let menuOpen = false;
+  let editOpen = false;
+
+  const TTL_PRESETS = [0, 30, 120, 600, 3600];
+  const TTL_LABELS = (logic.TTL_LABELS) || {
+    0: "Wyłączone", 30: "30 sekund", 120: "2 minuty", 600: "10 minut", 3600: "1 godzina",
+  };
+
+  function renderTtlMenu() {
+    ttlMenu.textContent = "";
+    const cur = activeName ? logic.ttlSec(activeName) : null;
+    for (const p of TTL_PRESETS) {
+      const b = doc.createElement("button");
+      b.type = "button";
+      b.className = "ttl-item" + ((cur === null && p === 0) || cur === p ? " current" : "");
+      b.setAttribute("data-ttl", String(p));
+      b.textContent = TTL_LABELS[p] || (p + " s");
+      b.addEventListener("click", () => {
+        ttlOpen = false;
+        ttlMenu.style.display = "none";
+        if (activeName) {
+          logic.setDisappearing(activeName, p === 0 ? null : p);
+          setStatus(p === 0 ? "Znikające wiadomości wyłączone"
+            : "Znikające wiadomości: " + (TTL_LABELS[p] || p + " s"), "info");
+          renderAll();
+        }
+      });
+      ttlMenu.appendChild(b);
+    }
+  }
+
+  function renderMenu() {
+    menuList.textContent = "";
+    const c = activeContact();
+    const encOn = c ? c.encryptOut !== false : true;
+    const paired = !!(c && c.machine && c.machine.session.active);
+    const mk = (action, label, title, disabled, fn, cls) => {
+      const b = doc.createElement("button");
+      b.type = "button";
+      b.className = "menu-item" + (cls ? " " + cls : "");
+      b.setAttribute("data-action", action);
+      b.textContent = label;
+      b.title = title;
+      b.disabled = !!disabled;
+      b.addEventListener("click", () => {
+        menuOpen = false;
+        menuList.style.display = "none";
+        if (fn) fn();
+      });
+      menuList.appendChild(b);
+    };
+    if (c) {
+      // WIPE = szyfrowana ramka: zablokowane bez szyfrowania (U7a, rp)
+      mk("wipe", "Wyczyść u obu stron",
+        encOn ? "Czyści historię rozmowy u Ciebie i u rozmówcy"
+          : "Wymaga włączonego szyfrowania — włącz „Szyfruj szepty”",
+        !encOn, () => { void runBusy(() => logic.wipe(c.name)); });
+      mk("edit", "Edytuj kontakt",
+        "Zmień dopełniacz, celownik lub nośnik (szept/telepatia)", false,
+        () => { editOpen = true; renderEditForm(); });
+      mk("remove", "Usuń kontakt", "Usuń kontakt z listy", false, () => {
+        logic.removeContact(c.name);
+        selectContact(null);
+      });
+      if (paired || c.desync) {
+        mk("unpair", "Usuń parowanie", "Kasuje klucze szyfrowania po obu stronach",
+          false, () => { void runBusy(() => logic.unpair(c.name)); }, "danger");
+      }
+    }
+  }
+
+  function renderEditForm() {
+    editForm.textContent = "";
+    if (!editOpen) { editForm.style.display = "none"; return; }
+    const c = activeContact();
+    if (!c) { editOpen = false; editForm.style.display = "none"; return; }
+    editForm.style.display = "";
+    const mkField = (field, value, kind) => {
+      let el;
+      if (kind === "select") {
+        el = doc.createElement("select");
+        for (const [v, lab] of [["szept", "szept"], ["telepatia", "telepatia"]]) {
+          const o = doc.createElement("option");
+          o.value = v; o.textContent = lab;
+          if (v === value) o.selected = true;
+          el.appendChild(o);
+        }
+      } else {
+        el = doc.createElement("input");
+        el.type = "text";
+        el.value = value || "";
+        el.placeholder = field;
+      }
+      el.setAttribute("data-field", field);
+      editForm.appendChild(el);
+      return el;
+    };
+    const g = mkField("genitive", c.genitive);
+    const d = mkField("dative", c.dative);
+    const b = mkField("bearer", c.bearer || "szept", "select");
+    const save = doc.createElement("button");
+    save.type = "button";
+    save.className = "pbtn primary edit-save";
+    save.textContent = "Zapisz";
+    save.addEventListener("click", () => {
+      logic.addContact(c.name, g.value, d.value);
+      logic.setBearer(c.name, b.value);
+      editOpen = false;
+      editForm.style.display = "none";
+      setStatus("Zapisano kontakt: " + c.name, "success");
+      renderAll();
+    });
+    editForm.appendChild(save);
+    const cancel = doc.createElement("button");
+    cancel.type = "button";
+    cancel.className = "pbtn edit-cancel";
+    cancel.textContent = "Anuluj";
+    cancel.addEventListener("click", () => {
+      editOpen = false;
+      editForm.style.display = "none";
+    });
+    editForm.appendChild(cancel);
+  }
+
+  encCheck.addEventListener("change", () => {
+    const c = activeContact();
+    if (!c) return;
+    logic.setEncryptOut(c.name, encCheck.checked);
+    setStatus(encCheck.checked ? "Szyfrowanie włączone: " + c.name
+      : "Szyfrowanie wyłączone — szepty wychodzą jawnie", encCheck.checked ? "success" : "info");
+    renderAll();
+  });
+  ttlBtn.addEventListener("click", () => {
+    ttlOpen = !ttlOpen;
+    ttlMenu.style.display = ttlOpen ? "" : "none";
+    if (ttlOpen) renderTtlMenu();
+  });
+  menuBtn.addEventListener("click", () => {
+    menuOpen = !menuOpen;
+    menuList.style.display = menuOpen ? "" : "none";
+    if (menuOpen) renderMenu();
+  });
 
   const composer = doc.createElement("div");
   composer.className = "composer";
@@ -380,6 +585,23 @@ export function createArkszeptPanel(opts) {
     const canSend = !!c && !busy && (paired || !encOn);
     sendBtn.disabled = !canSend;
     textarea.disabled = !canSend;
+    // kontrolki (W4-krok 3): stan z kontaktu, jak updateControlsEnabled rp
+    encCheck.checked = encOn;
+    encCheck.disabled = !c || busy;
+    ttlBtn.disabled = !c || !encOn || busy;
+    const sec = c && activeName ? logic.ttlSec(activeName) : null;
+    ttlBtn.textContent = "⏱ " + (sec ? (TTL_LABELS[sec] || sec + " s") : "Wyłączone");
+    ttlBtn.title = sec ? "Znikające wiadomości: " + (TTL_LABELS[sec] || sec + " s") + " — kliknij, aby zmienić"
+      : "Znikające wiadomości wyłączone — kliknij, aby włączyć";
+    menuBtn.disabled = !c || busy;
+    // otwarte menu odzwierciedla bieżący stan (rp: renderMenu reaktywnie)
+    if (menuOpen) renderMenu();
+    if (ttlOpen) renderTtlMenu();
+  }
+
+  function setStatus(text, kind) {
+    statusLine.textContent = text || "";
+    statusLine.className = "status" + (kind === "error" ? " err" : kind === "success" ? " ok" : "");
   }
 
   async function runBusy(fn) {
@@ -410,6 +632,10 @@ export function createArkszeptPanel(opts) {
   // --- naglowek peer + wybor kontaktu ---
   function selectContact(name) {
     activeName = name;
+    ttlOpen = false; menuOpen = false; editOpen = false;
+    ttlMenu.style.display = "none";
+    menuList.style.display = "none";
+    editForm.style.display = "none";
     const c = logic.getContact(name);
     if (c) { c.unseenCount = 0; }
     peerName.textContent = escName(name || "");

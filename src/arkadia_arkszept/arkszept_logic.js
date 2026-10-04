@@ -28,6 +28,7 @@ import {
   base32Decode,
   bufferKey,
   buildTextTimedInner,
+  buildWipeHistoryInner,
   makeKeygen2,
   matchHeader2,
   msgIdFromCounter,
@@ -60,6 +61,15 @@ const MSG_KEYGEN_FAIL = "Nie udało się wygenerować kluczy — napisz coś w g
 const ALIAS_REGEX = /^\/arkszept$/i;
 
 const TTL_PRESETS = [0, 30, 120, 600, 3600];
+
+// Etykiety presetów 1:1 z index.ts repo A (kontrolka TTL, W4-krok 3)
+const TTL_LABELS = {
+  0: "Wyłączone",
+  30: "30 sekund",
+  120: "2 minuty",
+  600: "10 minut",
+  3600: "1 godzina",
+};
 
 const SEAL_REASON_HUMAN = {
   "sesja zamknieta": "sesja została zamknięta",
@@ -1225,6 +1235,42 @@ export function createArkszeptLogic(deps) {
     return { ok: true };
   }
 
+  // WIPE (W4-krok 3): żądanie wyczyszczenia historii u obu stron —
+  // lokalnie czyścimy od razu (optymistycznie), ramka zaszyfrowana
+  // sesją 1:1 jak w rp (runWipe z index.ts 4.0.2). Gate sesji i form
+  // 1:1; wymóg encryptOut pilnuje UI (pozycja menu disabled, U7a).
+  async function wipe(name) {
+    const c = typeof name === "string" ? contacts.get(name) : name;
+    if (!c) return { ok: false, reason: "Brak kontaktu" };
+    if (!c.machine.session.active) return { ok: false, reason: "Brak aktywnej sesji" };
+    if (!gateForms(c, "szept", "wyczyszczenie rozmowy")) return { ok: false, reason: "Brak form" };
+    stirEntropy("wipe");
+    c.history = [];
+    c.unseenCount = 0;
+    emitHistory(c.name);
+    setStatus("Wysyłanie żądania wyczyszczenia do rozmówcy…", "info");
+    try {
+      const sealed = await c.machine.session.seal(buildWipeHistoryInner());
+      if (!sealed.ok) {
+        setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
+        return { ok: false, reason: sealed.reason };
+      }
+      const msgId = msgIdOfMsgFrame(sealed.frame);
+      controlEcho.register(ctlKey(msgId), { kind: "wipe", contactName: c.name });
+      lastSentAt = now();
+      lastSentRef = { contactName: c.name, ctrl: "wipe" };
+      const sent = await sendFrameLines(c, sealed.frame, msgId);
+      if (!sent.ok) {
+        setStatus("Błąd wysyłki żądania: " + humanizeSealReason(sent.reason), "error");
+        return { ok: false, reason: sent.reason };
+      }
+      return { ok: true };
+    } catch {
+      setStatus("Błąd wysyłki żądania", "error");
+      return { ok: false, reason: "Błąd wysyłki" };
+    }
+  }
+
   // --- TTL (F9) ---
   function loadTtlSec(contactName) {
     try {
@@ -1389,6 +1435,9 @@ export function createArkszeptLogic(deps) {
     setBearer: setBearer,
     setEncryptOut: setEncryptOut,
     setDisappearing: setDisappearing,
+    ttlSec: (name) => loadTtlSec(name),
+    TTL_LABELS: TTL_LABELS,
+    wipe: wipe,
     getContact: (name) => contacts.get(name) || null,
     listContacts: () => Array.from(contacts.keys()),
     // celowanie multicastu (W4-krok 2): czytelnicy stanu team/objects z
