@@ -430,6 +430,37 @@ zip. W0 zasiewa szkielet jak cal/truwer przy 1.0.0.
 
 - avif 1:1, podgląd, zoom overlay, revoke URL-e (teardown A5).
 - Done: obrazek www↔Dargoth w obie strony.
+- Krokowanie (decyzje zablokowane 2026-10-05, zielone światło W6):
+  - **W6.0** domknięcie planu (ta sekcja + ryzyko 9 + pinezki strażnika).
+  - **W6.1** logika toru wysyłki: kontrakt `deps.ios`
+    (decodeImage/encodeImage/createImageUrl wstrzykiwane wyłącznie
+    z `arkszept_main.js`), `iosProcessBytes` 1:1 z rp (dekoduj →
+    drabinka `IOS_PRESETS` → podgląd), interlock encryptOut z twardym
+    gatem, cooldown I2 120 s globalny (timestamp przed pierwszym
+    fragmentem, decyzja 28), caption ≤100 B, ramka IMAGE 0x04 przez
+    istniejący tor szyfrowany, TTL-flag jak w rp.
+  - **W6.2** logika odbioru: placeholder `imagePending` (W2) zastąpiony
+    pełnym wpisem obrazu z blob URL, revoke URL-e (teardown A5)
+    w wipe/TTL/sweep ewiccji.
+  - **W6.3** panel: przycisk obrazu w kompozerze, gate z powodem
+    + odliczaniem cooldownu, picker pliku + paste ze schowka,
+    podgląd (caption, **toggle grayscale A3** z persistem per postać
+    `arkszept.v3.ios.gray`), miniatura w dymku, **zoom overlay z klonem
+    blob URL (audyt W9)**.
+  - **W6.4** adapter produkcyjny w `arkszept_main.js`
+    (createImageBitmap/canvas/toBlob + WASM AVIF z warmup w `init()`)
+    + smoke test na żywej stronie (bez logowania, jak W1/W5.4).
+  - **W6.5** harness www-leg w testy-sync: twiny scenariuszy IoS
+    + mirror-sync guard rozszerzony o nowe pliki źródłowe www.
+  - **W6.6** twin produkcyjnego adaptera www na syntetycznym
+    canvas/createImageBitmap w node (osobny krok końcowy, jak W5.6;
+    fake adapter harnessu ≠ produkcja).
+  - **W6.7** strażnicy tekstów IoS (przegląd pinezek z pythona),
+    zamknięcie fali w PLAN + tracker `[x] W6`.
+- Granica modułów (decyzja 2026-10-05, jak W5): logika = tor szyfrowany
+  obrazu + cooldown + decyzje odbioru; panel = wyłącznie render i
+  kliki; adapter obrazowy = tylko `arkszept_main.js` (kontrakt
+  `deps.ios`).
 
 ### W7 — TTL, wipe, timed text, reakcje, delete
 
@@ -588,6 +619,14 @@ asercje w obu legach.
    obejścia polityki autoplay, preferencja autoplay 1:1 z rp (LS,
    domyślnie włączona). Drut i szyfrowanie nietknięte — ryzyko dotyczy
    wyłącznie warstwy audio przeglądarki.
+9. **canvas/createImageBitmap w MAIN world (W6)** — dekodowanie
+   i enkodowanie obrazu działa w kontekście origin strony
+   (`arkadia.rpg.pl`): `createImageBitmap`, canvas 2d i `toBlob`
+   zależą od polityk przeglądarki, blob URL od `createObjectURL`
+   (CSP origin — brak wg curl 2026-10-03), a WASM AVIF startuje
+   asynchronicznie. Mitigacja: warmup modułu WASM w `init()` (jak
+   spare keys w logice), fallback WebP przez `toBlob` bez WASM
+   (jak w rp), smoke test na żywej stronie w W6.4.
 
 ## 8. Zasady wiążące dla prac w tym repo
 

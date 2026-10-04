@@ -196,3 +196,54 @@ test('W5: ryzyko 6 (Web Audio w content script MAIN world) w sekcji 7', () => {
     'ryzyko musi wskazywac origin strony jako kontekst uprawnien'
   );
 });
+
+// Fala W6 (2026-10-05, krok W6.0): zasieg fali obrazkow zablokowany
+// w planie przed jakimkolwiek kodem pluginu. Decyzje 2026-10-05:
+// kontrakt deps.ios (jak deps.audio w W5), gray toggle A3 i zoom
+// z klonem URL (audyt W9) portowane razem, nie odraczane; twin
+// produkcyjnego adaptera jako osobny krok koncowy W6.6.
+test('W6: krokowanie fali zapisane w planie', () => {
+  assert.ok(
+    plan.includes('W6.1') && plan.includes('W6.7'),
+    'plan musi rozpisywac fale W6 na kroki W6.1..W6.7 (domkniecie w W6.0)'
+  );
+  assert.ok(
+    plan.includes('deps.ios'),
+    'kontrakt adaptera obrazowego (decodeImage/encodeImage/createImageUrl przez deps z main.js) pinezkowany w planie'
+  );
+  assert.ok(
+    /imagePending/.test(plan),
+    'placeholder imagePending (W2) zastepowany pelnym wpisem obrazu w W6.2'
+  );
+});
+
+test('W6: decyzje zablokowane (gray toggle A3 + zoom W9 w W6.3, prod-adapter w W6.6)', () => {
+  assert.ok(
+    /gray|skal[ai] szaro/.test(plan),
+    'toggle grayscale (A3, LS per postac) portowany w W6.3, nie odroczony'
+  );
+  assert.ok(
+    /klon(em)? (URL|blob)/.test(plan.replace(/\s+/g, ' ')),
+    'zoom overlay z klonem blob URL (audyt W9) portowany w W6.3, nie odroczony'
+  );
+  assert.ok(
+    plan.includes('W6.6'),
+    'twin produkcyjnego adaptera obrazowego jako osobny krok koncowy W6.6'
+  );
+  assert.ok(
+    /revoke/.test(plan),
+    'revoke URL-e (teardown A5) w wipe/TTL/sweep pinezkowane w planie'
+  );
+});
+
+test('W6: ryzyko (canvas/createImageBitmap w MAIN world) w sekcji 7', () => {
+  assert.ok(
+    /createImageBitmap|canvas 2d/.test(plan) && /world MAIN/.test(plan),
+    'canvas/createImageBitmap w kontekscie origin strony musi byc wpisane jako ryzyko z mitigacja (smoke w W6.4)'
+  );
+  assert.ok(
+    /warmup WASM|init\(\)/.test(plan),
+    'asynchroniczny start WASM AVIF (warmup w init, jak spare keys) pinezkowany'
+  );
+});
+
