@@ -27,10 +27,12 @@ import {
   armorPayload,
   base32Decode,
   bufferKey,
+  buildImageInner,
   buildTextTimedInner,
   buildVoiceInner,
   buildWipeHistoryInner,
   buildDeleteInner,
+  estimateMsgLines,
   makeKeygen2,
   matchHeader2,
   msgIdFromCounter,
@@ -54,6 +56,17 @@ import {
   voiceTierLines,
 } from "./vos.js";
 import { demuxOpusWebM, muxOpusWebM, packOpusDiet, unpackOpusDiet } from "./webm.js";
+
+import {
+  IMAGE_FORMAT_AVIF,
+  IMAGE_FORMAT_WEBP,
+  IMAGE_MAX_LINES,
+  IOS_COOLDOWN_LS_KEY,
+  IOS_COOLDOWN_MS,
+  IOS_PRESETS,
+  imageFits,
+  imageLines,
+} from "./ios.js";
 
 // --- stałe 1:1 z index.ts repo A (bez zmian wartości) ---
 const NAME_RE = /^[A-Za-z]+$/;
@@ -1553,10 +1566,17 @@ export function createArkszeptLogic(deps) {
   // (produkcja) albo test — logika sama z siebie nie dotyka przeglądarki.
   // Odtwarzanie odebranych (vosPump/vosEnqueue) = W5-krok 2.
   let vosPreview = null; // { pcm, durationMs, diet, caption, sourceName?, cut?, cutToMs? }
+  let iosPreview = null; // { decoded, encoded, format, width, height, quality,
+                         //   maxDim, caption, lines, gray } (rp iosPreview L6682)
+
   let vosRecording = null; // { mode: "solo"|"multi", timer }
 
   function vosAudio() {
     return D.audio || null;
+  }
+
+  function iosAdapter() {
+    return D.ios || null;
   }
 
   function loadVoicePtt() {
@@ -2054,6 +2074,188 @@ export function createArkszeptLogic(deps) {
     return { ok: true };
   }
 
+  // --- IoS: tor wysyłki obrazu (W6.1, port rp iosProcessBytes L6794 /
+  // sendIosPreview L7027 + ios.js drabinka 15.4). Adapter wyłącznie
+  // przez deps.ios (produkcja: arkszept_main.js) — granica modułów
+  // jak przy VoS. IoS 1-do-1: jedna noga przez sendMulticastLeg.
+  const LS_IOS_GRAY_KEY = "arkszept.v3.ios.gray"; // per postać (A3), rp L97
+
+  function loadIosGray() {
+    return storageGet(charPrefix() + LS_IOS_GRAY_KEY) === "1";
+  }
+
+  function saveIosGray(v) {
+    storageSet(charPrefix() + LS_IOS_GRAY_KEY, v ? "1" : "0");
+  }
+
+  function imageCooldownLeft() {
+    const raw = storageGet(IOS_COOLDOWN_LS_KEY);
+    if (!raw) return 0;
+    const start = Number(raw);
+    if (!Number.isFinite(start)) return 0;
+    return Math.max(0, IOS_COOLDOWN_MS - (now() - start));
+  }
+
+  // F-7 (rp L7092): start dopiero za pierwszym pomyślnym fragmentem;
+  // timestamp PRZED pierwszym fragmentem (decyzja 28: reload nie resetuje)
+  function iosCooldownStart() {
+    storageSet(IOS_COOLDOWN_LS_KEY, String(now()));
+  }
+
+  function imagePreview() {
+    return iosPreview;
+  }
+
+  function setImageCaption(caption) {
+    if (iosPreview) iosPreview.caption = caption;
+  }
+
+  function imageAbort() {
+    iosPreview = null;
+  }
+
+  // wejście z pliku albo schowka: dekodowanie -> drabinka -> podgląd
+  // (rp iosProcessBytes L6794; interlock U7a w głębi, ponad disabled UI)
+  async function imageProcessFile(hostName, bytes, name) {
+    const c = contacts.get(hostName);
+    if (!c) return { ok: false, reason: "Brak kontaktu" };
+    if (iosPreview) return { ok: false, reason: "Zajęte" };
+    if (!c.encryptOut) {
+      setStatus("Obrazy wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
+      return { ok: false, reason: "szyfrowanie wyłączone" };
+    }
+    if (!iosAdapter()) {
+      setStatus("Obrazy niedostępne — brak adaptera obrazowego", "error");
+      return { ok: false, reason: "brak adaptera obrazowego" };
+    }
+    let decoded;
+    try {
+      decoded = await iosAdapter().decodeImage(bytes);
+    } catch (err) {
+      console.error("arkszept ios decode error:", err);
+      setStatus("Format nieobsługiwany — nie da się zdekodować obrazu", "error");
+      return { ok: false, reason: "format nieobsługiwany" };
+    }
+    // I5: format na drucie wg caps bit2 peera (1 -> AVIF, 0 -> WebP)
+    const format = (c.machine.peerCaps & 4) !== 0 ? IMAGE_FORMAT_AVIF : IMAGE_FORMAT_WEBP;
+    // A3 (1a): skala szarości wg persistu per postać; drabinka .gray/.color
+    const gray = loadIosGray();
+    const presets = IOS_PRESETS[format === IMAGE_FORMAT_AVIF ? "avif" : "webp"][gray ? "gray" : "color"];
+    const capLen = 0; // caption dopiero w podglądzie; budżet liczony z zapasem
+    const teleCap = bearerOf(c) === "telepatia"; // 1f: cap 2 linie
+    let chosen = null;
+    try {
+      for (const [maxDim, quality] of presets) {
+        const encoded = await iosAdapter().encodeImage(decoded, maxDim, quality, format, gray);
+        // I1: budżet = frame 25 B + nagłówek + caption + bytes <= 6 linii
+        if (imageFits(25 + 8 + capLen + encoded.length) && (!teleCap || imageLines(25 + 8 + capLen + encoded.length) <= TELEPATHY_MAX_LINES)) {
+          chosen = { encoded: encoded, maxDim: maxDim, quality: quality };
+          break;
+        }
+      }
+    } catch (err) {
+      console.error("arkszept ios encode error:", err);
+      setStatus("Błąd kompresji obrazu", "error");
+      return { ok: false, reason: "błąd kompresji" };
+    }
+    if (!chosen) {
+      setStatus("Obraz jest za duży — nie mieści się w limicie nawet po kompresji", "error");
+      return { ok: false, reason: "za duży obraz" };
+    }
+    const scale = Math.min(1, chosen.maxDim / Math.max(decoded.width, decoded.height));
+    iosPreview = {
+      decoded: decoded,
+      encoded: chosen.encoded,
+      format: format,
+      width: Math.max(1, Math.round(decoded.width * scale)),
+      height: Math.max(1, Math.round(decoded.height * scale)),
+      quality: chosen.quality,
+      maxDim: chosen.maxDim,
+      caption: "",
+      lines: imageLines(25 + 8 + capLen + chosen.encoded.length),
+      gray: gray,
+      sourceName: name,
+    };
+    setStatus("");
+    return { ok: true };
+  }
+
+  // wysyłka podglądu (rp sendIosPreview L7027): caption <= 100 B,
+  // estymator identyczny z odbiorcą, cap zależny od nośnika, cooldown F-7
+  async function sendImage(hostName) {
+    const c = contacts.get(hostName);
+    if (!c) return { ok: false, failed: [{ name: String(hostName), reason: "brak hosta" }] };
+    if (!iosPreview) return { ok: false, failed: [], reason: "brak podglądu" };
+    if (imageCooldownLeft() > 0) {
+      setStatus("Kolejny obraz możesz wysłać po zakończeniu odliczania", "info");
+      return { ok: false, failed: [], reason: "odliczanie cooldownu" };
+    }
+    const p = iosPreview;
+    const capBytes = new TextEncoder().encode(p.caption);
+    if (capBytes.length > 100) return { ok: false, failed: [], reason: "podpis za długi" }; // guard przycisku (rp L7037)
+    const ttlSec = loadTtlSec(c.name);
+    let inner;
+    try {
+      inner = buildImageInner({
+        format: p.format,
+        width: p.width,
+        height: p.height,
+        ttlSec: ttlSec,
+        caption: capBytes,
+        bytes: p.encoded,
+      });
+    } catch (err) {
+      console.error("arkszept ios frame error:", err);
+      setStatus("Błąd przygotowania obrazu", "error");
+      return { ok: false, failed: [], reason: "błąd ramki" };
+    }
+    // F-1 (audyt W8): estymator identyczny z odbiorcą; cap zależny od nośnika
+    const lineCap = bearerOf(c) === "telepatia" ? TELEPATHY_MAX_LINES : IMAGE_MAX_LINES;
+    if (estimateMsgLines(inner.length, ttlSec !== null) > lineCap) {
+      setStatus(
+        "Obraz z podpisem przekracza limit " + lineCap + " linii" +
+          (lineCap === TELEPATHY_MAX_LINES ? " na telepatię" : "") +
+          " — zmniejsz obraz lub usuń podpis",
+        "error"
+      );
+      return { ok: false, failed: [], reason: "przekroczony limit linii" };
+    }
+    const entry = {
+      ts: now(),
+      dir: "out",
+      text: imageLabelText(p.width, p.height, p.caption),
+      status: "pending",
+      bearer: bearerOf(c),
+      image: { format: p.format, width: p.width, height: p.height, caption: capBytes, bytes: p.encoded },
+    };
+    if (ttlSec !== null) {
+      entry.ttlSec = ttlSec;
+      entry.revealed = true;
+      entry.expiresAt = now() + ttlSec * 1000;
+    }
+    appendHistory(c, entry);
+    c.unseenCount = 0;
+    iosPreview = null;
+    // IoS 1-do-1: jedna noga; bearer z kontaktu (telepatia dozwolona, 1f)
+    const leg = { name: c.name, status: "pending" };
+    // bramka form PRZED wysyłką (jak sendVoice): gate w sendMulticastLeg
+    // zwraca bez echa, więc noga musi paść tutaj, nie w nim
+    if (!gateForms(c, bearerOf(c), "wysyłka obrazu")) {
+      leg.status = "failed";
+      leg.reason = "zła forma";
+      entry.status = "failed";
+      return { ok: false, failed: [{ name: c.name, reason: "zła forma" }] };
+    }
+    await sendMulticastLeg(c, c, entry, leg, inner, undefined);
+    entry.status = leg.status;
+    if (leg.status !== "failed") iosCooldownStart(); // F-7
+    if (leg.status === "failed") {
+      setStatus("Niedoręczono: " + c.name + " (" + humanizeSealReason(leg.reason) + ")", "error");
+      return { ok: false, failed: [{ name: c.name, reason: leg.reason || "niedoręczono" }] };
+    }
+    return { ok: true, failed: [] };
+  }
+
   // --- zdalne kasowanie (fala D 1:1 + C2 per noga, port rp 4.0.2) ---
   // Guard jednego kasowania wpisu w locie (msgId "AAA" kontrolek
   // nadpisują się w controlEcho, więc mcDeleteAll czeka na echo/fail nogi
@@ -2369,6 +2571,15 @@ export function createArkszeptLogic(deps) {
     sendVoice: sendVoice,
     voiceProcessFile: voiceProcessFile,
     voiceCooldownLeft: voiceCooldownLeft,
+    // IoS: tor wysyłki obrazu (W6-krok 1)
+    imageProcessFile: imageProcessFile,
+    imagePreview: imagePreview,
+    setImageCaption: setImageCaption,
+    imageAbort: imageAbort,
+    sendImage: sendImage,
+    imageCooldownLeft: imageCooldownLeft,
+    iosGray: () => loadIosGray(),
+    setIosGray: saveIosGray,
     // odtwarzanie odebranych (W5-krok 2)
     replayVoice: replayVoice,
     setVoiceMuted: setVoiceMuted,

@@ -1,0 +1,262 @@
+// Fala W6-krok 1: tor wysyłki obrazu (IoS) — logika 1:1 z rp 4.0.2
+// (iosProcessBytes L6794 / sendIosPreview L7027 + ios.js drabinka 15.4).
+// Kontrakt deps.ios wstrzykiwany z zewnątrz (produkcja: arkszept_main.js;
+// test: fake poniżej) — logika NIE dotyka canvas/createImageBitmap sama
+// z siebie. Odbiór (pełny wpis obrazu) = W6-krok 2, panel = W6-krok 3.
+// IoS 1-do-1: jedna noga przez istniejący sendMulticastLeg (jak rp).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createArkszeptLogic } from "../src/arkadia_arkszept/arkszept_logic.js";
+
+const tick = () => new Promise((r) => setTimeout(r, 20));
+
+// fake deps.ios: decodeImage/encodeImage/createImageUrl jak kontrakt rp;
+// encode zwraca stały rozmiar (opts.size / opts.sizes) — sterowanie
+// drabinką bez prawdziwego enkodera
+function makeFakeIos(opts = {}) {
+  return {
+    encodings: [], // { maxDim, quality, format, gray }
+    decoded: opts.decoded || { rgba: new Uint8Array(4 * 800 * 600), width: 800, height: 600 },
+    async decodeImage(bytes) {
+      if (opts.decodeThrows) throw new Error("fake: nieznany format obrazu");
+      if (opts.decodeSpy) opts.decodeSpy(bytes);
+      return this.decoded;
+    },
+    async encodeImage(d, maxDim, quality, format, gray) {
+      this.encodings.push({ maxDim, quality, format, gray });
+      if (opts.encodeThrows) throw new Error("fake: blad enkodera");
+      const size = opts.sizes ? opts.sizes.shift() : (opts.size ?? 400);
+      return new Uint8Array(size).fill(0xa5);
+    },
+    createImageUrl(bytes, format) {
+      return "blob:fake-" + format + "-" + bytes.length;
+    },
+  };
+}
+
+function makeLogic(charName, sharedStorage, opts = {}) {
+  const storage = sharedStorage || new Map();
+  const sent = [];
+  const timers = [];
+  const statuses = [];
+  const logic = createArkszeptLogic({
+    sendCommand: async (cmd) => { sent.push(cmd); },
+    printLine: () => {},
+    storageGet: (k) => (storage.has(k) ? storage.get(k) : null),
+    storageSet: (k, v) => { storage.set(k, String(v)); return true; },
+    storageRemove: (k) => { storage.delete(k); },
+    currentChar: () => charName,
+    setTimeoutFn: (cb, ms) => { const t = { cb, ms, dead: false }; timers.push(t); return t; },
+    clearTimeoutFn: (t) => { if (t) t.dead = true; },
+    randomBytes: (n) => globalThis.crypto.getRandomValues(new Uint8Array(n)),
+    cryptoSubtle: globalThis.crypto.subtle,
+    onEvent: (name, payload) => { if (name === "status") statuses.push(payload); },
+    ...opts,
+  });
+  logic.init();
+  return { logic, storage, sent, timers, statuses };
+}
+
+const lastStatus = (statuses) => (statuses.length ? statuses[statuses.length - 1].text : "");
+const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
+
+// parowanie A<->Boria (caps 0x37 z ramki: bit2 = IoS+AVIF)
+async function setupPair(optsA = {}) {
+  const iosA = optsA.ios || makeFakeIos();
+  const A = makeLogic("adal", null, { ios: iosA });
+  const B = makeLogic("boria");
+  await tick(); await tick(); // warmup refillSpareKeyPair
+  A.logic.addContact("Boria", "borii", "borii");
+  B.logic.addContact("Adal", "adala", "adalowa");
+  await A.logic.pair("Boria");
+  const offer = payloadOf(A.sent[A.sent.length - 1]);
+  A.logic.onLine("Szepczesz do Boria: " + offer);
+  B.logic.onLine("Adal szepcze do ciebie: " + offer);
+  await tick();
+  await B.logic.accept("Adal");
+  const acc = payloadOf(B.sent[B.sent.length - 1]);
+  B.logic.onLine("Szepczesz do Adal: " + acc);
+  A.logic.onLine("Boria szepcze do ciebie: " + acc);
+  await tick();
+  return { A, B, iosA, statuses: A.statuses };
+}
+
+const JPG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+
+test("W6.1: E2E — procesuj -> podglad AVIF (caps bit2), wyslij -> ramka IMAGE, echo -> delivered, cooldown start", async () => {
+  const { A, B, iosA } = await setupPair();
+  const r = await A.logic.imageProcessFile("Boria", JPG, "foto.jpg");
+  assert.equal(r.ok, true, "imageProcessFile ok");
+  const preview = A.logic.imagePreview();
+  assert.ok(preview, "podgląd po procesowaniu");
+  assert.equal(preview.format, 3, "AVIF (caps bit2 peera)");
+  assert.equal(preview.maxDim, 1024, "pierwszy rung drabinki");
+  assert.equal(preview.quality, 40);
+  assert.equal(preview.width, 800, "skala z maxDim (800<=1024 bez zmian)");
+  assert.equal(preview.height, 600);
+  assert.equal(iosA.encodings.length, 1, "jeden enkod (pierwszy rung mieści się)");
+  assert.equal(iosA.encodings[0].format, 3);
+  // caption + wysyłka
+  A.logic.setImageCaption("zachodnia brama");
+  const sentBefore = A.sent.length;
+  const p = A.logic.sendImage("Boria");
+  await tick();
+  assert.equal(A.sent.length, sentBefore + 1, "jedna ramka szeptem");
+  assert.match(A.sent[A.sent.length - 1], /^szepnij borii /i);
+  const wire = payloadOf(A.sent[A.sent.length - 1]);
+  // wpis własny z pełnym image{...} (pending na starcie nogi)
+  const entry = A.logic.getContact("Boria").history.at(-1);
+  assert.equal(entry.dir, "out");
+  assert.equal(entry.status, "pending");
+  assert.match(entry.text, /obraz \(800×600\) — zachodnia brama/);
+  assert.equal(entry.image.format, 3);
+  assert.equal(entry.image.width, 800);
+  assert.equal(entry.image.height, 600);
+  assert.equal(new TextDecoder().decode(entry.image.caption), "zachodnia brama");
+  assert.equal(entry.image.bytes.length, 400);
+  assert.equal(entry.bearer, "szept");
+  assert.ok(!A.logic.imagePreview(), "podgląd skonsumowany przez wysyłkę");
+  // B: placeholder odbioru (pełny wpis = W6.2), linia zamaskowana
+  const verdict = B.logic.onLine("Adal szepcze do ciebie: " + wire);
+  assert.equal(verdict.action, "mask");
+  await tick();
+  const bEntry = B.logic.getContact("Adal").history.at(-1);
+  assert.match(bEntry.text, /obraz \(800×600\)/);
+  // echo -> delivered + cooldown F-7
+  A.logic.onLine("Szepczesz do Boria: " + wire);
+  const res = await p;
+  assert.equal(res.ok, true);
+  assert.equal(A.logic.getContact("Boria").history.at(-1).status, "delivered");
+  assert.ok(A.logic.imageCooldownLeft() > 0, "cooldown po udanej nodze");
+  assert.ok(Number(A.storage.get("arkszept.v3.ios.cooldown")) > 0, "cooldown persist w LS");
+});
+
+test("W6.1: interlock encryptOut OFF — odmowa, zero enkodowan, zero podgladu", async () => {
+  const { A, iosA } = await setupPair();
+  A.logic.setEncryptOut("Boria", false);
+  const r = await A.logic.imageProcessFile("Boria", JPG, "f.jpg");
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /szyfrowanie/i);
+  assert.equal(iosA.encodings.length, 0, "enkoder niewolany");
+  assert.ok(!A.logic.imagePreview(), "brak podglądu");
+});
+
+test("W6.1: decode rzuca -> 'Format nieobslugiwany', zero podgladu", async () => {
+  const { A, iosA, statuses } = await setupPair({ ios: makeFakeIos({ decodeThrows: true }) });
+  const r = await A.logic.imageProcessFile("Boria", JPG, "zle.bin");
+  assert.equal(r.ok, false);
+  assert.match(lastStatus(statuses), /Format nieobsługiwany — nie da się zdekodować obrazu/);
+  assert.ok(!A.logic.imagePreview());
+  assert.equal(iosA.encodings.length, 0);
+});
+
+test("W6.1: drabinka nie miesci sie w 6 liniach — 'Obraz jest za duży'", async () => {
+  const { A, iosA, statuses } = await setupPair({ ios: makeFakeIos({ size: 20000 }) });
+  const r = await A.logic.imageProcessFile("Boria", JPG, "huge.png");
+  assert.equal(r.ok, false);
+  assert.match(lastStatus(statuses), /Obraz jest za duży — nie mieści się w limicie nawet po kompresji/);
+  assert.ok(!A.logic.imagePreview());
+  assert.equal(iosA.encodings.length, 10, "wszystkie rungi AVIF color przemierzone");
+});
+
+test("W6.1: enkoder rzuca -> 'Blad kompresji obrazu'", async () => {
+  const { A, statuses } = await setupPair({ ios: makeFakeIos({ encodeThrows: true }) });
+  const r = await A.logic.imageProcessFile("Boria", JPG, "x.png");
+  assert.equal(r.ok, false);
+  assert.match(lastStatus(statuses), /Błąd kompresji obrazu/);
+  assert.ok(!A.logic.imagePreview());
+});
+
+test("W6.1: zajety podglad — drugi proces odmowiony 'Zajete'", async () => {
+  const { A } = await setupPair();
+  const r1 = await A.logic.imageProcessFile("Boria", JPG, "a.png");
+  assert.equal(r1.ok, true);
+  const r2 = await A.logic.imageProcessFile("Boria", JPG, "b.png");
+  assert.equal(r2.ok, false);
+  assert.match(r2.reason, /Zajęte/);
+  assert.ok(A.logic.imagePreview(), "pierwszy podgląd nietknięty");
+});
+
+test("W6.1: caption >100 B — sendImage odmowa bez ramki", async () => {
+  const { A, statuses } = await setupPair();
+  await A.logic.imageProcessFile("Boria", JPG, "a.png");
+  A.logic.setImageCaption("x".repeat(101));
+  const sentBefore = A.sent.length;
+  const r = await A.logic.sendImage("Boria");
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /podpis/i);
+  assert.equal(A.sent.length, sentBefore, "zero linii na drucie");
+  assert.ok(A.logic.imagePreview(), "podgląd nietknięty (panel może skrócić)");
+  assert.equal(statuses.filter((s) => /podpis/.test(s.text)).length, 0, "brak statusu — jak w rp (guard przycisku)");
+});
+
+test("W6.1: telepatia cap 2 linie — 3-liniowy obraz odmówiony, szeptem przechodzi", async () => {
+  // 5000 B -> 3 linie (mieści się w 6, nie mieści się w capie tele 2)
+  const { A, statuses } = await setupPair({ ios: makeFakeIos({ size: 5000 }) });
+  await A.logic.setBearer("Boria", "telepatia");
+  const r = await A.logic.imageProcessFile("Boria", JPG, "big.png");
+  assert.equal(r.ok, false, "telepatia: żaden rung nie mieści się w 2 liniach");
+  assert.match(lastStatus(statuses), /Obraz jest za duży/);
+  // kontrast: ten sam rozmiar szeptem przechodzi (3 <= 6 linii)
+  await A.logic.setBearer("Boria", "szept");
+  const r2 = await A.logic.imageProcessFile("Boria", JPG, "big.png");
+  assert.equal(r2.ok, true, "szept: 3 linie w budżecie 6");
+  assert.equal(A.logic.imagePreview().lines, 3);
+});
+
+test("W6.1: noga z brakiem form — failed, cooldown NIE startuje (F-7)", async () => {
+  const { A } = await setupPair();
+  await A.logic.imageProcessFile("Boria", JPG, "a.png");
+  A.logic.getContact("Boria").dative = "";
+  const res = await A.logic.sendImage("Boria"); // bramka przed wysyłką: bez ramki, bez echa
+  assert.equal(res.ok, false);
+  assert.deepEqual(res.failed.map((f) => [f.name, f.reason]), [["Boria", "zła forma"]]);
+  assert.equal(A.logic.imageCooldownLeft(), 0, "jedyna noga failed -> bez cooldownu");
+  assert.equal(A.storage.has("arkszept.v3.ios.cooldown"), false);
+  assert.equal(A.logic.getContact("Boria").history.filter((e) => e.dir === "out").at(-1).status, "failed");
+});
+
+test("W6.1: cooldown 120 s blokuje kolejny obraz; persist globalny", async () => {
+  const shared = new Map();
+  const iosA = makeFakeIos();
+  const A = makeLogic("adal", shared, { ios: iosA });
+  const B = makeLogic("boria", shared);
+  await tick(); await tick();
+  A.logic.addContact("Boria", "borii", "borii");
+  B.logic.addContact("Adal", "adala", "adalowa");
+  await A.logic.pair("Boria");
+  const offer = payloadOf(A.sent[A.sent.length - 1]);
+  A.logic.onLine("Szepczesz do Boria: " + offer);
+  B.logic.onLine("Adal szepcze do ciebie: " + offer);
+  await tick();
+  await B.logic.accept("Adal");
+  const acc = payloadOf(B.sent[B.sent.length - 1]);
+  B.logic.onLine("Szepczesz do Adal: " + acc);
+  A.logic.onLine("Boria szepcze do ciebie: " + acc);
+  await tick();
+  // wysyłka 1: udana, cooldown w shared LS (globalny, nie per postać)
+  await A.logic.imageProcessFile("Boria", JPG, "a.png");
+  const p1 = A.logic.sendImage("Boria");
+  await tick();
+  A.logic.onLine("Szepczesz do Boria: " + payloadOf(A.sent[A.sent.length - 1]));
+  assert.equal((await p1).ok, true);
+  assert.ok(shared.has("arkszept.v3.ios.cooldown"));
+  assert.ok(!shared.has("adal:arkszept.v3.ios.cooldown"), "klucz globalny bez charPrefix");
+  // wysyłka 2: odmowa cooldownu
+  await A.logic.imageProcessFile("Boria", JPG, "b.png");
+  const sentBefore = A.sent.length;
+  const r2 = await A.logic.sendImage("Boria");
+  assert.equal(r2.ok, false);
+  assert.match(r2.reason, /odlicz/i);
+  assert.equal(A.sent.length, sentBefore, "zero linii pod cooldownem");
+});
+
+test("W6.1: imageAbort zwalnia podglad bez wysylki", async () => {
+  const { A } = await setupPair();
+  const sentAfterPair = A.sent.length;
+  await A.logic.imageProcessFile("Boria", JPG, "a.png");
+  A.logic.imageAbort();
+  assert.ok(!A.logic.imagePreview(), "podgląd zwolniony");
+  assert.equal(A.sent.length, sentAfterPair, "nic nowego na drucie");
+  assert.equal(A.logic.getContact("Boria").history.filter((e) => e.dir === "out").length, 0, "zero wpisów out");
+});
