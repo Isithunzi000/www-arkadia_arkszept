@@ -864,18 +864,33 @@ export function createArkszeptLogic(deps) {
     return { action: "replace", text: tRawT, foreign: true };
   }
 
+  // A1: klucz pending dla msgId z echa. Najpierw próba rozpoznania właściciela
+  // po dopełniaczu/miejscowniku celu z linii echa (1:1 z index.ts 4.0.2); gdy
+  // się nie uda — skan kluczy po sufiksie ":msgId", ale wyłącznie gdy trafienie
+  // jest jedyne (wieloznaczność = brak rozstrzygnięcia, oczekiwanie wygasa
+  // timeoutem). W4-krok 1: wyrównanie portu do źródła 6f9d75e.
+  function findByDative(dative) {
+    const lc = dative.toLowerCase();
+    const out = [];
+    for (const c of contacts.values()) {
+      if (c.dative !== "" && c.dative === lc) out.push(c);
+    }
+    return out;
+  }
+
   function resolvePendingKey(msgId, echoTarget) {
-    if (echoTarget) {
-      const c = findContactCi(echoTarget);
-      if (c) {
-        const k = pendingKey(c.name, msgId);
-        if (pendingSends.has(k)) return k;
-      }
+    const lc = trimEdges(echoTarget).toLowerCase();
+    let owner = null;
+    for (const c of findByGenitive(lc)) owner = c.name;
+    if (!owner) {
+      for (const c of findByDative(lc)) owner = c.name;
     }
-    for (const [k, p] of pendingSends) {
-      if (k.endsWith(":" + msgId)) return k;
+    if (owner) return pendingKey(owner, msgId);
+    const hits = [];
+    for (const k of pendingSends.keys()) {
+      if (k.endsWith(":" + msgId)) hits.push(k);
     }
-    return null;
+    return hits.length === 1 ? hits[0] : null;
   }
 
   // --- wspolna sciezka odbioru szyfrogramu 1:1 ---
