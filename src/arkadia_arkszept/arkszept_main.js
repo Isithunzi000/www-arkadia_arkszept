@@ -18,12 +18,17 @@ import * as Vos from "./vos.js";
 import * as Emoji from "./emoji.js";
 import { createArkszeptLogic } from "./arkszept_logic.js";
 import { createArkszeptPanel } from "./arkszept_panel.js";
+import { createWebVosAdapter } from "./arkszept_audio.js";
 
 const ORANGE_ANSI = "\u001B[38;5;208m";
 const RESET_ANSI = "\u001B[0m";
 
 function depsForPage(onEventFn) {
-  const shim = () => window.__arkszept_shim || null;
+  // globalThis.window moze zniknac po starcie modulu (testy jsdom
+  // sprzataja globala) — deps mają żyć dalej, wiec przechwytujemy
+  // referencje strony raz, w zasiegu modulu
+  const pageWindow = window;
+  const shim = () => pageWindow.__arkszept_shim || null;
   return {
     sendCommand: (cmd) => {
       const s = shim();
@@ -33,22 +38,22 @@ function depsForPage(onEventFn) {
       // notka pomaranczowa jak output.print w Dargoth (colors.fromHex);
       // druk = push do Output.buffer typu 'comm' (sciezka klienta www)
       try {
-        if (window.Output && Array.isArray(window.Output.buffer)) {
-          window.Output.buffer.push({ text: ORANGE_ANSI + text + RESET_ANSI, type: "comm" });
+        if (pageWindow.Output && Array.isArray(pageWindow.Output.buffer)) {
+          pageWindow.Output.buffer.push({ text: ORANGE_ANSI + text + RESET_ANSI, type: "comm" });
         }
       } catch (e) { /* ignore */ }
     },
-    storageGet: (k) => window.localStorage.getItem(k),
-    storageSet: (k, v) => { window.localStorage.setItem(k, v); return true; },
-    storageRemove: (k) => window.localStorage.removeItem(k),
+    storageGet: (k) => pageWindow.localStorage.getItem(k),
+    storageSet: (k, v) => { pageWindow.localStorage.setItem(k, v); return true; },
+    storageRemove: (k) => pageWindow.localStorage.removeItem(k),
     currentChar: () => {
-      try { return window.localStorage.getItem("currentCharacter") || ""; }
+      try { return pageWindow.localStorage.getItem("currentCharacter") || ""; }
       catch (e) { return ""; }
     },
-    setTimeoutFn: (cb, ms) => window.setTimeout(cb, ms),
-    clearTimeoutFn: (id) => window.clearTimeout(id),
-    randomBytes: (n) => window.crypto.getRandomValues(new Uint8Array(n)),
-    cryptoSubtle: (window.crypto && window.crypto.subtle) || null,
+    setTimeoutFn: (cb, ms) => pageWindow.setTimeout(cb, ms),
+    clearTimeoutFn: (id) => pageWindow.clearTimeout(id),
+    randomBytes: (n) => pageWindow.crypto.getRandomValues(new Uint8Array(n)),
+    cryptoSubtle: (pageWindow.crypto && pageWindow.crypto.subtle) || null,
     // celowanie multicastu (W4-krok 2): stan z ramek Objects w shimie;
     // degradacja do [] jak w rp (apiRef && apiRef.team ? … : [])
     getTeamMembers: () => {
@@ -63,12 +68,18 @@ function depsForPage(onEventFn) {
   };
 }
 
+// VoS (W5-krok 4): adapter audio — produkcyjny Web Audio + MediaRecorder
+// + kodeki WASM z bundle'a; w testach twin wstrzykuje fake przez
+// globalThis.__arkszeptVosAdapter (ta sama szew co w rp 4.0.2).
+const vosAdapter = globalThis.__arkszeptVosAdapter || createWebVosAdapter();
+
 // Panel po logice, ale deps.onEvent musi go widziec od pierwszego
 // zdarzenia (init emituje contacts) — forwarder z późnym wiązaniem.
 let panelRef = null;
 const deps = depsForPage((name, payload) => {
   if (panelRef) panelRef.handleEvent(name, payload);
 });
+deps.audio = vosAdapter;
 const logic = createArkszeptLogic(deps);
 const panel = createArkszeptPanel({ logic, doc: document });
 panelRef = panel;
@@ -104,5 +115,12 @@ window.__arkszept_core = {
   emoji: Emoji,
   logic: logic,
   panel: panel,
+  vosAdapter: vosAdapter,
   shim: () => window.__arkszept_shim || null,
 };
+
+// F-4b (audyt W8): teardown audio przy opuszczeniu strony — zamyka
+// konteksty i odcinki mikrofonu, ktore inaczej wisialy do konca sesji
+window.addEventListener("pagehide", () => {
+  try { if (vosAdapter && typeof vosAdapter.close === "function") void vosAdapter.close(); } catch (e) { /* ignore */ }
+});
