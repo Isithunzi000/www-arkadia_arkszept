@@ -59,8 +59,23 @@ reakcje = toggle lokalny bez multicast (W4), UI panelu = zdarzenia
 `deps.onEvent` (W3), `/arkszept` w W2 zjada komendę z notką o panelu;
 kolorowanie obcego echa pomarańczowo (colorWhole) przesunięte do W3 (werdykt
 `replace` niesie już tekst). FILES zipa: +arkszept_logic.js (15 wpisów).
-Zostaje w W2: leg www w harnessie (dargoth-testy, osobne commity) → potem
-tracker `[x]`.
+Aktualizacja 2026-10-04 (fala W2, krok 4 = leg www w harnessie, zamknięcie W2):
+`arkadia-dargoth-testy` @ 8442627e — (a) mirror `engines/www-arkadia_arkszept/`
+(te 15 plików z FILES, pin d5ea4bf) ze strażnikiem
+`tests/www-arkszept-mirror-sync.test.mjs` (pin commit + sha256 14 plików
+źródłowych + komplet FILES — ta sama konwencja co strażnik mirrora Dargotha),
+(b) adapter `engine/arkszept-www.mjs` (`makeWwwInstance`: czysta logika ESM
+z lustra związana z fake-serwerem Arkadii, Clock i storage — zero jsdom/vm,
+komendy lecą przez `server.send`, linie przez `receiveLine` z werdyktem
+widoczności, sweep co 1 s po clocku jak `arkszept_main.js`), (c) 6 scenariuszy
+drucianych `tests/arkszept-www-wire.test.mjs`: parowanie N/O/P po szynie
+(echa/dostawy zmaskowane, zero jawnego śladu szyfrogramu), szept zaszyfrowany
+(marker 123ABD na drucie, jawka 1:1 u odbiorcy, echo = delivered), okno błędu
+kontekstowego 3 s (mask w oknie, pass sieroty po clock.advance(3100)), TTL
+na wirtualnym zegarze (sweep usuwa wpis po 31 s), persistencja snapshotu
+(nowa instancja na współdzielonym storage widzi sparowany), bramka `/arkszept`.
+Dowód red→green: test druciany RED przed adapterem (ERR_MODULE_NOT_FOUND);
+komplet harnessu 431 passed / 3 skipped, kontrole negatywne OK, CI zielone.
 Aktualizacja 2026-10-03 (fala W2, krok 1): moduły ESM w repo B —
 sekcja 3.1 skopiowana 1:1 (11 plików bajt-w-bajt: wire/vos/webm/ios/emoji/
 kodeki WASM/avif + `THIRD-PARTY-NOTICES.md` + `docs/` z wektorami), 16 plików
@@ -510,7 +525,7 @@ asercje w obu legach.
 
 - [x] W0 scaffold repo (zielone światło: 2026-10-03)
 - [x] W1 shim drutu (zielone światło: 2026-10-03)
-- [ ] W2 rdzeń tekstowy 1:1 (zielone światło: __)
+- [x] W2 rdzeń tekstowy 1:1 (zielone światło: 2026-10-03, leg www w harnessie 2026-10-04)
 - [ ] W3 UI panelu (zielone światło: __)
 - [ ] W4 echo resolution + kontrolki (zielone światło: __)
 - [ ] W5 głosówki (zielone światło: __)
