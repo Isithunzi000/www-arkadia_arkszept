@@ -662,6 +662,10 @@ export function createArkszeptLogic(deps) {
         counter: counter,
         sessionFp: fp8Hex(contact.machine.fp8),
       });
+      // licznik nieprzeczytanych: w Dargothu robi warstwa triggerow
+      // (scroll/active); w www jedynym konsumentem jest panel, wiec
+      // inkrementuje logika przy dostawie, panel zeruje przy wyborze
+      contact.unseenCount += 1;
       const who = sender !== "" ? sender : contact.name;
       printGame(bearer === "telepatia" ? noticeTelepathy(who) : noticeIncoming(who));
       return;

@@ -198,3 +198,17 @@ test("/arkszept: alias zjedzony przez logike, akcja UI po stronie maina", async 
   assert.equal(A.printed.length, 0, "zero notek z logiki dla aliasu");
   assert.equal(A.logic.onCommand("szepnij ktos cos"), false, "poza aliasem nie ruszamy");
 });
+
+test("nieprzeczytane: dostawa przychodzaca +1, wysylka zeruje", async () => {
+  const { A, B } = await makePaired();
+  assert.equal(B.logic.getContact("Adal").unseenCount, 0, "start od zera");
+  await A.logic.sendText("Boria", "dostarcz mi");
+  for (const cmd of A.sent) {
+    const payload = cmd.slice(cmd.lastIndexOf(" ") + 1);
+    B.logic.onLine("Adal szepcze do ciebie: " + payload);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.equal(B.logic.getContact("Adal").unseenCount, 1, "jedna dostawa = +1");
+  await B.logic.sendText("Adal", "odpowiedz");
+  assert.equal(B.logic.getContact("Adal").unseenCount, 0, "wysylka zeruje licznik");
+});
