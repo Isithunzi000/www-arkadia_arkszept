@@ -385,7 +385,10 @@ zip. W0 zasiewa szkielet jak cal/truwer przy 1.0.0.
 
 - getUserMedia + Web Audio + vos.js/webm.js 1:1; kodeki WASM;
   odtwarzanie z autoplay preference.
-- Done: głosówka www→Dargoth i z powrotem, wszystkie tiery.
+- Done: głosówka www→Dargoth i z powrotem, wszystkie tiery; fala
+  domknięta krokiem W5.7 — pełny zestaw repoB zielony 404/404
+  (w tym twin produkcyjnego adaptera W5.6 i strażnicy tekstów
+  głosowych, przegląd pinezek VoS z pythona).
 - Krokowanie (decyzje zablokowane 2026-10-04, zielone światło W5):
   - **W5.0** domknięcie planu (ta sekcja + ryzyko 8 + pinezki strażnika).
   - **W5.1** logika toru wysyłki: kontrakt `deps.audio`
@@ -603,8 +606,8 @@ asercje w obu legach.
 - [x] W1 shim drutu (zielone światło: 2026-10-03)
 - [x] W2 rdzeń tekstowy 1:1 (zielone światło: 2026-10-03, leg www w harnessie 2026-10-04)
 - [x] W3 UI panelu (zielone światło: 2026-10-04)
-- [ ] W4 echo resolution + kontrolki (zielone światło: __)
-- [ ] W5 głosówki (zielone światło: __)
+- [x] W4 echo resolution + kontrolki (zielone światło: 2026-10-04; checkbox doklejony w W5.7 — zaległość z zamknięcia fali)
+- [x] W5 głosówki (zielone światło: 2026-10-04, domknięcie fali z W5.7)
 - [ ] W6 IoS (zielone światło: __)
 - [ ] W7 TTL/wipe/timed/reakcje/delete (zielone światło: __)
 - [ ] W8 release 1.0.0 (zielone światło: __)
