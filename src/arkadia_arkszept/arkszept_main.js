@@ -19,6 +19,7 @@ import * as Emoji from "./emoji.js";
 import { createArkszeptLogic } from "./arkszept_logic.js";
 import { createArkszeptPanel } from "./arkszept_panel.js";
 import { createWebVosAdapter } from "./arkszept_audio.js";
+import { createWebIosAdapter } from "./arkszept_ios.js";
 
 const ORANGE_ANSI = "\u001B[38;5;208m";
 const RESET_ANSI = "\u001B[0m";
@@ -73,6 +74,11 @@ function depsForPage(onEventFn) {
 // globalThis.__arkszeptVosAdapter (ta sama szew co w rp 4.0.2).
 const vosAdapter = globalThis.__arkszeptVosAdapter || createWebVosAdapter();
 
+// IoS (W6-krok 4): adapter obrazowy — produkcyjny canvas/createImageBitmap
+// + AVIF WASM z bundle'a; w testach twin wstrzykuje fake przez
+// globalThis.__arkszeptIosAdapter (ta sama szew co w rp 4.0.2)
+const iosAdapter = globalThis.__arkszeptIosAdapter || createWebIosAdapter();
+
 // Panel po logice, ale deps.onEvent musi go widziec od pierwszego
 // zdarzenia (init emituje contacts) — forwarder z późnym wiązaniem.
 let panelRef = null;
@@ -80,10 +86,17 @@ const deps = depsForPage((name, payload) => {
   if (panelRef) panelRef.handleEvent(name, payload);
 });
 deps.audio = vosAdapter;
+deps.ios = iosAdapter;
 const logic = createArkszeptLogic(deps);
 const panel = createArkszeptPanel({ logic, doc: document });
 panelRef = panel;
 logic.init();
+// warmup WASM AVIF (pin planu W6.0): pre-instantiation przy starcie —
+// pierwszy encode nie placi za start modulu; fail-silent (logika i tak
+// lazy-loadnie przy pierwszym uzyciu); fake w testach bez warmup()
+try {
+  if (iosAdapter && typeof iosAdapter.warmup === "function") void iosAdapter.warmup();
+} catch (e) { /* ignore */ }
 
 // Werdyktownik linii + brama komend: shim pytaja o kazda linie/komende.
 window.__arkszept_on_line__ = (line) => logic.onLine(line);
@@ -116,6 +129,7 @@ window.__arkszept_core = {
   logic: logic,
   panel: panel,
   vosAdapter: vosAdapter,
+  iosAdapter: iosAdapter,
   shim: () => window.__arkszept_shim || null,
 };
 
