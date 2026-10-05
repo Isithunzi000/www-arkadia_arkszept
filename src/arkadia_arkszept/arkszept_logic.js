@@ -2435,6 +2435,19 @@ export function createArkszeptLogic(deps) {
     else storageSet(ttlKey(contactName), String(sec));
   }
 
+  // Odsłonięcie znikającej wiadomości (W7.1, 1:1 rp revealTimed L3447):
+  // odbiorca dostaje expiresAt DOPERO przy odsłonięciu — TTL
+  // non-retroactive (F9); sweep przed odsłonięciem nie zabiera wpisu.
+  // Panel (W7.2) woła to z placeholdera click-to-reveal.
+  function revealTimed(name, entry) {
+    const c = typeof name === "string" ? contacts.get(name) : name;
+    if (!c || !entry || entry.revealed || !entry.ttlSec) return false;
+    entry.revealed = true;
+    entry.expiresAt = now() + entry.ttlSec * 1000;
+    emitHistory(c.name);
+    return true;
+  }
+
   function sweepExpired() {
     const t = now();
     for (const c of contacts.values()) {
@@ -2612,6 +2625,7 @@ export function createArkszeptLogic(deps) {
     teamMembers: () => (typeof D.getTeamMembers === "function" ? D.getTeamMembers() : []),
     locationPlayers: () => (typeof D.getLocationPlayers === "function" ? D.getLocationPlayers() : []),
     sweepExpired: sweepExpired,
+    revealTimed: revealTimed,
     init: init,
     destroy: destroy,
     // wiadomość głosowa — tor wysyłki (W5-krok 1; odtwarzanie = krok 2,

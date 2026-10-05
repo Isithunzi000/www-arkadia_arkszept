@@ -1,0 +1,199 @@
+// Fala W7-krok 1: odsłonięcie znikających wiadomości (revealTimed) — logika
+// 1:1 z rp 4.0.2 (revealTimed L3447: odbiorca dostaje expiresAt DOPERO
+// przy odsłonięciu wpisu; sweep przed odsłonięciem nie zabiera — TTL
+// non-retroactive, F9). deleteIncoming/doDeleteRemote/sweepExpired są
+// portowane 1:1 od W4/W6 (inwentarz W7.0/2026-10-05) — tu wyłącznie luka
+// odsłonięcia + jej API dla panelu (W7.2 pinezkuje UI).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createArkszeptLogic } from "../src/arkadia_arkszept/arkszept_logic.js";
+
+const tick = () => new Promise((r) => setTimeout(r, 20));
+const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
+
+// fake deps.ios (kontrakt rp) — obraz TTL w teście 5; encode stały rozmiar
+function makeFakeIos(opts = {}) {
+  return {
+    async decodeImage() {
+      return { rgba: new Uint8Array(4 * 8 * 6), width: 8, height: 6 };
+    },
+    async encodeImage() {
+      return new Uint8Array(opts.size ?? 400).fill(0xa5);
+    },
+    createImageUrl(bytes, format) {
+      return "blob:fake-" + format + "-" + bytes.length;
+    },
+  };
+}
+
+// fabryka z wstrzykiwanym zegarem — sweep po wygaśnięciu bez setTimeout
+function makeLogic(charName, sharedStorage, opts = {}) {
+  const storage = sharedStorage || new Map();
+  const sent = [];
+  const printed = [];
+  const events = [];
+  const logic = createArkszeptLogic({
+    sendCommand: async (cmd) => { sent.push(cmd); },
+    printLine: (text) => { printed.push(text); },
+    storageGet: (k) => (storage.has(k) ? storage.get(k) : null),
+    storageSet: (k, v) => { storage.set(k, String(v)); return true; },
+    storageRemove: (k) => { storage.delete(k); },
+    currentChar: () => charName,
+    setTimeoutFn: (cb, ms) => ({ cb, ms, dead: false }),
+    clearTimeoutFn: (t) => { if (t) t.dead = true; },
+    randomBytes: (n) => globalThis.crypto.getRandomValues(new Uint8Array(n)),
+    cryptoSubtle: globalThis.crypto.subtle,
+    onEvent: (name, payload) => { events.push({ name, payload }); },
+    ...opts,
+  });
+  logic.init();
+  return { logic, storage, sent, printed, events };
+}
+
+async function makePaired(optsA = {}, optsB = {}) {
+  let fakeNow = 1_000_000_000_000;
+  const A = makeLogic("adal", null, { now: () => fakeNow, ...optsA });
+  const B = makeLogic("boria", null, { now: () => fakeNow, ...optsB });
+  A.fakeNow = () => fakeNow;
+  A.setNow = (v) => { fakeNow = v; };
+  B.setNow = (v) => { fakeNow = v; };
+  await tick(); await tick(); // refillSpareKeyPair
+  A.logic.addContact("Boria", "borii", "borii");
+  B.logic.addContact("Adal", "adala", "adalowa");
+  await A.logic.pair("Boria");
+  const offer = payloadOf(A.sent[A.sent.length - 1]);
+  A.logic.onLine("Szepczesz do Boria: " + offer);
+  B.logic.onLine("Adal szepcze do ciebie: " + offer);
+  await tick();
+  await B.logic.accept("Adal");
+  const acc = payloadOf(B.sent[B.sent.length - 1]);
+  B.logic.onLine("Szepczesz do Adal: " + acc);
+  A.logic.onLine("Boria szepcze do ciebie: " + acc);
+  await tick();
+  return { A, B };
+}
+
+async function deliverLast(A, B) {
+  const wire = payloadOf(A.sent[A.sent.length - 1]);
+  const v = B.logic.onLine("Adal szepcze do ciebie: " + wire);
+  assert.equal(v.action, "mask");
+  await tick();
+  return wire;
+}
+
+test("W7.1: odbiór TTL bez odsłonięcia — ttlSec na wpisie, bez expiresAt; sweep NIE zabiera (non-retroactive)", async () => {
+  const { A, B } = await makePaired();
+  A.logic.setDisappearing("Boria", 30);
+  await A.logic.sendText("Boria", "paragon na 30 s");
+  await deliverLast(A, B);
+
+  const e = B.logic.getContact("Adal").history.filter((x) => x.dir === "in").pop();
+  assert.equal(e.text, "paragon na 30 s");
+  assert.equal(e.ttlSec, 30, "ttlSec z ramki TEXT_TIMED");
+  assert.equal(e.expiresAt, undefined, "expiresAt dopiero przy odsłonięciu (rp L3447)");
+  assert.ok(!e.revealed, "wpis nieodsłonięty");
+
+  // godzina później, bez odsłonięcia: sweep nie rusza wpisu
+  B.setNow(A.fakeNow() + 3600 * 1000);
+  B.logic.sweepExpired();
+  const still = B.logic.getContact("Adal").history.filter((x) => x.dir === "in").pop();
+  assert.equal(still.text, "paragon na 30 s", "sweep przed odsłonięciem nie zabiera");
+});
+
+test("W7.1: revealTimed — expiresAt od odsłonięcia, sweep zabiera po wygaśnięciu", async () => {
+  const { A, B } = await makePaired();
+  A.logic.setDisappearing("Boria", 30);
+  await A.logic.sendText("Boria", "tajny paragon");
+  await deliverLast(A, B);
+
+  const before = A.fakeNow();
+  const e = B.logic.getContact("Adal").history.filter((x) => x.dir === "in").pop();
+  const r = B.logic.revealTimed("Adal", e);
+  assert.equal(r, true, "revealTimed zwraca sukces");
+  assert.equal(e.revealed, true);
+  assert.equal(e.expiresAt, before + 30 * 1000, "expiresAt = reveal + ttlSec (nie odbiór + ttlSec)");
+
+  // przed wygaśnięciem wpis zostaje
+  B.setNow(before + 29 * 1000);
+  B.logic.sweepExpired();
+  assert.ok(
+    B.logic.getContact("Adal").history.some((x) => x.text === "tajny paragon"),
+    "wpis żyje przed expiresAt"
+  );
+
+  // po wygaśnięciu sweep zabiera po cichu
+  B.setNow(before + 31 * 1000);
+  B.logic.sweepExpired();
+  assert.ok(
+    !B.logic.getContact("Adal").history.some((x) => x.text === "tajny paragon"),
+    "sweep zabral wygasly odsłonięty wpis"
+  );
+  // emit historii po odsłonięciu (panel odświeża countdown)
+  assert.ok(
+    B.events.some((x) => x.name === "history" && x.payload && x.payload.name === "Adal"),
+    "emitHistory po odsłonięciu"
+  );
+});
+
+test("W7.1: revealTimed idempotentne — drugie odsłonięcie nie przesuwa expiresAt", async () => {
+  const { A, B } = await makePaired();
+  A.logic.setDisappearing("Boria", 30);
+  await A.logic.sendText("Boria", "raz");
+  await deliverLast(A, B);
+  const e = B.logic.getContact("Adal").history.filter((x) => x.dir === "in").pop();
+
+  assert.equal(B.logic.revealTimed("Adal", e), true);
+  const first = e.expiresAt;
+  B.setNow(A.fakeNow() + 5000);
+  assert.equal(B.logic.revealTimed("Adal", e), false, "drugie reveal odmówione");
+  assert.equal(e.expiresAt, first, "expiresAt nietknięty");
+});
+
+test("W7.1: revealTimed na wpisie bez TTL — no-op", async () => {
+  const { A, B } = await makePaired();
+  await A.logic.sendText("Boria", "zwykly szept");
+  await deliverLast(A, B);
+  const e = B.logic.getContact("Adal").history.filter((x) => x.dir === "in").pop();
+  assert.equal(e.ttlSec, undefined);
+  assert.equal(B.logic.revealTimed("Adal", e), false, "brak TTL = odmowa");
+  assert.ok(!e.revealed);
+  assert.equal(e.expiresAt, undefined);
+});
+
+test("W7.1: obraz TTL — revealTimed odsłania, sweep po wygaśnięciu zabiera wpis z URL-em", async () => {
+  const { A, B } = await makePaired({ ios: makeFakeIos() }, { ios: makeFakeIos() });
+  A.logic.setDisappearing("Boria", 30);
+  const r = await A.logic.imageProcessFile("Boria", new Uint8Array([1, 2, 3]), "f.png");
+  assert.equal(r.ok, true);
+  A.logic.setImageCaption("zachod");
+  const p = A.logic.sendImage("Boria");
+  await tick();
+  const wire = payloadOf(A.sent[A.sent.length - 1]);
+  A.logic.onLine("Szepczesz do Boria: " + wire);
+  assert.equal((await p).ok, true);
+  B.logic.onLine("Adal szepcze do ciebie: " + wire);
+  await tick();
+
+  const e = B.logic.getContact("Adal").history.filter((x) => x.image).pop();
+  assert.ok(e, "wpis obrazu u B");
+  assert.equal(e.ttlSec, 30, "ttlSec z ramki IMAGE");
+  assert.equal(e.expiresAt, undefined, "obraz: expiresAt dopiero przy odsłonięciu (F-4c/W6.2)");
+
+  // URL istnieje dopiero po lazy imageUrlFor; sweep po expiry zabiera wpis
+  const url = B.logic.imageUrlFor(e);
+  assert.match(url, /^blob:fake-/);
+  B.setNow(A.fakeNow() + 31 * 1000);
+  B.logic.sweepExpired(); // przed odsłonięciem — nie zabiera
+  assert.ok(
+    B.logic.getContact("Adal").history.some((x) => x.image),
+    "sweep przed odsłonięciem nie zabiera obrazu"
+  );
+  const e2 = B.logic.getContact("Adal").history.filter((x) => x.image).pop();
+  assert.equal(B.logic.revealTimed("Adal", e2), true);
+  B.setNow(A.fakeNow() + 61 * 1000);
+  B.logic.sweepExpired();
+  assert.ok(
+    !B.logic.getContact("Adal").history.some((x) => x.image),
+    "sweep po odsłonięciu i wygaśnięciu zabiera obraz"
+  );
+});
