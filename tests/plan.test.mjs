@@ -247,3 +247,57 @@ test('W6: ryzyko (canvas/createImageBitmap w MAIN world) w sekcji 7', () => {
   );
 });
 
+
+// Fala W7 (2026-10-05, krok W7.0): zasieg fali TTL/wipe/timed/reakcje/delete
+// zablokowany w planie przed jakimkolwiek kodem pluginu. Decyzje 2026-10-05:
+// revealTimed + placeholder countdown (F9) portowane razem (logika W7.1,
+// panel W7.2), nie odraczane; picker reakcji razem z wierszem reakcji
+// (C3) w W7.2; tombstone + epoch guard fp8 z doDeleteRemote w W7.1.
+test('W7: krokowanie fali zapisane w planie', () => {
+  assert.ok(
+    plan.includes('W7.1') && plan.includes('W7.4'),
+    'plan musi rozpisywac fale W7 na kroki W7.1..W7.4 (domkniecie w W7.0)'
+  );
+  assert.ok(
+    /revealTimed|odslonieci|odsłonięci/.test(plan),
+    'revealTimed (F9, expiresAt dopiero przy odsłonięciu) pinezkowany w planie'
+  );
+  assert.ok(
+    /tombstone/.test(plan) && /(epoch guard|fp8|epok)/.test(plan),
+    'tombstone + epoch guard fp8 dla zdalnego kasowania (F10) pinezkowane'
+  );
+  assert.ok(
+    /reakcj/.test(plan),
+    'reakcje (ramka REACTION 0x07, picker + wiersz C3) pinezkowane w planie'
+  );
+  assert.ok(
+    /TEXT_TIMED|timed text/.test(plan),
+    'timed text (TEXT_TIMED 0x05) pinezkowany w planie'
+  );
+});
+
+test('W7: decyzje zablokowane (reveal razem, picker z wierszem, delete z tombstone)', () => {
+  assert.ok(
+    plan.includes('W7.1') && plan.includes('W7.2'),
+    'reveal (logika W7.1 + panel W7.2) portowany razem, nie odroczony'
+  );
+  assert.ok(
+    /picker reakcj|picker reakcji/.test(plan.replace(/\s+/g, ' ')),
+    'picker reakcji razem z wierszem reakcji (C3) w W7.2, nie odroczony'
+  );
+  assert.ok(
+    plan.includes('W7.3'),
+    'harness www-leg (twiny TTL/timed/wipe/reakcje) jako osobny krok W7.3'
+  );
+});
+
+test('W7: ryzyko (zegar klienta jako miara TTL) w sekcji 7', () => {
+  assert.ok(
+    /Zegar klienta jako miara TTL/.test(plan),
+    'clock-skew TTL musi byc wpisany jako ryzyko 10 z mitigacja (clamp sweep, non-retroactive)'
+  );
+  assert.ok(
+    /non-retroactive|nie działa wstecz/.test(plan),
+    'mitigacja ryzyka 10: TTL non-retroactive pinezkowany'
+  );
+});

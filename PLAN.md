@@ -468,6 +468,39 @@ zip. W0 zasiewa szkielet jak cal/truwer przy 1.0.0.
 ### W7 — TTL, wipe, timed text, reakcje, delete
 
 - Znikające wiadomości, reakcje, usuwanie, czyszczenie historii.
+- Fundamenty z fal W2/W4/W6 (nie krokowane ponownie): tor TTL w
+  wysyłce (TEXT_TIMED 0x05, `ttlSec`/`expiresAt` wpisów własnych,
+  revealed przy wysyłce), wipe z teardown revoke URL-e (F-4c),
+  `reactionIncoming` + togglowanie reakcji na wpisach i nogach
+  multicastu, dispatch ramki `delete` z meta echa, menu TTL z
+  presetami (W4), `sweepExpired` z revoke obrazów (W6.2).
+- Krokowanie (decyzje zablokowane 2026-10-05, zielone światło W7):
+  - **W7.0** domknięcie planu (ta sekcja + ryzyko 10 + pinezki
+    strażnika w `plan.test.mjs`).
+  - **W7.1** logika: `revealTimed` 1:1 z rp (odbiorca: `expiresAt`
+    dopiero przy odsłonięciu wpisu, clamp unseen — F9), tombstone +
+    epoch guard fp8 dla zdalnego kasowania (F10: kasowanie działa
+    tylko na wpisy bieżącej epoki sesji), `doDeleteRemote` (ramka
+    DELETE z licznikiem wpisu i fp sesji, generic echo), sweep z
+    clamp unseen. Inwentarza źródła rp: `revealTimed` L3447,
+    `sweepExpired` L3457, `doDeleteRemote` L5433.
+  - **W7.2** panel: placeholder TTL click-to-reveal z countdown
+    (format ⏳ jak F9 `test_countdown_format`), TTL view (scroll
+    top, F9), picker reakcji (siatka emoji jak U7c) + wiersz reakcji
+    na dymku z agregatem multicast (C3 „😊 Imię · 👍 Imię2"), akcja
+    usuwania wpisu z UI (kasowanie zdalne bramkowane na bieżącej
+    epoce sesji — F10 `test_remote_delete_gated_on_current_session`).
+  - **W7.3** harness www-leg w testy-sync: twiny lifecycle TTL (F9),
+    timed text (TEXT_TIMED 0x05 end-to-end), wipe, reakcje 1:1 —
+    z inwentarza W7.0: po stronie www brak twinów TTL/timed/wipe
+    (istnieją jedynie del-1of1, mc-delete, mc-reactions, emoji).
+  - **W7.4** strażnicy tekstów W7 (przegląd pinezek F9/F10/U6c/U7c
+    z pythona), zamknięcie fali w PLAN + tracker `[x] W7`.
+- Granica modułów (decyzja 2026-10-05, jak W5/W6): logika = epoch
+  guard, tombstone, reveal, sweep, wysyłka reakcji/kasowania; panel
+  = wyłącznie render countdown, picker reakcji i akcje; największe
+  ryzyko fali: epoch guard zależy od przywracania sesji z LS
+  (ryzyko 5) — testy praktyczne reconnecta w W7.1.
 - Done: pełna parzystość funkcji z rp v4.0.2.
 
 ### W8 — release 1.0.0
@@ -630,6 +663,14 @@ asercje w obu legach.
    asynchronicznie. Mitigacja: warmup modułu WASM w `init()` (jak
    spare keys w logice), fallback WebP przez `toBlob` bez WASM
    (jak w rp), smoke test na żywej stronie w W6.4.
+10. **Zegar klienta jako miara TTL (W7)** — `expiresAt` liczone
+    lokalnie z `Date.now()`: clock-skew między stronami skraca lub
+    wydłuża życie wpisu o różnicę zegarów nadawcy i odbiorcy.
+    Mitigacja: clamp sweep (F9 `test_sweep_and_unseen_clamp`),
+    TTL non-retroactive (włączony preset nie działa wstecz na stare
+    wpisy), akceptacja zgodna z rp (`expiresAt` zawsze lokalne po
+    stronie odbiorcy). Drut i szyfrowanie nietknięte — rozjazd
+    wyłącznie kosmetyczny (wpis żyje krócej/dłużej o skew).
 
 ## 8. Zasady wiążące dla prac w tym repo
 
