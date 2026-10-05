@@ -537,6 +537,9 @@ export function createArkszeptPanel(opts) {
   imgBtn.type = "button";
   imgBtn.className = "tool-btn img-btn";
   imgBtn.textContent = "🖼";
+  // W6.7 (rp L7299, U7c): aria-label dla czytników ekranu — przycisk
+  // to ikona bez tekstu; 1:1 z rp
+  imgBtn.setAttribute("aria-label", "Wyślij obraz");
   const imgCd = doc.createElement("span");
   imgCd.className = "img-cd";
   imgBtn.appendChild(imgCd);

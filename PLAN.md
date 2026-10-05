@@ -429,7 +429,10 @@ zip. W0 zasiewa szkielet jak cal/truwer przy 1.0.0.
 ### W6 — IoS (obrazki)
 
 - avif 1:1, podgląd, zoom overlay, revoke URL-e (teardown A5).
-- Done: obrazek www↔Dargoth w obie strony.
+- Done: obrazek www↔Dargoth w obie strony; fala domknięta krokiem
+  W6.7 — pełny zestaw repoB zielony 450/450 (w tym twin produkcyjnego
+  adaptera W6.6 i strażnicy tekstów IoS, przegląd pinezek z pythona;
+  korekta zaległości: aria-label przycisku obrazu 1:1 z rp U7c).
 - Krokowanie (decyzje zablokowane 2026-10-05, zielone światło W6):
   - **W6.0** domknięcie planu (ta sekcja + ryzyko 9 + pinezki strażnika).
   - **W6.1** logika toru wysyłki: kontrakt `deps.ios`
@@ -647,6 +650,6 @@ asercje w obu legach.
 - [x] W3 UI panelu (zielone światło: 2026-10-04)
 - [x] W4 echo resolution + kontrolki (zielone światło: 2026-10-04; checkbox doklejony w W5.7 — zaległość z zamknięcia fali)
 - [x] W5 głosówki (zielone światło: 2026-10-04, domknięcie fali z W5.7)
-- [ ] W6 IoS (zielone światło: __)
+- [x] W6 IoS (zielone światło: 2026-10-05, domknięcie fali z W6.7)
 - [ ] W7 TTL/wipe/timed/reakcje/delete (zielone światło: __)
 - [ ] W8 release 1.0.0 (zielone światło: __)
