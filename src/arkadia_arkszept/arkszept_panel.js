@@ -186,6 +186,29 @@ export function createArkszeptPanel(opts) {
     .vos-capcount { font-size: 10px; color: #6b7280; }
     .vos-capcount.over { color: #e08a99; }
     .vos-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .img-cd { font-size: 9px; color: #d95f76; display: block; }
+    .img-preview { margin: 6px; padding: 8px; background: #1b1f27;
+      border: 1px solid #2c313c; border-radius: 8px; }
+    .img-preview h4 { color: #e8ebf0; font-size: 12px; margin-bottom: 6px; }
+    .img-pv { max-width: 100%; max-height: 140px; border-radius: 6px;
+      display: block; }
+    .img-info { color: #8d94a3; font-size: 10px; margin: 4px 0; }
+    .img-caprow { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+    .img-caption { flex: 1; padding: 4px 6px; background: #0e1015;
+      border: 1px solid #2c313c; border-radius: 5px; color: #d7dae0;
+      font: 12px monospace; outline: none; }
+    .img-capcount { color: #8d94a3; font-size: 10px; }
+    .img-capcount.over { color: #d95f76; font-weight: bold; }
+    .img-gray-row { display: flex; gap: 6px; align-items: center;
+      color: #8d94a3; font-size: 11px; margin: 4px 0; }
+    .img-row { display: flex; gap: 6px; margin-top: 6px; }
+    .img-thumb { max-width: 180px; max-height: 120px; border-radius: 6px;
+      display: block; margin-top: 4px; cursor: zoom-in; }
+    .img-zoom { position: absolute; inset: 0; background: rgba(0,0,0,.88);
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 8px; z-index: 10; border-radius: 10px; }
+    .img-zoom-img { max-width: 95%; max-height: 85%; border-radius: 6px; }
+    .img-zoom-cap { color: #d7dae0; font-size: 12px; }
     .vos-replay { background: none; border: none; color: #a08ef0; cursor: pointer;
       font-size: 11px; padding: 0 0 0 6px; }
     .mute-toggle { background: none; border: none; cursor: pointer; font-size: 12px; padding: 0 2px; }
@@ -509,6 +532,21 @@ export function createArkszeptPanel(opts) {
   // W5.5: input MUSI być w DOM — klik 🎵 wywołuje audioInput.click() i
   // bez montażu przeglądarka nie otwiera pickera (twin www złapał)
   composer.appendChild(audioInput);
+  // --- obraz (W6-krok 3): mirror kontrolek glosowych; input w DOM jak W5.5 ---
+  const imgBtn = doc.createElement("button");
+  imgBtn.type = "button";
+  imgBtn.className = "tool-btn img-btn";
+  imgBtn.textContent = "🖼";
+  const imgCd = doc.createElement("span");
+  imgCd.className = "img-cd";
+  imgBtn.appendChild(imgCd);
+  const imageInput = doc.createElement("input");
+  imageInput.type = "file";
+  imageInput.accept = "image/*";
+  imageInput.className = "image-input";
+  imageInput.style.display = "none";
+  composer.appendChild(imgBtn);
+  composer.appendChild(imageInput);
   composer.appendChild(sendBtn);
   main.appendChild(composer);
 
@@ -677,10 +715,21 @@ export function createArkszeptPanel(opts) {
         rep.addEventListener("click", () => { logic.replayVoice(c.name, e); });
         bub.appendChild(rep);
       }
+      // W6-krok 3: miniatura obrazu w dymku; klik = zoom (klon URL, W9)
+      if (e.image) {
+        const im = doc.createElement("img");
+        im.className = "img-thumb";
+        im.src = logic.imageUrlFor(e);
+        im.alt = String(e.text || "obraz");
+        im.title = "Kliknij, aby powiększyć";
+        im.addEventListener("click", () => openZoom(e));
+        bub.appendChild(im);
+      }
       row.appendChild(bub);
       hist.appendChild(row);
     }
     renderVoicePreview();
+    renderImagePreview();
     hist.scrollTop = hist.scrollHeight;
   }
 
@@ -854,6 +903,7 @@ export function createArkszeptPanel(opts) {
       : "Znikające wiadomości wyłączone — kliknij, aby włączyć";
     menuBtn.disabled = !c || busy;
     renderMicGate();
+    renderImgGate();
     // otwarte menu odzwierciedla bieżący stan (rp: renderMenu reaktywnie)
     if (menuOpen) renderMenu();
     if (ttlOpen) renderTtlMenu();
@@ -963,10 +1013,208 @@ export function createArkszeptPanel(opts) {
     const f = items && items[0];
     if (!c || !f) return;
     ev.preventDefault();
+    // W6-krok 3: plik graficzny do obrazow; reszta po staremu do glosu
+    if (f.type && f.type.startsWith("image/")) {
+      void f.arrayBuffer().then((buf) => {
+        imgLast = { bytes: new Uint8Array(buf), name: f.name };
+        return logic.imageProcessFile(c.name, imgLast.bytes, f.name);
+      }).then(() => renderAll());
+      return;
+    }
     void f.arrayBuffer().then((buf) =>
       logic.voiceProcessFile(c.name, currentVoiceTargets(), new Uint8Array(buf), f.name)
     ).then(() => renderAll());
   });
+
+  // --- obraz (W6-krok 3): gate, picker/paste, podglad, miniatura, zoom ---
+  // stan podgladu zyje w logice (jak glos); panel trzyma tylko ostatni
+  // plik (re-encode przy toggle A3) i blob URL-e podgladu/zoomu
+  let pvUrl = null, pvFor = null, imgLast = null, zoomUrl = null;
+
+  function renderImgGate() {
+    const c = activeContact();
+    const paired = !!(c && c.machine && c.machine.session.active);
+    const capsOk = !!(c && (c.machine.peerCaps & 4) !== 0);
+    const encOn = c ? c.encryptOut !== false : true;
+    const enabled = paired && capsOk && encOn && !busy;
+    const reason = !paired
+      ? "Obraz — sparuj najpierw"
+      : !capsOk
+        ? "Rozmówca ma starszą wersję pluginu bez obrazów — sparujcie się ponownie po aktualizacji"
+        : !encOn
+          ? "Obrazy wymagają szyfrowania — włącz „Szyfruj szepty”"
+          : "";
+    const left = logic.imageCooldownLeft();
+    const cdTxt = (v) => {
+      const s = Math.ceil(v / 1000);
+      return "Kolejny obraz za " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+    };
+    imgBtn.disabled = !enabled || left > 0;
+    imgBtn.title = !enabled ? reason : left > 0 ? cdTxt(left) : "Obraz — wyślij";
+    imgCd.textContent = left > 0
+      ? Math.floor(Math.ceil(left / 1000) / 60) + ":" + String(Math.ceil(left / 1000) % 60).padStart(2, "0")
+      : "";
+  }
+
+  imgBtn.addEventListener("click", () => {
+    imageInput.value = "";
+    imageInput.click();
+  });
+  imageInput.addEventListener("change", () => {
+    const c = activeContact();
+    const f = imageInput.files && imageInput.files[0];
+    if (!c || !f) return;
+    void f.arrayBuffer().then((buf) => {
+      imgLast = { bytes: new Uint8Array(buf), name: f.name };
+      return logic.imageProcessFile(c.name, imgLast.bytes, f.name);
+    }).then(() => renderAll());
+  });
+
+  function pvUrlFor(p) {
+    const win = doc.defaultView;
+    if (!win) return "";
+    if (pvFor !== p) {
+      revokePvUrl();
+      pvUrl = win.URL.createObjectURL(new win.Blob([p.encoded]));
+      pvFor = p;
+    }
+    return pvUrl;
+  }
+  function revokePvUrl() {
+    if (pvUrl) {
+      try { doc.defaultView.URL.revokeObjectURL(pvUrl); } catch { /* jsdom */ }
+      pvUrl = null;
+      pvFor = null;
+    }
+  }
+
+  // podglad obrazu (mirror renderVosPreview): miniatura z encodowanych
+  // bajtow, caption 100 B, toggle grayscale A3 (persist per postac —
+  // po stronie logiki), Wyślij/Anuluj
+  function renderImagePreview() {
+    const c = activeContact();
+    const preview = logic.imagePreview && logic.imagePreview();
+    if (!c || !preview || settingsOpen) { revokePvUrl(); return; }
+    const view = doc.createElement("div");
+    view.className = "img-preview";
+
+    const h = doc.createElement("h4");
+    h.textContent = "Obraz — podgląd";
+    view.appendChild(h);
+
+    const img = doc.createElement("img");
+    img.className = "img-pv";
+    img.src = pvUrlFor(preview);
+    img.alt = "podgląd obrazu";
+    view.appendChild(img);
+
+    const info = doc.createElement("div");
+    info.className = "img-info";
+    const fmtName = preview.format === 3 ? "AVIF" : "WebP";
+    const linesWord = (n) => (n === 1 ? "linia" : n >= 2 && n <= 4 ? "linie" : "linii");
+    info.textContent = preview.width + "×" + preview.height + " · " + fmtName +
+      " · jakość " + preview.quality + " · " + preview.lines + " " + linesWord(preview.lines) +
+      (preview.sourceName ? " · " + preview.sourceName : "");
+    view.appendChild(info);
+
+    const capRow = doc.createElement("div");
+    capRow.className = "img-caprow";
+    const capInput = doc.createElement("input");
+    capInput.type = "text";
+    capInput.className = "img-caption";
+    capInput.value = preview.caption;
+    capInput.placeholder = "podpis obrazu (opcjonalny)";
+    const capCount = doc.createElement("span");
+    capCount.className = "img-capcount";
+    const updateCap = () => {
+      const bytes = new TextEncoder().encode(capInput.value).length;
+      capCount.textContent = bytes + "/100 B";
+      capCount.classList.toggle("over", bytes > 100);
+    };
+    updateCap();
+    capInput.addEventListener("input", () => {
+      logic.setImageCaption(capInput.value);
+      updateCap();
+      const sendB = view.querySelector(".pbtn.primary");
+      if (sendB) sendB.disabled = new TextEncoder().encode(capInput.value).length > 100;
+    });
+    capRow.appendChild(capInput);
+    capRow.appendChild(capCount);
+    view.appendChild(capRow);
+
+    // A3: grayscale = tanie rungi drabinki; persist per postac w logice
+    const grayRow = doc.createElement("label");
+    grayRow.className = "img-gray-row";
+    const gray = doc.createElement("input");
+    gray.type = "checkbox";
+    gray.className = "img-gray";
+    gray.checked = logic.iosGray();
+    gray.addEventListener("change", () => {
+      logic.setIosGray(gray.checked);
+      const last = imgLast;
+      if (last) {
+        void logic.imageProcessFile(c.name, last.bytes, last.name).then(() => renderAll());
+      } else {
+        renderAll();
+      }
+    });
+    const grayTxt = doc.createElement("span");
+    grayTxt.textContent = "Skala szarości — mniejszy rozmiar";
+    grayRow.appendChild(gray);
+    grayRow.appendChild(grayTxt);
+    view.appendChild(grayRow);
+
+    const row = doc.createElement("div");
+    row.className = "img-row";
+    const capBytes = new TextEncoder().encode(preview.caption).length;
+    const sendB = mkBtn("primary", "Wyślij", "Wyślij obraz do " + c.name, () => {
+      void runBusy(() => logic.sendImage(c.name));
+    });
+    sendB.disabled = capBytes > 100;
+    row.appendChild(sendB);
+    row.appendChild(mkBtn("", "Anuluj", "Porzuć obraz", () => {
+      logic.imageAbort();
+      imgLast = null;
+      renderAll();
+    }));
+    view.appendChild(row);
+
+    hist.appendChild(view);
+  }
+
+  // audyt W9: zoom uzywa KLONU blob URL — revoke oryginalu przez logike
+  // (sweep TTL/wipe) nie zamyka otwartego podgladu; klon zwalniamy
+  // przy zamknieciu overlaya
+  function openZoom(e) {
+    closeZoom();
+    const win = doc.defaultView;
+    if (!win || !e.image) return;
+    const mime = e.image.format === 3 ? "image/avif" : "image/webp";
+    zoomUrl = win.URL.createObjectURL(new win.Blob([e.image.bytes], { type: mime }));
+    const ov = doc.createElement("div");
+    ov.className = "img-zoom";
+    const zimg = doc.createElement("img");
+    zimg.className = "img-zoom-img";
+    zimg.src = zoomUrl;
+    zimg.alt = String(e.text || "obraz");
+    ov.appendChild(zimg);
+    if (e.image.caption) {
+      const cap = doc.createElement("div");
+      cap.className = "img-zoom-cap";
+      cap.textContent = e.image.caption;
+      ov.appendChild(cap);
+    }
+    ov.appendChild(mkBtn("", "Zamknij", "Zamknij powiększenie", () => closeZoom()));
+    root.appendChild(ov);
+  }
+  function closeZoom() {
+    if (zoomUrl) {
+      try { doc.defaultView.URL.revokeObjectURL(zoomUrl); } catch { /* jsdom */ }
+      zoomUrl = null;
+    }
+    const ov = root.querySelector(".img-zoom");
+    if (ov) ov.remove();
+  }
 
   // odliczanie licznika nagrywania (rp: co 500 ms) + odswiezanie gate'u
   // cooldownu; interval zyje tylko gdy cos pokazuje
@@ -975,7 +1223,7 @@ export function createArkszeptPanel(opts) {
     const win = doc.defaultView;
     if (!win) return;
     const st = logic.voiceState();
-    const active = st.recording || logic.voiceCooldownLeft() > 0;
+    const active = st.recording || logic.voiceCooldownLeft() > 0 || logic.imageCooldownLeft() > 0;
     if (active && !voiceTick) {
       voiceTick = win.setInterval(() => {
         if (logic.voiceState().recording) {
@@ -983,6 +1231,7 @@ export function createArkszeptPanel(opts) {
           recTime.textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
         }
         renderMicGate();
+        renderImgGate();
       }, 500);
     } else if (!active && voiceTick) {
       win.clearInterval(voiceTick);
@@ -1393,6 +1642,10 @@ export function createArkszeptPanel(opts) {
   // --- naglowek peer + wybor kontaktu ---
   function selectContact(name) {
     logic.voiceAbort(); // U4b: przelaczenie rozmowy porzuca nagrywanie/podglad
+    logic.imageAbort(); // W6-krok 3: tak samo podglad obrazu
+    closeZoom();
+    revokePvUrl();
+    imgLast = null;
     activeName = name;
     ttlOpen = false; menuOpen = false; editOpen = false; settingsOpen = false;
     ttlMenu.style.display = "none";
@@ -1420,7 +1673,7 @@ export function createArkszeptPanel(opts) {
   // --- zdarzenia z logiki (deps.onEvent -> main.js -> tu) ---
   function handleEvent(name, payload) {
     if (!isOpen) return;
-    if (name === "contacts") { renderList(); renderMicGate(); return; }
+    if (name === "contacts") { renderList(); renderMicGate(); renderImgGate(); return; }
     if (name === "status") {
       statusLine.textContent = (payload && payload.text) || "";
       return;
@@ -1436,6 +1689,7 @@ export function createArkszeptPanel(opts) {
       // W5.5: stan nagrywania/cooldownu może zmienić się bez kliku
       // (twardy stop capu) — gate jak przy zdarzeniu contacts (W5.3)
       renderMicGate();
+      renderImgGate();
     }
   }
 
@@ -1451,6 +1705,10 @@ export function createArkszeptPanel(opts) {
     // i podglad zamiast zostawiac nagrywanie bez interfejsu (rp: zamkniecie
     // okna Dargothu niszczy kontekst JS, wiec tam problem nie istnieje)
     logic.voiceAbort();
+    logic.imageAbort(); // W6-krok 3: www zyje po zamknieciu — czyscimy
+    closeZoom();
+    revokePvUrl();
+    imgLast = null;
     isOpen = false;
     host.style.display = "none";
   }

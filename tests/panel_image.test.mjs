@@ -1,0 +1,282 @@
+// Fala W6-krok 3: panel obrazowy (arkszept_panel.js) — port rp 4.0.2:
+// przycisk 🖼 w kompozerze z gate (powód + odliczanie cooldownu),
+// picker pliku + paste ze schowka, podgląd (.img-preview: caption 100 B,
+// toggle grayscale A3 z persistem per postać), miniatura .img-thumb
+// w dymku, zoom overlay z KLONEM blob URL (audyt W9: otwarty podgląd
+// zoomu przeżywa revoke oryginału przy sweep/wipe). Logika = W6.1/W6.2.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+import { createArkszeptLogic } from "../src/arkadia_arkszept/arkszept_logic.js";
+import { createArkszeptPanel } from "../src/arkadia_arkszept/arkszept_panel.js";
+
+const tick = () => new Promise((r) => setTimeout(r, 20));
+const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
+
+function makeFakeIos(opts = {}) {
+  return {
+    encodings: [],
+    decoded: opts.decoded || { rgba: new Uint8Array(4 * 800 * 600), width: 800, height: 600 },
+    async decodeImage() {
+      if (opts.decodeThrows) throw new Error("fake: nieznany format");
+      return this.decoded;
+    },
+    async encodeImage(d, maxDim, quality, format, gray) {
+      this.encodings.push({ maxDim, quality, format, gray });
+      if (opts.encodeThrows) throw new Error("fake: blad enkodera");
+      const size = opts.sizes ? opts.sizes.shift() : (opts.size ?? 400);
+      return new Uint8Array(size).fill(0xa5);
+    },
+    createImageUrl(bytes, format) {
+      return "blob:fake-" + format + "-" + bytes.length;
+    },
+  };
+}
+
+function makeLogic(charName, sharedStorage, opts = {}) {
+  const storage = sharedStorage || new Map();
+  const sent = [];
+  const logic = createArkszeptLogic({
+    sendCommand: async (cmd) => { sent.push(cmd); },
+    printLine: () => {},
+    storageGet: (k) => (storage.has(k) ? storage.get(k) : null),
+    storageSet: (k, v) => { storage.set(k, String(v)); return true; },
+    storageRemove: (k) => { storage.delete(k); },
+    currentChar: () => charName,
+    setTimeoutFn: (cb, ms) => ({ cb, ms, dead: false }),
+    clearTimeoutFn: (t) => { if (t) t.dead = true; },
+    randomBytes: (n) => globalThis.crypto.getRandomValues(new Uint8Array(n)),
+    cryptoSubtle: globalThis.crypto.subtle,
+    onEvent: () => {},
+    ...opts,
+  });
+  logic.init();
+  return { logic, storage, sent };
+}
+
+// jsdom nie ma createObjectURL/revokeObjectURL — stub panelowy (klony
+// blob URL zoomu i podglądu), z rejestrem do asercji revoke
+function makeDom() {
+  const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://arkadia.local/" });
+  const created = [];
+  const revoked = [];
+  let seq = 0;
+  dom.window.URL.createObjectURL = (blob) => {
+    const u = "blob:panel-" + (++seq);
+    created.push({ url: u, size: blob && blob.size });
+    return u;
+  };
+  dom.window.URL.revokeObjectURL = (u) => { revoked.push(String(u)); };
+  dom.window.__blobCreated = created;
+  dom.window.__blobRevoked = revoked;
+  return dom;
+}
+
+const $ = (root, sel) => root.querySelector(sel);
+const $$ = (root, sel) => [...root.querySelectorAll(sel)];
+
+async function setupPaired(optsA = {}, optsB = {}) {
+  const iosA = optsA.ios || makeFakeIos();
+  const iosB = optsB.ios || makeFakeIos();
+  const domA = makeDom();
+  const domB = makeDom();
+  const A = makeLogic("adal", null, { ios: iosA, ...(optsA.deps || {}) });
+  const B = makeLogic("boria", null, { ios: iosB, ...(optsB.deps || {}) });
+  const panelA = createArkszeptPanel({ logic: A.logic, doc: domA.window.document });
+  const panelB = createArkszeptPanel({ logic: B.logic, doc: domB.window.document });
+  A.panel = panelA; B.panel = panelB;
+  await tick();
+  A.logic.addContact("Boria", "borii", "borii");
+  B.logic.addContact("Adal", "adala", "adalowa");
+  await A.logic.pair("Boria");
+  const offer = payloadOf(A.sent[A.sent.length - 1]);
+  A.logic.onLine("Szepczesz do Boria: " + offer);
+  B.logic.onLine("Adal szepcze do ciebie: " + offer);
+  await tick();
+  await B.logic.accept("Adal");
+  const acc = payloadOf(B.sent[B.sent.length - 1]);
+  B.logic.onLine("Szepczesz do Adal: " + acc);
+  A.logic.onLine("Boria szepcze do ciebie: " + acc);
+  await tick();
+  panelA.open();
+  panelB.open();
+  panelA.selectContact("Boria");
+  panelB.selectContact("Adal");
+  return { A, B, iosA, iosB, domA, domB, panelA, panelB };
+}
+
+const rootA = (x) => (x.panelA ? x.panelA._root : x.panel._root);
+
+// procesowanie pliku przez ukryty input .image-input (jak W5.5 audio)
+async function driveImageInput(ctx, bytes, name, type) {
+  const inp = $(rootA(ctx), ".image-input");
+  assert.ok(inp, ".image-input w DOM kompozera");
+  assert.equal(inp.style.display, "none", "input pozostaje niewidoczny");
+  const f = new ctx.domA.window.File([new Uint8Array(bytes)], name, { type });
+  f.arrayBuffer = async () => new Uint8Array(bytes).buffer;
+  Object.defineProperty(inp, "files", { value: [f], configurable: true });
+  inp.dispatchEvent(new ctx.domA.window.Event("change", { bubbles: true }));
+  await tick();
+  await tick();
+}
+
+test("W6.3: gate 🖼 — sparowany enabled; brak caps bit2 i szyfrowanie OFF blokują z powodem", async () => {
+  const dom = makeDom();
+  const L = makeLogic("adal", null, { ios: makeFakeIos() });
+  L.logic.addContact("Boria", "borii", "borii");
+  const panel = createArkszeptPanel({ logic: L.logic, doc: dom.window.document });
+  panel.open();
+  panel.selectContact("Boria");
+  const img = $(panel._root, ".img-btn");
+  assert.equal(img.disabled, true);
+  assert.match(img.title, /sparuj najpierw/);
+  const ctx = await setupPaired();
+  const imgA = $(rootA(ctx), ".img-btn");
+  assert.equal(imgA.disabled, false, "sparowany + caps 0x37 -> obraz aktywny");
+  assert.equal(imgA.title, "Obraz — wyślij");
+  ctx.A.logic.getContact("Boria").machine.peerCaps = 0x33; // 0x37 & ~0x04
+  ctx.panelA.handleEvent("contacts", {});
+  assert.equal(imgA.disabled, true);
+  assert.match(imgA.title, /bez obrazów/);
+  ctx.A.logic.getContact("Boria").machine.peerCaps = 0x37;
+  ctx.A.logic.setEncryptOut("Boria", false);
+  ctx.panelA.handleEvent("contacts", {});
+  assert.equal(imgA.disabled, true);
+  assert.match(imgA.title, /wymagają szyfrowania/);
+});
+
+test("W6.3: picker -> podgląd .img-preview (caption, gray A3, Wyślij/Anuluj)", async () => {
+  const ctx = await setupPaired();
+  await driveImageInput(ctx, [1, 2, 3], "f.png", "image/png");
+  const pv = $(rootA(ctx), ".img-preview");
+  assert.ok(pv, "blok podglądu po przetworzeniu pliku");
+  assert.match($(rootA(ctx), ".img-preview h4").textContent, /Obraz — podgląd/);
+  assert.ok($(rootA(ctx), ".img-caption"), "input caption");
+  const info = pv.textContent;
+  assert.match(info, /800×600/);
+  assert.match(info, /AVIF/);
+  const gray = $(rootA(ctx), ".img-gray");
+  assert.ok(gray, "toggle grayscale A3");
+  assert.equal(typeof gray.checked, "boolean");
+  const btns = $$(rootA(ctx), ".img-preview .pbtn");
+  assert.ok(btns.some((b) => b.textContent === "Wyślij"));
+  assert.ok(btns.some((b) => b.textContent === "Anuluj"));
+  // Anuluj zamyka podgląd
+  btns.find((b) => b.textContent === "Anuluj").click();
+  await tick();
+  assert.equal($(rootA(ctx), ".img-preview"), null);
+  assert.equal(ctx.A.logic.imagePreview(), null, "logika też porzuciła podgląd");
+});
+
+test("W6.3: paste obrazka do textarei otwiera podgląd (audio idzie dalej do głosu)", async () => {
+  const ctx = await setupPaired();
+  const ta = $(rootA(ctx), "textarea");
+  const win = ctx.domA.window;
+  const f = new win.File([new Uint8Array([9, 9])], "wklejka.png", { type: "image/png" });
+  f.arrayBuffer = async () => new Uint8Array([9, 9]).buffer;
+  const ev = new win.Event("paste", { bubbles: true });
+  Object.defineProperty(ev, "clipboardData", { value: { files: [f] } });
+  ta.dispatchEvent(ev);
+  await tick();
+  await tick();
+  assert.ok($(rootA(ctx), ".img-preview"), "paste obrazu otwiera podgląd obrazu");
+});
+
+test("W6.3: caption >100 B — licznik czerwony, Wyślij disabled", async () => {
+  const ctx = await setupPaired();
+  await driveImageInput(ctx, [1, 2, 3], "f.png", "image/png");
+  const input = $(rootA(ctx), ".img-caption");
+  input.value = "x".repeat(101);
+  input.dispatchEvent(new ctx.domA.window.Event("input", { bubbles: true }));
+  await tick();
+  const count = $(rootA(ctx), ".img-capcount");
+  assert.match(count.textContent, /101\/100 B/);
+  assert.equal(count.classList.contains("over"), true);
+  const sendV = $$(rootA(ctx), ".img-preview .pbtn").find((b) => b.textContent === "Wyślij");
+  assert.equal(sendV.disabled, true, "Wyślij zablokowane ponad 100 B");
+  input.value = "krótko";
+  input.dispatchEvent(new ctx.domA.window.Event("input", { bubbles: true }));
+  await tick();
+  assert.equal($(rootA(ctx), ".img-capcount").classList.contains("over"), false);
+  assert.equal(sendV.disabled, false);
+});
+
+test("W6.3: toggle grayscale A3 — flips iosGray() z persistem per postać", async () => {
+  const ctx = await setupPaired();
+  await driveImageInput(ctx, [1, 2, 3], "f.png", "image/png");
+  const gray = $(rootA(ctx), ".img-gray");
+  const before = ctx.A.logic.iosGray();
+  gray.checked = !before;
+  gray.dispatchEvent(new ctx.domA.window.Event("change", { bubbles: true }));
+  await tick();
+  assert.equal(ctx.A.logic.iosGray(), !before, "klik przełączył iosGray()");
+  const grayKey = [...ctx.A.storage.keys()].find((k) => k.endsWith("arkszept.v3.ios.gray"));
+  assert.ok(grayKey, "klucz gray per postać w storage (z prefiksem postaci)");
+  assert.equal(ctx.A.storage.get(grayKey), !before ? "1" : "0", "zapisana wartość");
+  // re-render nie gubi stanu toggle'a
+  ctx.panelA.handleEvent("history", { name: "Boria" });
+  assert.equal($(rootA(ctx), ".img-gray").checked, !before);
+});
+
+test("W6.3: Wyślij -> drut -> dymek odbiorcy z miniaturą .img-thumb", async () => {
+  const ctx = await setupPaired();
+  await driveImageInput(ctx, [1, 2, 3], "f.png", "image/png");
+  const input = $(rootA(ctx), ".img-caption");
+  input.value = "zachodnia brama";
+  input.dispatchEvent(new ctx.domA.window.Event("input", { bubbles: true }));
+  await tick();
+  const sentBefore = ctx.A.sent.length;
+  $$(rootA(ctx), ".img-preview .pbtn").find((b) => b.textContent === "Wyślij").click();
+  await tick();
+  await tick();
+  assert.equal(ctx.A.sent.length, sentBefore + 1, "ramka obrazu na drut");
+  // odbiorca: dymek z miniaturą
+  ctx.B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(ctx.A.sent[ctx.A.sent.length - 1]));
+  await tick();
+  ctx.panelB.handleEvent("history", { name: "Adal" });
+  const thumb = $(ctx.panelB._root, ".img-thumb");
+  assert.ok(thumb, "miniatura .img-thumb w dymku odbiorcy");
+  assert.equal(thumb.src, "blob:fake-3-400", "URL z cache logiki (lazy imageUrlFor)");
+  assert.match(thumb.alt, /obraz \(800×600\) — zachodnia brama/);
+  // nadawca po echu: też miniatura + podgląd zamknięty (re-render po history)
+  ctx.A.logic.onLine("Szepczesz do Boria: " + payloadOf(ctx.A.sent[ctx.A.sent.length - 1]));
+  await tick();
+  ctx.panelA.handleEvent("history", { name: "Boria" });
+  assert.ok($(rootA(ctx), ".img-thumb"), "miniatura po stronie nadawcy");
+  assert.equal($(rootA(ctx), ".img-preview"), null, "podgląd zamknięty po wysyłce");
+});
+
+test("W6.3: zoom overlay z KLONEM blob URL — klon żyje po revoke oryginału, Zamknij zwalnia klon", async () => {
+  const ctx = await setupPaired();
+  await driveImageInput(ctx, [1, 2, 3], "f.png", "image/png");
+  $$(rootA(ctx), ".img-preview .pbtn").find((b) => b.textContent === "Wyślij").click();
+  await tick();
+  await tick();
+  ctx.B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(ctx.A.sent[ctx.A.sent.length - 1]));
+  await tick();
+  ctx.panelB.handleEvent("history", { name: "Adal" });
+  const entry = ctx.B.logic.getContact("Adal").history.filter((e) => e.image).at(-1);
+  const orig = ctx.B.logic.imageUrlFor(entry);
+  const thumb = $(ctx.panelB._root, ".img-thumb");
+  thumb.click();
+  await tick();
+  const ov = $(ctx.panelB._root, ".img-zoom");
+  assert.ok(ov, "overlay zoomu otwarty");
+  const zimg = $(ov, "img");
+  assert.ok(zimg.src.startsWith("blob:panel-"), "podgląd zoomu = KLON (URL panelowy, nie logiczny)");
+  assert.notEqual(zimg.src, orig, "klon ≠ oryginalny URL wpisu");
+  assert.equal(ctx.domB.window.__blobCreated.length, 1, "dokładnie jeden klon");
+  // audyt W9: revoke oryginału (sweep/wipe po stronie logiki) NIE niszczy zoomu
+  ctx.B.logic.revokeImageUrl(entry);
+  assert.equal(zimg.src.startsWith("blob:panel-"), true, "klon wciąż ustawiony po revoke oryginału");
+  // Zamknij zwalnia klon
+  const closeB = $$(ov, ".pbtn").find((b) => b.textContent === "Zamknij");
+  assert.ok(closeB);
+  closeB.click();
+  await tick();
+  assert.equal($(ctx.panelB._root, ".img-zoom"), null, "overlay zamknięty");
+  assert.ok(
+    ctx.domB.window.__blobRevoked.includes(zimg.src),
+    "klon zwolniony revokeObjectURL przy zamknięciu"
+  );
+});
