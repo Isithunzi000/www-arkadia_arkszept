@@ -32,6 +32,7 @@ import {
   buildVoiceInner,
   buildWipeHistoryInner,
   buildDeleteInner,
+  buildReactionInner,
   estimateMsgLines,
   makeKeygen2,
   matchHeader2,
@@ -2435,6 +2436,71 @@ export function createArkszeptLogic(deps) {
     else storageSet(ttlKey(contactName), String(sec));
   }
 
+  // Reakcje (W7.2) 1:1 rp L7142: tylko wpisy bieżącej epoki sesji
+  // (licznik ramki ma sens tylko teraz — jak zdalne kasowanie F10);
+  // peer musi ogłaszać caps bit4; reakcje to ramki szyfrowane (U7a).
+  function canReact(name, entry) {
+    const c = typeof name === "string" ? contacts.get(name) : name;
+    if (!c || !entry) return false;
+    if (entry.counter === undefined) return false;
+    if (entry.dir !== "in" && entry.dir !== "out") return false;
+    if (entry.sessionFp !== fp8Hex(c.machine.fp8)) return false;
+    if (!c.machine.session.active) return false;
+    if (!c.encryptOut) return false;
+    return (c.machine.peerCaps & 0x10) !== 0;
+  }
+
+  // Wysyłka reakcji (W7.2) 1:1 rp sendReaction L7161: toggle lokalny
+  // od razu (optymistyczny), echo kontrolne cicho (kind "react" — jak
+  // DELETE); niepowodzenie = status, bez cofania toggle'u.
+  async function sendReaction(name, entry, emojiId) {
+    const c = typeof name === "string" ? contacts.get(name) : name;
+    if (!c || entry.counter === undefined) return false;
+    toggleReactionLocal(entry, emojiId, "ja");
+    emitHistory(c.name);
+    let sealed;
+    try {
+      sealed = await c.machine.session.seal(buildReactionInner(emojiId, entry.counter));
+    } catch {
+      setStatus("Błąd szyfrowania", "error");
+      return false;
+    }
+    if (!sealed.ok) {
+      setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
+      return false;
+    }
+    const msgId = msgIdOfMsgFrame(sealed.frame);
+    controlEcho.register(ctlKey(msgId), { kind: "react", contactName: c.name });
+    const r = await sendFrameLines(c, sealed.frame, msgId);
+    if (!r.ok) {
+      setStatus("Błąd wysyłki reakcji: " + humanizeSealReason(r.reason), "error");
+      return false;
+    }
+    stirEntropy("react");
+    return true;
+  }
+
+  // F10 (rp removeEntry przez "Usuń u siebie"): kasowanie wyłącznie
+  // lokalne — bez ramki na drut, bez tombstone u rozmówcy.
+  function deleteLocal(name, entry) {
+    const c = typeof name === "string" ? contacts.get(name) : name;
+    if (!c || !entry) return false;
+    removeEntry(c, entry);
+    return true;
+  }
+
+  // F10 bramka zdalnego kasowania dla panelu (rp L3286-3296): zwykły
+  // wpis — tylko bieżąca epoka (fp8) + aktywna sesja + szyfrowanie;
+  // multicast (C2) — sesja + szyfrowanie (nogi per counter C1).
+  function canDeleteRemote(name, entry) {
+    const c = typeof name === "string" ? contacts.get(name) : name;
+    if (!c || !entry) return false;
+    if (!c.machine.session.active) return false;
+    if (!c.encryptOut) return false;
+    if (entry.recipients) return true;
+    return entry.counter !== undefined && entry.sessionFp === fp8Hex(c.machine.fp8);
+  }
+
   // Odsłonięcie znikającej wiadomości (W7.1, 1:1 rp revealTimed L3447):
   // odbiorca dostaje expiresAt DOPERO przy odsłonięciu — TTL
   // non-retroactive (F9); sweep przed odsłonięciem nie zabiera wpisu.
@@ -2626,6 +2692,15 @@ export function createArkszeptLogic(deps) {
     locationPlayers: () => (typeof D.getLocationPlayers === "function" ? D.getLocationPlayers() : []),
     sweepExpired: sweepExpired,
     revealTimed: revealTimed,
+    // reakcje (W7.2, rp canReact L7142 / sendReaction L7161): bramka
+    // epoka+caps bit4+szyfrowanie; wysyłka optymistyczna, echo kind react
+    canReact: canReact,
+    sendReaction: sendReaction,
+    // F10 "Usuń u siebie": kasowanie wyłącznie lokalne, zero drutu
+    deleteLocal: deleteLocal,
+    // F10 bramka zdalnego kasowania dla panelu (rp: sessionFp === fp8Hex
+    // + aktywna sesja + encryptOut, U7a: DELETE = ramka szyfrowana)
+    canDeleteRemote: canDeleteRemote,
     init: init,
     destroy: destroy,
     // wiadomość głosowa — tor wysyłki (W5-krok 1; odtwarzanie = krok 2,

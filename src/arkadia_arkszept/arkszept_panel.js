@@ -19,6 +19,7 @@ const AVATAR_COLORS = [
 ];
 
 import { CODEC_LABELS } from "./vos.js";
+import { REACTION_EMOJIS } from "./wire.js";
 
 function avatarColor(name) {
   let h = 5381;
@@ -34,6 +35,12 @@ function formatTs(ts) {
   const d = new Date(ts);
   const p = (n) => String(n).padStart(2, "0");
   return p(d.getHours()) + ":" + p(d.getMinutes());
+}
+
+// F9 (rp formatCountdown L3440): sekundy z zerem wiodącym, format M:SS
+function formatCountdown(ms) {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 }
 
 export function createArkszeptPanel(opts) {
@@ -211,6 +218,29 @@ export function createArkszeptPanel(opts) {
     .img-zoom-cap { color: #d7dae0; font-size: 12px; }
     .vos-replay { background: none; border: none; color: #a08ef0; cursor: pointer;
       font-size: 11px; padding: 0 0 0 6px; }
+    /* W7.2: znikające wiadomości (F9) — placeholder klikalny, przerywana
+       ramka odróżnia od zwykłego dymku; odliczanie w akcencie */
+    .msg-timed .bubble { border-style: dashed; cursor: pointer; }
+    .msg-countdown { display: block; color: #a08ef0; font-size: 10px;
+      padding-top: 2px; }
+    /* F10: akcja kasowania + inline potwierdzenie */
+    .msg-del { background: none; border: none; color: #8d94a3; cursor: pointer;
+      font-size: 13px; line-height: 1; padding: 0 0 0 6px; }
+    .msg-del:hover { color: #d95f76; }
+    .msg-confirm { display: flex; align-items: center; gap: 6px;
+      flex-wrap: wrap; padding: 4px 0; }
+    .msg-confirm .pbtn { min-height: 24px; font-size: 11px; }
+    /* U7c: reakcje — przycisk przy dymku, picker, wiersz agregatu (C3) */
+    .react-btn { background: none; border: none; color: #8d94a3; cursor: pointer;
+      font-size: 13px; padding: 0 0 0 6px; }
+    .react-btn:hover { color: #a08ef0; }
+    .react-row { display: flex; gap: 4px; padding: 2px 0; }
+    .react-pick { background: #232838; border: 1px solid #3a4152; border-radius: 5px;
+      font-size: 14px; padding: 1px 5px; cursor: pointer; }
+    .react-pick:hover { background: #2b3247; }
+    .reactions { display: flex; gap: 6px; flex-wrap: wrap; padding: 2px 0; }
+    .reaction { font-size: 11px; color: #9aa2b1; background: #1d212b;
+      border-radius: 8px; padding: 1px 7px; }
     .mute-toggle { background: none; border: none; cursor: pointer; font-size: 12px; padding: 0 2px; }
     .settings { padding: 8px 10px; border-top: 1px solid #2c313c; background: #171a21;
       display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
@@ -350,6 +380,10 @@ export function createArkszeptPanel(opts) {
   main.appendChild(settingsView);
 
   let ttlOpen = false;
+  // W7.2: stan UI reakcji i kasowania (rp reactPickerFor L7138,
+  // delConfirmEntry L3806) — reset przy zmianie rozmówcy jak ttlOpen
+  let reactPickerFor = null;
+  let delConfirmEntry = null;
   let menuOpen = false;
   let editOpen = false;
 
@@ -692,9 +726,20 @@ export function createArkszeptPanel(opts) {
       }
       const row = doc.createElement("div");
       row.className = "row " + (e.dir === "out" ? "out" : "in");
+      // F9 (rp L3216): przychodząca znikająca przed odsłonięciem —
+      // placeholder; treść ukryta, odliczanie startuje dopiero od
+      // odczytania (AFK-safe), placeholder sam nigdy nie wygasa.
+      const timedHidden = !!(e.ttlSec && e.dir === "in" && !e.revealed);
       const bub = doc.createElement("div");
       bub.className = "bubble";
-      bub.textContent = String(e.text || "");
+      if (timedHidden) {
+        row.classList.add("msg-timed");
+        row.title = "Kliknij, aby odczytać";
+        bub.textContent = "🕐 Znikająca wiadomość — kliknij, aby odczytać";
+        row.addEventListener("click", () => { logic.revealTimed(c.name, e); });
+      } else {
+        bub.textContent = String(e.text || "");
+      }
       const meta = doc.createElement("div");
       meta.className = "meta";
       let m = formatTs(e.ts || 0);
@@ -706,9 +751,102 @@ export function createArkszeptPanel(opts) {
       if (e.ttlSec != null && e.revealed) m += " ⏳ " + e.ttlSec + "s";
       meta.textContent = m;
       bub.appendChild(meta);
+      // F9 (rp L3192-3197): meta odliczania dla wpisów z terminem
+      // wygaśnięcia; meta w www to textContent, więc countdown jako
+      // osobny span obok (rozjazd odnotowany w teście W7.2)
+      if (!timedHidden && e.expiresAt !== undefined && e.expiresAt !== null) {
+        const cd = doc.createElement("span");
+        cd.className = "msg-countdown";
+        cd.textContent = "zniknie za " + formatCountdown(e.expiresAt - Date.now());
+        bub.appendChild(cd);
+      }
+      // F10 (rp L3198-3213): akcja kasowania tylko na własnych
+      // szyfrowanych dymkach — 1:1 z licznikiem ramki, grupowe z
+      // counterami per noga (C2)
+      if (e.dir === "out" && !e.plain && (e.counter !== undefined || e.recipients !== undefined)) {
+        const del = doc.createElement("button");
+        del.type = "button";
+        del.className = "msg-del";
+        del.textContent = "×";
+        del.title = "Usuń wiadomość";
+        del.setAttribute("aria-label", "Usuń wiadomość");
+        del.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          delConfirmEntry = e;
+          renderHistory();
+        });
+        bub.appendChild(del);
+      }
+      // U6c (rp L3226-3236): przycisk reakcji przy dymkach z bieżącej
+      // epoki sesji (peer musi rozumieć reakcje — caps bit4); po
+      // deklaracji timedHidden — placeholder nie ma reakcji
+      if (logic.canReact(c.name, e) && !timedHidden) {
+        const rb = doc.createElement("button");
+        rb.type = "button";
+        rb.className = "react-btn";
+        rb.textContent = "☺";
+        rb.title = "Dodaj reakcję";
+        rb.setAttribute("aria-label", "Dodaj reakcję");
+        rb.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          reactPickerFor = reactPickerFor === e ? null : e;
+          renderHistory();
+        });
+        bub.appendChild(rb);
+      }
+      // F10 (rp L3272-3315): inline potwierdzenie w miejscu akcji
+      if (delConfirmEntry === e) {
+        const conf = doc.createElement("div");
+        conf.className = "msg-confirm";
+        const delLocal = doc.createElement("button");
+        delLocal.type = "button";
+        delLocal.className = "pbtn";
+        delLocal.textContent = "Usuń u siebie";
+        delLocal.title = "Usuwa wiadomość tylko z Twojej historii";
+        delLocal.addEventListener("click", () => {
+          delConfirmEntry = null;
+          logic.deleteLocal(c.name, e);
+        });
+        conf.appendChild(delLocal);
+        // zdalne kasowanie (rp L3286-3296): zwykły wpis — tylko epoka
+        // fp8 (canDeleteRemote), multicast — mcDeleteAll per nogi (C2)
+        if (logic.canDeleteRemote(c.name, e)) {
+          const delAll = doc.createElement("button");
+          delAll.type = "button";
+          delAll.className = "pbtn danger";
+          if (e.recipients) {
+            delAll.textContent = "Usuń u wszystkich odbiorców";
+            delAll.title = "Usuwa wiadomość u Ciebie i u wszystkich odbiorców";
+            delAll.addEventListener("click", () => {
+              delConfirmEntry = null;
+              void logic.mcDeleteAll(c.name, e);
+            });
+          } else {
+            delAll.textContent = "Usuń u obu stron";
+            delAll.title = "Usuwa wiadomość u Ciebie i u rozmówcy";
+            delAll.addEventListener("click", () => {
+              delConfirmEntry = null;
+              void logic.deleteRemote(c.name, e);
+            });
+          }
+          conf.appendChild(delAll);
+        }
+        const cancel = doc.createElement("button");
+        cancel.type = "button";
+        cancel.className = "pbtn";
+        cancel.textContent = "Anuluj";
+        cancel.title = "Zostaw wiadomość";
+        cancel.addEventListener("click", () => {
+          delConfirmEntry = null;
+          renderHistory();
+        });
+        conf.appendChild(cancel);
+        row.appendChild(conf);
+      }
       // U4b (pkt. 16.7): replay głosówki w ramach sesji; data-vos-codec
       // dla e2e (asercja wyboru drabinki)
-      if (e.voice) {
+      // F9: załącznik znikającej ukryty razem z treścią do odsłonięcia
+      if (e.voice && !timedHidden) {
         const rep = doc.createElement("button");
         rep.type = "button";
         rep.className = "vos-replay";
@@ -718,8 +856,9 @@ export function createArkszeptPanel(opts) {
         rep.addEventListener("click", () => { logic.replayVoice(c.name, e); });
         bub.appendChild(rep);
       }
-      // W6-krok 3: miniatura obrazu w dymku; klik = zoom (klon URL, W9)
-      if (e.image) {
+      // W6-krok 3: miniatura obrazu w dymku; klik = zoom (klon URL, W9);
+      // F9: miniatura znikającej obrazu widoczna dopiero po odsłonięciu
+      if (e.image && !timedHidden) {
         const im = doc.createElement("img");
         im.className = "img-thumb";
         im.src = logic.imageUrlFor(e);
@@ -729,6 +868,45 @@ export function createArkszeptPanel(opts) {
         bub.appendChild(im);
       }
       row.appendChild(bub);
+      // C3 (rp renderReactionsRow L7231-7248): wiersz agregatu reakcji;
+      // wpis grupowy = suma reakcji z nóg (counter+fp per noga z C1)
+      let reactItems = e.reactions || [];
+      if (e.recipients) {
+        reactItems = [];
+        for (const l of e.recipients) {
+          for (const r of (l.reactions || [])) reactItems.push(r);
+        }
+      }
+      if (reactItems.length > 0) {
+        const rrow = doc.createElement("div");
+        rrow.className = "reactions";
+        for (const r of reactItems) {
+          const s = doc.createElement("span");
+          s.className = "reaction";
+          s.textContent = REACTION_EMOJIS[r.emoji] + " " + r.from;
+          rrow.appendChild(s);
+        }
+        row.appendChild(rrow);
+      }
+      // U7c (rp renderReactPicker L7252): rządek wyboru emoji pod dymkiem
+      if (reactPickerFor === e) {
+        const prow = doc.createElement("div");
+        prow.className = "react-row";
+        for (let i = 0; i < REACTION_EMOJIS.length; i++) {
+          const b = doc.createElement("button");
+          b.type = "button";
+          b.className = "react-pick";
+          b.textContent = REACTION_EMOJIS[i];
+          b.title = "Reaguj: " + REACTION_EMOJIS[i];
+          b.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            reactPickerFor = null;
+            void logic.sendReaction(c.name, e, i);
+          });
+          prow.appendChild(b);
+        }
+        row.appendChild(prow);
+      }
       hist.appendChild(row);
     }
     renderVoicePreview();
@@ -1651,6 +1829,7 @@ export function createArkszeptPanel(opts) {
     imgLast = null;
     activeName = name;
     ttlOpen = false; menuOpen = false; editOpen = false; settingsOpen = false;
+    reactPickerFor = null; delConfirmEntry = null; // W7.2: stan per rozmowa
     ttlMenu.style.display = "none";
     menuList.style.display = "none";
     editForm.style.display = "none";
