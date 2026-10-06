@@ -468,6 +468,17 @@ zip. W0 zasiewa szkielet jak cal/truwer przy 1.0.0.
 ### W7 — TTL, wipe, timed text, reakcje, delete
 
 - Znikające wiadomości, reakcje, usuwanie, czyszczenie historii.
+- Done: fala domknięta krokiem W7.4 — pełny zestaw repoB zielony
+  476/476 (W7.1 revealTimed 1:1 rp L3447 + 5 testów; W7.2 panel:
+  placeholder click-to-reveal F9, countdown M:SS, picker reakcji U7c
+  z agregatem C3, akcja kasowania F10 + logika canReact/sendReaction/
+  deleteLocal/canDeleteRemote; W7.3 harness 536/536: re-sync mirrora
+  www do e5cdf05abd61, twiny reakcji 1:1 i lifecycle TTL po stronie
+  www; korekta zaległości z audytu: tooltip interlocku kontrolki TTL
+  przy encryptOut OFF 1:1 z rp U7a L2790-2795). Rozjazdy odnotowane
+  w strażnikach W7.4: glif zegara zamiast swIcon (brak rezerwy ikon
+  w www), countdown jako span obok mety textContent, menu TTL z W4
+  zamiast osobnego widoku rp (ta sama funkcja).
 - Fundamenty z fal W2/W4/W6 (nie krokowane ponownie): tor TTL w
   wysyłce (TEXT_TIMED 0x05, `ttlSec`/`expiresAt` wpisów własnych,
   revealed przy wysyłce), wipe z teardown revoke URL-e (F-4c),
@@ -692,5 +703,5 @@ asercje w obu legach.
 - [x] W4 echo resolution + kontrolki (zielone światło: 2026-10-04; checkbox doklejony w W5.7 — zaległość z zamknięcia fali)
 - [x] W5 głosówki (zielone światło: 2026-10-04, domknięcie fali z W5.7)
 - [x] W6 IoS (zielone światło: 2026-10-05, domknięcie fali z W6.7)
-- [ ] W7 TTL/wipe/timed/reakcje/delete (zielone światło: __)
+- [x] W7 TTL/wipe/timed/reakcje/delete (zielone światło: 2026-10-06, domknięcie fali z W7.4)
 - [ ] W8 release 1.0.0 (zielone światło: __)

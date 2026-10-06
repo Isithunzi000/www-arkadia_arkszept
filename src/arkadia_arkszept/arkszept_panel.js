@@ -1080,8 +1080,13 @@ export function createArkszeptPanel(opts) {
     ttlBtn.disabled = !c || !encOn || busy;
     const sec = c && activeName ? logic.ttlSec(activeName) : null;
     ttlBtn.textContent = "⏱ " + (sec ? (TTL_LABELS[sec] || sec + " s") : "Wyłączone");
-    ttlBtn.title = sec ? "Znikające wiadomości: " + (TTL_LABELS[sec] || sec + " s") + " — kliknij, aby zmienić"
-      : "Znikające wiadomości wyłączone — kliknij, aby włączyć";
+    // U7a interlock (rp L2790-2795): TTL to metadane ramki szyfrowanej;
+    // przy encryptOut OFF kontrolka wyłączona z powodem (jawne
+    // wiadomości nie znikają — toggle byłby mylący)
+    ttlBtn.title = !encOn
+      ? "Znikające wiadomości wymagają szyfrowania — włącz „Szyfruj szepty”"
+      : sec ? "Znikające wiadomości: " + (TTL_LABELS[sec] || sec + " s") + " — kliknij, aby zmienić"
+        : "Znikające wiadomości wyłączone — kliknij, aby włączyć";
     menuBtn.disabled = !c || busy;
     renderMicGate();
     renderImgGate();
