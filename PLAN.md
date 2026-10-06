@@ -516,9 +516,52 @@ zip. W0 zasiewa szkielet jak cal/truwer przy 1.0.0.
 
 ### W8 — release 1.0.0
 
-- Zip MV3, GitHub Release (tytuł = numer wersji wg standardu repo),
-  auto-update JSON, README z instrukcją instalacji, dokument portu.
-- Done: release 1.0.0 opublikowany, auto-update działa.
+Fala zamknięciowa: prawdziwy zip release'owy + README + publikacja.
+Dystrybucja wyłącznie przez GitHub Pages — **bez GitHub Release**
+(decyzja D1, 2026-10-06: cal/truwer/treningi mają 0 GitHub Releases;
+aktualizacja = `index.json` na Pages + powiadomienie w rozszerzeniu —
+ArkSzept www działa tak samo **per analogia**, dyrektywa gracza).
+
+Krokowanie:
+
+- **W8.1**: `THIRD-PARTY-NOTICES.md` do `src/arkadia_arkszept/` (kopia 1:1
+  z korzenia repo, decyzja D2 — skrypt `make_release_zip.py`, lista FILES
+  i mirror harness już go tam oczekują; korzeń zostaje) + prawdziwy
+  `releases/arkadia_arkszept_1_0_0.zip` (18 plików, D3; determinizm:
+  podwójny build = identyczny SHA-256) + strażnicy publikacji (port
+  `test_publication.py` rp: opis manifestu, wersja
+  EXT_VERSION==manifest==nazwa zipa, notices kompletne w src i obecne
+  w zipie, LICENSE, brak notek prywatnych w README).
+  UWAGA: Pages już żyje z zip-stubem 3-plikowym (`index.json` z
+  2026-10-03 na niego wskazuje) — podmiana zipa w W8.1 naprawia
+  publikację.
+- **W8.2**: `README.md` (D5: styl README Dargotha, bez zbędnego lania
+  wody; szkielet sekcji per analogia z cal/truwer/treningi — Instalacja /
+  Aktualizacja / Użycie / Znane ograniczenia / Licencje / Dla maintainera;
+  wyłącznie różnice techniczne www vs Dargoth: instalacja unpacked
+  zamiast uploadu do edytora, aktualizacja nadpisz-ten-sam-folder + ↺
+  zamiast usuń+import (import w Dargothu tworzy duplikat), architektura
+  bootloader `arkszept.js` + moduły ESM + kodeki WASM, zgodność drutu
+  1:1 z pluginem Dargotha) + strażnicy README (sekcje, link Pages, brak
+  notek prywatnych) + re-sync mirrora harness (panel.js z W7.4 + pin
+  bump na sha W8.1).
+- **W8.3**: weryfikacja live (`index.json` na Pages + pobrany zip z
+  SHA-256 zgodnym z lokalnym, CI zielone po obu pushach) + domknięcie
+  PLAN + tracker `[x] W8`.
+
+Ryzyka:
+
+- **R1**: workflow Pages odpala się tylko przy zmianie `releases/*.zip`
+  (W8.1) — README (W8.2) go nie ruszy; zip publikuje się przed finalnym
+  README, bez szkody (README nie wchodzi do zipa).
+- **R2**: zip ~5.6 MB (`avif_wasm.js` 4.6 MB) — większy niż cokolwiek u
+  cal/truwer/treningi, ale Pages nie ogranicza repo tej skali.
+- **R3**: mirror harness pinezkuje sha repoB — commit harness dopiero
+  po znanym shai W8.1/W8.2 (kolejność: repoB → harness).
+- **R4**: mount gubi zapisy — grep-verify po każdej edycji, edycje
+  pythonem z asercjami (precedens W7.2/W7.4).
+- **R5**: dyrektywa „zero wulgaryzmów i danych wrażliwych" — strażnik
+  publikacji pinezkuje notki prywatne w README (port rp).
 
 ## 6. Testy
 
@@ -704,4 +747,4 @@ asercje w obu legach.
 - [x] W5 głosówki (zielone światło: 2026-10-04, domknięcie fali z W5.7)
 - [x] W6 IoS (zielone światło: 2026-10-05, domknięcie fali z W6.7)
 - [x] W7 TTL/wipe/timed/reakcje/delete (zielone światło: 2026-10-06, domknięcie fali z W7.4)
-- [ ] W8 release 1.0.0 (zielone światło: __)
+- [ ] W8 release 1.0.0 (zielone światło: 2026-10-06)
