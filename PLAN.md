@@ -563,6 +563,14 @@ Ryzyka:
 - **R5**: dyrektywa „zero wulgaryzmów i danych wrażliwych" — strażnik
   publikacji pinezkuje notki prywatne w README (port rp).
 
+Done: release 1.0.0 opublikowany wyłącznie przez GitHub Pages (bez GitHub
+Release, decyzja D1 per analogia cal/truwer/treningi). W8.1: prawdziwy zip
+18-plikowy z notices (SHA-256 44fab357…, determinizm podwójnego buildu),
+strażnicy publikacji 8/8, fix ESM/CJS builda Pages. W8.2: README
+release'owe (strażnicy 10/10) + mirror harness zsyncowany (pin
+8451a798c31c). W8.3: weryfikacja live (index.json + alias + SHA-256 zipa
+z Pages zgodne z repo), CI zielone po każdym kroku, tracker [x].
+
 ## 6. Testy
 
 **Zasada nadrzędna: 100% pokrycia — żaden test rp nie ginie.** Jeśli
@@ -747,4 +755,4 @@ asercje w obu legach.
 - [x] W5 głosówki (zielone światło: 2026-10-04, domknięcie fali z W5.7)
 - [x] W6 IoS (zielone światło: 2026-10-05, domknięcie fali z W6.7)
 - [x] W7 TTL/wipe/timed/reakcje/delete (zielone światło: 2026-10-06, domknięcie fali z W7.4)
-- [ ] W8 release 1.0.0 (zielone światło: 2026-10-06)
+- [x] W8 release 1.0.0 (zielone światło: 2026-10-06, domknięcie fali z W8.3)

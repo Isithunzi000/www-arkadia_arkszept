@@ -58,10 +58,17 @@ test('W8.0: zip-stub na żywo w Pages odnotowany jako zagrożenie do naprawy w W
   assert.ok(/2026-10-03/.test(w8), 'brak daty wykrycia (index.json Pages z 2026-10-03)');
 });
 
-test('W8.0: tracker — data zielonego światła W8 wpisana (fala nadal otwarta)', () => {
+test('W8.3: tracker — W8 domknięte (checkbox [x] + Done w sekcji)', () => {
   assert.match(
     plan,
-    /- \[ \] W8 release 1\.0\.0 \(zielone światło: 2026-10-06\)/,
-    'tracker: W8 bez daty zielonego światła (checkbox [ ] — domknięcie dopiero w W8.3)',
+    /- \[x\] W8 release 1\.0\.0 \(zielone światło: 2026-10-06, domknięcie fali z W8\.3\)/,
+    'tracker: W8 ma być domknięte [x] z datą i krokiem domknięcia',
   );
+  assert.match(
+    plan,
+    /### W8[^\n]*\n[\s\S]*?Done: release 1\.0\.0 opublikowany[\s\S]*?(?=\n## )/,
+    'sekcja W8: brak linii Done z podsumowaniem publikacji',
+  );
+  // krokowanie i decyzje locku zostają w sekcji jako historia fali
+  assert.ok(w8.includes('W8.1') && w8.includes('W8.3'), 'sekcja W8: krokowanie zniknęło');
 });
