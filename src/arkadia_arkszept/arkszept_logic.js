@@ -982,7 +982,7 @@ export function createArkszeptLogic(deps) {
   }
 
   // --- echo nadawcy ("Szepczesz do X: ..." / "Myslisz do X: ...") 1:1 ---
-  function handleEcho(tRaw, echoTargetRaw, bearer) {
+  function handleEcho(tRaw, echoTargetRaw, bearer, originalLine) {
     const tRawT = trimEdges(tRaw);
     const tUpper = tRawT.toUpperCase();
     if (tUpper.indexOf(MARKER2) !== 0) return { action: "pass" };
@@ -1020,7 +1020,7 @@ export function createArkszeptLogic(deps) {
     // obce echo z markerem (nie z tej sesji): zostaje widoczne, pomaranczowo.
     // W3: flaga foreign — kolorowanie robi shim (colorWhole z index.ts);
     // zmiana UI-kontraktu, drut nietkniety.
-    return { action: "replace", text: tRawT, foreign: true };
+    return { action: "replace", text: originalLine ?? tRawT, foreign: true };
   }
 
   // A1: klucz pending dla msgId z echa. Najpierw próba rozpoznania właściciela
@@ -1053,7 +1053,7 @@ export function createArkszeptLogic(deps) {
   }
 
   // --- wspolna sciezka odbioru szyfrogramu 1:1 ---
-  function ingestIncomingLine(senderRaw, text, bearer) {
+  function ingestIncomingLine(senderRaw, text, bearer, originalLine) {
     stirEntropy("in");
     const hdr = matchHeader2(text);
     if (hdr.kind === "none") {
@@ -1072,7 +1072,7 @@ export function createArkszeptLogic(deps) {
       return { action: "mask" };
     }
 
-    const rec = { sender: trimEdges(senderRaw), originalText: text, bearer: bearer };
+    const rec = { sender: trimEdges(senderRaw), originalText: originalLine ?? text, bearer: bearer };
     ingestFragment(bufferKey(rec.sender, hdr.msgId), hdr.partIdx, hdr.partCount, hdr.fragment, rec);
     return { action: "mask" };
   }
@@ -1096,24 +1096,24 @@ export function createArkszeptLogic(deps) {
     let m;
 
     m = line.match(INCOMING_RE);
-    if (m) return ingestIncomingLine(m[1], m[2], "szept");
+    if (m) return ingestIncomingLine(m[1], m[2], "szept", line);
 
     m = line.match(ECHO_RE);
-    if (m) return handleEcho(m[2], m[1], "szept");
+    if (m) return handleEcho(m[2], m[1], "szept", line);
 
     m = line.match(TELEPATHY_ECHO_RE);
-    if (m) return handleEcho(m[2], m[1], "telepatia");
+    if (m) return handleEcho(m[2], m[1], "telepatia", line);
 
     m = line.match(TELEPATHY_REMOTE_RE);
     if (m) {
       const gen = trimEdges(m[1]);
       const cands = findByGenitive(gen);
       const sender = cands.length === 1 ? cands[0].name : gen;
-      return ingestIncomingLine(sender, m[2], "telepatia");
+      return ingestIncomingLine(sender, m[2], "telepatia", line);
     }
 
     m = line.match(TELEPATHY_LOCAL_RE);
-    if (m) return ingestIncomingLine(trimEdges(m[1]), m[2], "telepatia");
+    if (m) return ingestIncomingLine(trimEdges(m[1]), m[2], "telepatia", line);
 
     if (ERR_WHISPER_RE.test(line)) return handleSendError("generic") ? { action: "mask" } : { action: "pass" };
     if (ERR_TELEPATHY_RE.test(line)) return handleSendError("generic") ? { action: "mask" } : { action: "pass" };
