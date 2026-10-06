@@ -386,6 +386,9 @@ export function createArkszeptPanel(opts) {
   let delConfirmEntry = null;
   let menuOpen = false;
   let editOpen = false;
+  // E2/D6 (port dargoth 13): kasowanie kontaktu wymaga potwierdzenia
+  // inline w menu — bez niego kontakt ginie z jednym kliknięciem
+  let removeConfirm = false;
 
   const TTL_PRESETS = [0, 30, 120, 600, 3600];
   const TTL_LABELS = (logic.TTL_LABELS) || {
@@ -449,10 +452,51 @@ export function createArkszeptPanel(opts) {
       mk("edit", "Edytuj kontakt",
         "Zmień dopełniacz, celownik lub nośnik (szept/telepatia)", false,
         () => { editOpen = true; renderEditForm(); });
-      mk("remove", "Usuń kontakt", "Usuń kontakt z listy", false, () => {
-        logic.removeContact(c.name);
-        selectContact(null);
-      });
+      // 1:1 z dargoth 13: najpierw confirm inline (Anuluj/Usuń), kasacja
+      // dopiero po potwierdzeniu
+      if (removeConfirm) {
+        const q = doc.createElement("div");
+        q.className = "remove-confirm";
+        q.textContent = "Usunąć kontakt " + c.name + "?";
+        menuList.appendChild(q);
+        const back = doc.createElement("button");
+        back.type = "button";
+        back.className = "menu-item";
+        back.setAttribute("data-action", "remove-cancel");
+        back.textContent = "Anuluj";
+        back.addEventListener("click", () => {
+          // jak kazda inna akcja menu: zamyka menu (spójność z wrapperem mk)
+          removeConfirm = false;
+          menuOpen = false;
+          menuList.style.display = "none";
+        });
+        menuList.appendChild(back);
+        const yes = doc.createElement("button");
+        yes.type = "button";
+        yes.className = "menu-item menu-danger";
+        yes.setAttribute("data-action", "remove-yes");
+        yes.textContent = "Usuń";
+        yes.addEventListener("click", () => {
+          removeConfirm = false;
+          menuOpen = false;
+          menuList.style.display = "none";
+          logic.removeContact(c.name);
+          // 1:1 z dargoth 13: kasujac aktywny kontakt przelaczamy na
+          // nastepny z listy (a nie na pusty widok)
+          const rest = logic.listContacts();
+          selectContact(rest.length ? rest[0] : null); // listContacts: nazwy
+        });
+        menuList.appendChild(yes);
+      } else {
+        mk("remove", "Usuń kontakt", "Usuń kontakt z listy", false, () => {
+          // zamkniecie menu robi wrapper mk — otwieramy ponownie w trybie
+          // potwierdzenia
+          removeConfirm = true;
+          menuOpen = true;
+          menuList.style.display = "";
+          renderMenu();
+        });
+      }
       if (paired || c.desync) {
         mk("unpair", "Usuń parowanie", "Kasuje klucze szyfrowania po obu stronach",
           false, () => { void runBusy(() => logic.unpair(c.name)); }, "danger");
@@ -528,6 +572,7 @@ export function createArkszeptPanel(opts) {
   });
   menuBtn.addEventListener("click", () => {
     menuOpen = !menuOpen;
+    removeConfirm = false;
     menuList.style.display = menuOpen ? "" : "none";
     if (menuOpen) renderMenu();
   });
@@ -605,6 +650,15 @@ export function createArkszeptPanel(opts) {
 
   body.appendChild(main);
   doc.body.appendChild(host);
+
+  // Klawiatura z panelu NIE wyplywa do klienta gry: przez retargeting
+  // shadow DOM window.onkeydown klienta widzi "brak fokusu w polu" i
+  // kradnie Backspace (skok fokusu do komendy gry) oraz Enter (wysylka
+  // komendy zamiast edycji w panelu). Faza babelkowa na hoscie: po
+  // wewnetrznych handlerach panelu (composer, szukajka), przed dokumentem
+  // i oknem; capture bindow glosowych (wyzej, na dokumencie) bez zmian.
+  host.addEventListener("keydown", (ev) => { ev.stopPropagation(); });
+  host.addEventListener("keyup", (ev) => { ev.stopPropagation(); });
 
   // --- pomocnicze renderowe (port index.ts) ---
   function lastActivity(c) {
@@ -707,6 +761,9 @@ export function createArkszeptPanel(opts) {
 
   // --- historia ---
   function renderHistory() {
+    // decyzja PRZEZ czyszczeniem DOM: scrollHeight po replaceChildren
+    // sklejalby sie do clientHeight i pozycja zawsze wygladalaby jak dol
+    const stickToBottom = hist.scrollHeight - hist.scrollTop - hist.clientHeight <= 48;
     hist.replaceChildren();
     const c = activeContact();
     if (!c) {
@@ -911,7 +968,10 @@ export function createArkszeptPanel(opts) {
     }
     renderVoicePreview();
     renderImagePreview();
-    hist.scrollTop = hist.scrollHeight;
+    // E2/D6 (port dargoth 20/1c): auto-scroll tylko gdy uzytkownik byl
+    // przy dole — render (edycja kontaktu, nowa wiadomosc) nie moze
+    // zabrac recznie ustawionej pozycji scrollu
+    if (stickToBottom) hist.scrollTop = hist.scrollHeight;
   }
 
   // podglad glosowki (UI-v3 pkt 8, port rp renderVosPreview L6372):
@@ -1834,6 +1894,7 @@ export function createArkszeptPanel(opts) {
     imgLast = null;
     activeName = name;
     ttlOpen = false; menuOpen = false; editOpen = false; settingsOpen = false;
+    removeConfirm = false;
     reactPickerFor = null; delConfirmEntry = null; // W7.2: stan per rozmowa
     ttlMenu.style.display = "none";
     menuList.style.display = "none";
