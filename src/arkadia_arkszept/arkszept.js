@@ -8,7 +8,7 @@
   if (typeof Input === 'undefined') return;
 
   var EXT_VERSION  = '1.0.2';
-  var EXT_DATE     = '03-10-2026';
+  var EXT_DATE     = '07-10-2026';
   var UPDATE_URL   = 'https://isithunzi000.github.io/www-arkadia_arkszept/index.json';
 
   var Z_UPDATE = 99999;
