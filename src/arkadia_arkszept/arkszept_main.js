@@ -41,6 +41,15 @@ function depsForPage(onEventFn) {
       try {
         if (pageWindow.Output && Array.isArray(pageWindow.Output.buffer)) {
           pageWindow.Output.buffer.push({ text: ORANGE_ANSI + text + RESET_ANSI, type: "comm" });
+          // Klient www renderuje Output.buffer WYLACZNIE na brzegu
+          // wiadomosci WS (Output.flush_buffer w handlerze socketu).
+          // Notka zszyta z timera/reassemblacji (np. telepatia) popychalaby
+          // bufor poza handlerem i wisialaby niewidoczna do nastepnego
+          // ruchu z serwera — wymuszamy flush (bezwarunkowy, idempotentny;
+          // grzywna to render wczesniej pobranych linii tej samej paczki).
+          if (typeof pageWindow.Output.flush_buffer === "function") {
+            pageWindow.Output.flush_buffer();
+          }
         }
       } catch (e) { /* ignore */ }
     },
