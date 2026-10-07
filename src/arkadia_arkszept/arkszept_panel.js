@@ -1970,6 +1970,10 @@ export function createArkszeptPanel(opts) {
     if (name === "pair") {
       if (payload && payload.name === activeName) renderPairZone();
       renderList();
+      // W5-regresja: akceptacja zmienia canSend (niesparowany -> sparowany),
+      // a koncowy renderAll z runBusy wyslania oferty widzial jeszcze stary
+      // stan — bez odswiezenia composer zostaje zablokowany mimo gotowej sesji
+      updateControls();
       return;
     }
     if (name === "history") {

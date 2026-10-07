@@ -215,3 +215,46 @@ test("panel: zdarzenie history przerysowuje aktywna rozmowe i liste", async () =
   panel.handleEvent("status", { text: "cos sie stalo", kind: "info" });
   assert.equal($(root, ".status").textContent, "cos sie stalo");
 });
+
+test("panel: zdarzenie pair odblokowuje composer aktywnego kontaktu", async () => {
+  // W5-regresja (www): runBusy konczy sie renderAll zanim druga strona
+  // zaakceptuje oferte, wiec ostatnie updateControls widzi stan niesparowany
+  // i composer zostaje zablokowany mimo gotowej sesji; odswiezenie kontrolek
+  // po zdarzeniu pair jest konieczne, bo zaden pozniejszy renderAll nie
+  // nastapi bez dzialania uzytkownika.
+  const A = makeLogic("adal");
+  const B = makeLogic("boria");
+  await tick(); // spare keypair z init
+  A.logic.addContact("Boria", "borii", "borii");
+  B.logic.addContact("Adal", "adala", "adali");
+
+  const dom = makeDom();
+  const panel = createArkszeptPanel({ logic: A.logic, doc: dom.window.document });
+  panel.open();
+  panel.selectContact("Boria");
+  const root = panel._root;
+
+  const pairBtn = $$(root, ".pairzone .pbtn").find((b) => b.textContent === "Sparuj");
+  assert.ok(pairBtn, "przycisk Sparuj widoczny");
+  pairBtn.click(); // runBusy: koncowy renderAll widzi stan PRZED akceptacja
+  await tick();
+  assert.equal(A.logic.getContact("Boria").machine.state, "oczekuje");
+
+  const offerCmd = A.sent[A.sent.length - 1];
+  const offerPayload = offerCmd.slice(offerCmd.lastIndexOf(" ") + 1);
+  await B.logic.onLine("Adal szepcze do ciebie: " + offerPayload);
+  await tick();
+  const r2 = await B.logic.accept("Adal");
+  assert.equal(r2.ok, true);
+  const acceptCmd = B.sent[B.sent.length - 1];
+  const acceptPayload = acceptCmd.slice(acceptCmd.lastIndexOf(" ") + 1);
+  B.logic.onLine("Szepczesz do Adal: " + acceptPayload);
+  await A.logic.onLine("Boria szepcze do ciebie: " + acceptPayload);
+  await tick();
+  assert.equal(A.logic.getContact("Boria").machine.state, "sparowany", "sesja gotowa");
+
+  // main.js: deps.onEvent -> panelRef.handleEvent — symulujemy to samo
+  panel.handleEvent("pair", { name: "Boria" });
+  assert.equal($(root, ".composer textarea").disabled, false, "textarea odblokowana po pair");
+  assert.equal($(root, ".composer button").disabled, false, "wyslij odblokowane po pair");
+});
