@@ -26,8 +26,8 @@ import { execSync } from 'node:child_process';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = join(ROOT, 'src', 'arkadia_arkszept');
-const RELEASE_VER = '1.0.2';
-const ZIP_NAME = 'arkadia_arkszept_1_0_2.zip';
+const RELEASE_VER = '1.0.3';
+const ZIP_NAME = 'arkadia_arkszept_1_0_3.zip';
 const ZIP_PATH = join(ROOT, 'releases', ZIP_NAME);
 
 const manifest = JSON.parse(readFileSync(join(SRC, 'manifest.json'), 'utf8'));

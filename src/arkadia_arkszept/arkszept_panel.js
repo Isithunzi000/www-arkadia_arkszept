@@ -389,6 +389,9 @@ export function createArkszeptPanel(opts) {
   // E2/D6 (port dargoth 13): kasowanie kontaktu wymaga potwierdzenia
   // inline w menu — bez niego kontakt ginie z jednym kliknięciem
   let removeConfirm = false;
+  // E2/D7 (port dargoth 08): WIPE kasuje cala rozmowe u obu stron —
+  // confirm inline w menu (jak removeConfirm), jeden klik nie wystarczy
+  let wipeConfirm = false;
 
   const TTL_PRESETS = [0, 30, 120, 600, 3600];
   const TTL_LABELS = (logic.TTL_LABELS) || {
@@ -444,11 +447,48 @@ export function createArkszeptPanel(opts) {
       mk("settings", "Ustawienia",
         "Automatyczne odtwarzanie, bind nagrywania, tryb PTT", false,
         () => { openSettings(); });
-      // WIPE = szyfrowana ramka: zablokowane bez szyfrowania (U7a, rp)
-      mk("wipe", "Wyczyść u obu stron",
-        encOn ? "Czyści historię rozmowy u Ciebie i u rozmówcy"
-          : "Wymaga włączonego szyfrowania — włącz „Szyfruj szepty”",
-        !encOn, () => { void runBusy(() => logic.wipe(c.name)); });
+      // WIPE = szyfrowana ramka: zablokowane bez szyfrowania (U7a, rp);
+      // E2/D7 (port dargoth 08): kasuje cala rozmowe — najpierw confirm
+      // inline w menu (jak przy usuwaniu kontaktu)
+      if (wipeConfirm) {
+        const q = doc.createElement("div");
+        q.className = "remove-confirm";
+        q.textContent = "Wyczyścić rozmowę u obu stron?";
+        menuList.appendChild(q);
+        const back = doc.createElement("button");
+        back.type = "button";
+        back.className = "menu-item";
+        back.setAttribute("data-action", "wipe-cancel");
+        back.textContent = "Anuluj";
+        back.addEventListener("click", () => {
+          wipeConfirm = false;
+          menuOpen = false;
+          menuList.style.display = "none";
+        });
+        menuList.appendChild(back);
+        const yes = doc.createElement("button");
+        yes.type = "button";
+        yes.className = "menu-item menu-danger";
+        yes.setAttribute("data-action", "wipe-yes");
+        yes.textContent = "Tak";
+        yes.addEventListener("click", () => {
+          wipeConfirm = false;
+          menuOpen = false;
+          menuList.style.display = "none";
+          void runBusy(() => logic.wipe(c.name));
+        });
+        menuList.appendChild(yes);
+      } else {
+        mk("wipe", "Wyczyść u obu stron",
+          encOn ? "Czyści historię rozmowy u Ciebie i u rozmówcy"
+            : "Wymaga włączonego szyfrowania — włącz „Szyfruj szepty”",
+          !encOn, () => {
+            wipeConfirm = true;
+            menuOpen = true;
+            menuList.style.display = "";
+            renderMenu();
+          });
+      }
       mk("edit", "Edytuj kontakt",
         "Zmień dopełniacz, celownik lub nośnik (szept/telepatia)", false,
         () => { editOpen = true; renderEditForm(); });
@@ -573,6 +613,7 @@ export function createArkszeptPanel(opts) {
   menuBtn.addEventListener("click", () => {
     menuOpen = !menuOpen;
     removeConfirm = false;
+    wipeConfirm = false;
     menuList.style.display = menuOpen ? "" : "none";
     if (menuOpen) renderMenu();
   });
