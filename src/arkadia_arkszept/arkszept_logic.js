@@ -126,13 +126,13 @@ const SEND_ERROR_MSGS = {
 };
 
 const CTRL_ERROR_MSGS = {
-  del: "Niedoręczono usunięcie: ",
-  wipe: "Niedoręczono wyczyszczenie: ",
-  unpair: "Niedoręczono usunięcie parowania: ",
+  del: "Niedoręczono usunięcie do ",
+  wipe: "Niedoręczono wyczyszczenie do ",
+  unpair: "Niedoręczono usunięcie parowania do ",
   // fala rp 4.0.9/2: pair-offer/pair-accept maja dedykowane galezie
   // handleSendError (rollback maszyny + wpis w historii) — tu zostaje
   // tylko pair-reject
-  "pair-reject": "Niedoręczono odrzucenie parowania: ",
+  "pair-reject": "Niedoręczono odrzucenie parowania do ",
 };
 
 // --- pomocnicze czyste (1:1 z index.ts) ---
@@ -576,11 +576,11 @@ export function createArkszeptLogic(deps) {
       }
       if (meta.kind === "mc-del-leg") {
         // C2: brak echa DELETE nogi — noga nietknięta, status + retry
-        setStatus("Niedoręczono usunięcie: " + (meta.contactName || "?"), "error");
+        setStatus("Niedoręczono usunięcie do " + (meta.contactName || "?"), "error");
         if (meta.resolve) meta.resolve(false);
       } else if (meta.kind === "del") {
         setStatus(
-          "Niedoręczono usunięcie: " + (meta.contactName || "?") + " (brak potwierdzenia z serwera)",
+          "Niedoręczono usunięcie do " + (meta.contactName || "?") + " (brak potwierdzenia z serwera)",
           "error"
         );
         if (meta.resolve) meta.resolve(false);
@@ -774,7 +774,7 @@ export function createArkszeptLogic(deps) {
           ts: now(),
           dir: "info",
           kind: "error",
-          text: "Obraz nie dotarł — przekroczony limit wiadomości",
+          text: "Obraz nie dotarł — przekroczono limit wiadomości",
         });
         return;
       }
@@ -957,7 +957,9 @@ export function createArkszeptLogic(deps) {
     stirEntropy("control");
     if (frame.type === "offer" && frame.pub) {
       const r = c.machine.rxOffer(frame.pub, frame.caps);
-      appendHistory(c, { ts: now(), dir: "info", kind: "info", text: "Oferta parowania: " + c.name });
+      appendHistory(c, { ts: now(), dir: "info", kind: "info", text: "Oferta parowania od " + c.name });
+      // B5: widocznosc w oknie gry — bez wskazowki "/arkszept" (logi)
+      printGame(c.name + " zaprasza Cię do tajemniczej rozmowy");
       if (r.crossed && !r.canAccept) {
         appendHistory(c, {
           ts: now(),
@@ -972,6 +974,8 @@ export function createArkszeptLogic(deps) {
     if (frame.type === "accept" && frame.pub && frame.echo) {
       const r = await c.machine.rxAccept(frame.pub, frame.echo, frame.caps);
       if (r.kind === "ignored") return;
+      // B5: widocznosc w oknie gry (strona nadawcy oferty)
+      printGame(c.name + " przyjmuje zaproszenie do tajemniczej rozmowy");
       c.desync = false;
       appendHistory(c, {
         ts: now(),
@@ -980,9 +984,9 @@ export function createArkszeptLogic(deps) {
         text:
           r.kind === "repaired"
             ? "Ponowne parowanie z " + c.name + " — porównaj kod bezpieczeństwa (weryfikacja skasowana)"
-            : "Sparowano: " + c.name + " — porównaj kod bezpieczeństwa",
+            : "Sparowano z " + c.name + " — porównaj kod bezpieczeństwa",
       });
-      setStatus("Sparowano: " + c.name + " — porównaj kod bezpieczeństwa", "success");
+      setStatus("Sparowano z " + c.name + " — porównaj kod bezpieczeństwa", "success");
       emitPair(c.name);
       return;
     }
@@ -1008,7 +1012,7 @@ export function createArkszeptLogic(deps) {
         ts: now(),
         dir: "info",
         kind: "info",
-        text: "Odrzucono ofertę parowania: " + c.name,
+        text: "Odrzucono ofertę parowania przez " + c.name,
       });
       emitPair(c.name);
       return;
@@ -1028,7 +1032,7 @@ export function createArkszeptLogic(deps) {
       // C2: blad gry przy DELETE per noga — NIE ruszamy statusu nogi
       // wysylki (noga zostaje delivered), tylko dedykowany status;
       // retry zostaje dostepny
-      setStatus("Niedoręczono usunięcie: " + contactName, "error");
+      setStatus("Niedoręczono usunięcie do " + contactName, "error");
       if (resolve) resolve(false);
       return true;
     }
@@ -1326,6 +1330,12 @@ export function createArkszeptLogic(deps) {
       return { ok: true };
     }
 
+    if (!c.machine.session.active) {
+      // rp 4.0.9/1: jeden komunikat o stanie nieparowania w calym UI
+      setStatus("Ta rozmowa nie jest jeszcze szyfrowana — kliknij Sparuj", "error");
+      return { ok: false, reason: "Brak aktywnej sesji" };
+    }
+
     const ttlSec = loadTtlSec(c.name);
     const body = new TextEncoder().encode(m);
     let inner;
@@ -1352,7 +1362,7 @@ export function createArkszeptLogic(deps) {
     const msgId = msgIdOfMsgFrame(sealed.frame);
     const result = await sendFrameLines(c, sealed.frame, msgId);
     if (!result.ok) {
-      setStatus("Błąd wysyłki: " + humanizeSealReason(result.reason), "error");
+      setStatus("Nie wysłano: " + humanizeSealReason(result.reason), "error");
       return { ok: false, reason: result.reason };
     }
     stirEntropy("send");
@@ -1419,7 +1429,7 @@ export function createArkszeptLogic(deps) {
       return { ok: false, reason: "Błąd wysyłki w grze" };
     }
     if (!r.ok) {
-      setStatus("Błąd wysyłki: " + humanizeSealReason(r.reason), "error");
+      setStatus("Nie wysłano: " + humanizeSealReason(r.reason), "error");
       return { ok: false, reason: r.reason };
     }
     // deterministyczne potwierdzenie: sukces (historia + printGame) dopiero
@@ -1448,7 +1458,7 @@ export function createArkszeptLogic(deps) {
       return { ok: false, reason: MSG_KEYGEN_FAIL };
     }
     if (!r.ok) {
-      setStatus("Błąd wysyłki: " + humanizeSealReason(r.reason), "error");
+      setStatus("Nie wysłano: " + humanizeSealReason(r.reason), "error");
       return { ok: false, reason: r.reason };
     }
     controlEcho.register(ctlKey("AAA"), { kind: "pair-accept", contactName: c.name });
@@ -1461,7 +1471,7 @@ export function createArkszeptLogic(deps) {
       return { ok: false, reason: "Błąd wysyłki w grze" };
     }
     if (!sent.ok) {
-      setStatus("Błąd wysyłki: " + humanizeSealReason(sent.reason), "error");
+      setStatus("Nie wysłano: " + humanizeSealReason(sent.reason), "error");
       return { ok: false, reason: sent.reason };
     }
     c.desync = false;
@@ -1490,13 +1500,13 @@ export function createArkszeptLogic(deps) {
     lastSentRef = { contactName: c.name, ctrl: "pair-reject" };
     const sent = await sendFrameLines(c, buildPairRejectFrame(), "AAA", "szept");
     // fala rp 4.0.9/2: symetrycznie z pair() — blad gry w trakcie await
-    // (status "Niedoręczono odrzucenie parowania: X" z tabeli)
+    // (status "Niedoręczono odrzucenie parowania do X" z tabeli)
     if (pairCtrlSendFailed) {
       pairCtrlSendFailed = false;
       return { ok: false, reason: "Błąd wysyłki w grze" };
     }
     if (!sent.ok) {
-      setStatus("Błąd wysyłki: " + humanizeSealReason(sent.reason), "error");
+      setStatus("Nie wysłano: " + humanizeSealReason(sent.reason), "error");
       return { ok: false, reason: sent.reason };
     }
     // widocznosc w oknie gry + wpis w historii dopiero w onDelivered echa
@@ -1516,7 +1526,7 @@ export function createArkszeptLogic(deps) {
     lastSentRef = { contactName: c.name, ctrl: "unpair" };
     const sent = await sendFrameLines(c, sealed.frame, "AAA", "szept");
     if (!sent.ok) {
-      setStatus("Błąd wysyłki: " + humanizeSealReason(sent.reason), "error");
+      setStatus("Nie wysłano: " + humanizeSealReason(sent.reason), "error");
       return { ok: false, reason: sent.reason };
     }
     deleteMachineSnapshot(c.name);
@@ -1541,7 +1551,7 @@ export function createArkszeptLogic(deps) {
     const r = c.machine.clickResetNotify();
     const sent = await sendFrameLines(c, r.frame, "AAA", "szept");
     if (!sent.ok) {
-      setStatus("Błąd wysyłki: " + humanizeSealReason(sent.reason), "error");
+      setStatus("Nie wysłano: " + humanizeSealReason(sent.reason), "error");
       return { ok: false, reason: sent.reason };
     }
     c.desync = false;
@@ -1898,7 +1908,7 @@ export function createArkszeptLogic(deps) {
         ts: now(),
         dir: "info",
         kind: "info",
-        text: "wiadomość głosowa pominięta — kolejka odtwarzania pełna (maks. 4 naraz)",
+        text: "Wiadomość głosowa pominięta — kolejka odtwarzania pełna (maks. 4 naraz)",
       });
       return;
     }
@@ -2505,7 +2515,7 @@ export function createArkszeptLogic(deps) {
         void sendFrameLines(c, sealed.frame, msgId).then((r) => {
           if (!r.ok) {
             controlEcho.discard(ctlKey(msgId));
-            setStatus("Niedoręczono usunięcie: " + c.name, "error");
+            setStatus("Niedoręczono usunięcie do " + c.name, "error");
             finish(false);
           }
         });
@@ -2553,7 +2563,7 @@ export function createArkszeptLogic(deps) {
         void sendFrameLines(rc, sealed.frame, msgId).then((r) => {
           if (!r.ok) {
             controlEcho.discard(ctlKey(msgId));
-            setStatus("Niedoręczono usunięcie: " + rc.name, "error");
+            setStatus("Niedoręczono usunięcie do " + rc.name, "error");
             finish(false);
           }
         });

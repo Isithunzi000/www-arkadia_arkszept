@@ -40,8 +40,8 @@ test('fala D: CTRL_ERROR_MSGS kompletne + gałąź ctrl w handleSendError', () =
   const i = SRC.indexOf('const CTRL_ERROR_MSGS');
   assert.ok(i >= 0, 'brak CTRL_ERROR_MSGS');
   const decl = SRC.slice(i, i + 500);
-  for (const frag of ['Niedoręczono usunięcie: ', 'Niedoręczono wyczyszczenie: ',
-    'Niedoręczono usunięcie parowania: ']) {
+  for (const frag of ['Niedoręczono usunięcie do ', 'Niedoręczono wyczyszczenie do ',
+    'Niedoręczono usunięcie parowania do ']) {
     assert.ok(decl.includes(frag), `CTRL_ERROR_MSGS bez „${frag}”`);
   }
   assert.ok(SRC.includes('if (ctrl && CTRL_ERROR_MSGS[ctrl])'),

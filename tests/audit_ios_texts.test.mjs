@@ -61,7 +61,7 @@ test('A2: statusy błędów IoS w logice — po ludzku, 1:1 z rp', () => {
 test('A3: limit wiadomości (I1) — jedno brzmienie błędu w obu ścieżkach', () => {
   // rp L1360 (dispatchInner, gałąź image przy przekroczeniu 6 linii)
   assert.ok(
-    logic.includes('Obraz nie dotarł — przekroczony limit wiadomości'),
+    logic.includes('Obraz nie dotarł — przekroczono limit wiadomości'),
     'komunikat I1 1:1 z rp'
   );
 });

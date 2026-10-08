@@ -66,7 +66,7 @@ async function makePaired() {
   const v1 = await deliver(offerCmd, B.logic, "Adal", "Adal szepcze do ciebie: <P>");
   assert.equal(v1.action, "mask", "szyfrogram oferty znika u odbiorcy");
   assert.ok(
-    B.logic.getContact("Adal").history.some((e) => e.text === "Oferta parowania: Adal"),
+    B.logic.getContact("Adal").history.some((e) => e.text === "Oferta parowania od Adal"),
     "oferta w historii B"
   );
 

@@ -582,7 +582,7 @@ export function createArkszeptPanel(opts) {
       logic.setBearer(c.name, b.value);
       editOpen = false;
       editForm.style.display = "none";
-      setStatus("Zapisano kontakt: " + c.name, "success");
+      setStatus("Zapisano formy kontaktu dla " + c.name, "success");
       renderAll();
     });
     editForm.appendChild(save);
@@ -1153,7 +1153,9 @@ export function createArkszeptPanel(opts) {
         void runBusy(() => logic.reject(c.name));
       }));
       const note = doc.createElement("span");
-      note.textContent = "Otrzymano ofertę parowania";
+      // rp 4.0.9/1: jednolita fraza "Oferta parowania od X" (baner dg L3927)
+      note.textContent = "Oferta parowania od " + c.name + " — zaakceptuj, aby ustalić szyfrowane połączenie.";
+      note.title = note.textContent;
       pairzone.appendChild(note);
       return;
     }
@@ -1611,6 +1613,7 @@ export function createArkszeptPanel(opts) {
       o.textContent = opt[1];
       pttSelect.appendChild(o);
     }
+    pttSelect.title = "Tryb przełącznika: naciśnij, aby nagrać, i ponownie, aby zakończyć. PTT: przytrzymaj klawisz i mów — puszczenie kończy nagrywanie";
     pttSelect.value = logic.voicePtt() ? "on" : "off";
     pttSelect.addEventListener("change", () => {
       const on = pttSelect.value === "on";

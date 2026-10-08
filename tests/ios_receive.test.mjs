@@ -146,7 +146,7 @@ test("W6.2: obraz ponad 6 linii (I1) — wpis błędu, zero renderu", async () =
   const e = B.logic.getContact("Adal").history.at(-1);
   assert.equal(e.dir, "info");
   assert.equal(e.kind, "error");
-  assert.match(e.text, /Obraz nie dotarł — przekroczony limit wiadomości/);
+  assert.match(e.text, /Obraz nie dotarł — przekroczono limit wiadomości/);
   assert.equal(
     B.logic.getContact("Adal").history.filter((x) => x.image).length,
     0,
