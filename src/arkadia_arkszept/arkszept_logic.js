@@ -28,6 +28,7 @@ import {
   base32Decode,
   bufferKey,
   buildImageInner,
+  buildPairRejectFrame,
   buildTextTimedInner,
   buildVoiceInner,
   buildWipeHistoryInner,
@@ -130,6 +131,8 @@ const CTRL_ERROR_MSGS = {
   unpair: "Niedoręczono usunięcie parowania: ",
   "pair-offer": "Niedoręczono ofertę parowania: ",
   "pair-accept": "Niedoręczono akceptację parowania: ",
+  // B6 (rp 4.0.4): jawne odrzucenie oferty — dedykowany status atrybucji
+  "pair-reject": "Niedoręczono odrzucenie parowania: ",
 };
 
 // --- pomocnicze czyste (1:1 z index.ts) ---
@@ -931,6 +934,21 @@ export function createArkszeptLogic(deps) {
       });
       emitPair(c.name);
     }
+    if (frame.type === "reject") {
+      // B6 (rp 4.0.4): jawne odrzucenie oferty — kasuje NADAWCĘ jego
+      // oczekującą ofertę; guard anty-spam: bez wiszącej oferty ignorujemy.
+      const r = c.machine.rxReject();
+      if (r.kind === "ignored") return;
+      printGame(c.name + " odrzuca zaproszenie do tajemniczej rozmowy");
+      appendHistory(c, {
+        ts: now(),
+        dir: "info",
+        kind: "info",
+        text: "Odrzucono ofertę parowania: " + c.name,
+      });
+      emitPair(c.name);
+      return;
+    }
   }
 
   // --- kontekstowe bledy wysylki (okno po wlasnej wysylce) 1:1 ---
@@ -1331,6 +1349,37 @@ export function createArkszeptLogic(deps) {
       text: "Sparowano: " + c.name + " — porównaj kod bezpieczeństwa",
     });
     setStatus("Sparowano: " + c.name + " — porównaj kod bezpieczeństwa", "success");
+    emitPair(c.name);
+    return { ok: true };
+  }
+
+  // B6 (rp 4.0.4 doRejectClick): klik "Odrzuć" w banerze oferty — kasuje
+  // ofertę lokalnie i wysyła PAIR_REJECT, żeby nadawca nie czekał w
+  // nieskończoność na akceptację. Odmowa bez oferty przychodzącej.
+  async function reject(name) {
+    const c = typeof name === "string" ? contacts.get(name) : name;
+    if (!c) return { ok: false, reason: "Brak kontaktu" };
+    if (!gateForms(c, "szept", "odrzucenie oferty")) return { ok: false, reason: "Brak form" };
+    const m = c.machine;
+    if (!m.incoming) return { ok: false, reason: "Brak oferty do odrzucenia" };
+    stirEntropy("reject");
+    m.clearIncomingOffer();
+    controlEcho.register(ctlKey("AAA"), { kind: "pair-reject", contactName: c.name });
+    lastSentAt = now();
+    lastSentRef = { contactName: c.name, ctrl: "pair-reject" };
+    const sent = await sendFrameLines(c, buildPairRejectFrame(), "AAA", "szept");
+    if (!sent.ok) {
+      setStatus("Błąd wysyłki: " + humanizeSealReason(sent.reason), "error");
+      return { ok: false, reason: sent.reason };
+    }
+    // B5-style: widoczność w oknie gry po stronie odrzucającego (logi)
+    printGame("Odrzucasz zaproszenie do tajemniczej rozmowy od " + c.name);
+    appendHistory(c, {
+      ts: now(),
+      dir: "info",
+      kind: "info",
+      text: "Odrzucono ofertę parowania: " + c.name,
+    });
     emitPair(c.name);
     return { ok: true };
   }
@@ -2670,6 +2719,7 @@ export function createArkszeptLogic(deps) {
     sendText: sendText,
     pair: pair,
     accept: accept,
+    reject: reject,
     unpair: unpair,
     repair: repair,
     addContact: addContact,

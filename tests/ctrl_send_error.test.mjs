@@ -30,7 +30,7 @@ function fnBody(name) {
 }
 
 test('fala D: wszystkie akcje kontrolne ustawiają ctrl w lastSentRef', () => {
-  for (const ctrl of ['"del"', '"del-leg"', '"wipe"', '"unpair"', '"pair-offer"', '"pair-accept"']) {
+  for (const ctrl of ['"del"', '"del-leg"', '"wipe"', '"unpair"', '"pair-offer"', '"pair-accept"', '"pair-reject"']) {
     assert.ok(SRC.includes('ctrl: ' + ctrl),
       `akcja kontrolna bez ctrl ${ctrl} w lastSentRef`);
   }

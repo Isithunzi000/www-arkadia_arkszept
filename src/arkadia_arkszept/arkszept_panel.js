@@ -1148,6 +1148,10 @@ export function createArkszeptPanel(opts) {
       pairzone.appendChild(mkBtn("primary", "Akceptuj", "Zaakceptuj ofertę parowania", () => {
         void runBusy(() => logic.accept(c.name));
       }));
+      // B6 (rp 4.0.4): jawne odrzucenie — rozmówca dostaje PAIR_REJECT
+      pairzone.appendChild(mkBtn("danger", "Odrzuć", "Odrzucasz ofertę parowania — rozmówca dowie się o odrzuceniu", () => {
+        void runBusy(() => logic.reject(c.name));
+      }));
       const note = doc.createElement("span");
       note.textContent = "Otrzymano ofertę parowania";
       pairzone.appendChild(note);
