@@ -102,7 +102,7 @@ test('__category: avatar→player, sam team→team', () => {
     JSON.parse(JSON.stringify(sb.__arkszept_shim.getObjectsOnLocation())).map((o) => [o.id, o]));
   assert.equal(byId['5'].__category, 'player');
   assert.equal(byId['6'].__category, 'team');
-  assert.equal(byId['8'].__category, '', 'neuter spoza filtra pickera');
+  assert.equal(byId['8'].__category, '', 'neuter — kandydat pickera (filtr W13/B1 odrzuca tylko "player")');
 });
 
 test('ramki Objects przechodzą do oryginalnego parsera (shim tylko podgląda)', () => {

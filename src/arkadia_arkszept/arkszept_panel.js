@@ -19,7 +19,7 @@ const AVATAR_COLORS = [
 ];
 
 import { CODEC_LABELS } from "./vos.js";
-import { REACTION_EMOJIS } from "./wire.js";
+import { REACTION_EMOJIS, sasFromFp8 } from "./wire.js";
 
 function avatarColor(name) {
   let h = 5381;
@@ -183,6 +183,11 @@ export function createArkszeptPanel(opts) {
     .rec b { color: #d95f76; }
     .vos-preview { border: 1px solid #453a7a; border-radius: 8px; background: #1d1a2e;
       padding: 8px; margin: 4px 0; font-size: 12px; display: flex; flex-direction: column; gap: 6px; }
+    .sasview { padding: 14px; text-align: center; display: flex; flex-direction: column;
+      gap: 10px; align-items: center; }
+    .sas-code { font-family: ui-monospace, monospace; font-size: 22px; letter-spacing: 3px;
+      color: #e8ebf0; user-select: all; }
+    .sas-cap { font-size: 12px; color: #9aa2b1; max-width: 320px; }
     .vos-preview h4 { margin: 0; color: #e8ebf0; font-size: 12px; }
     .vos-src, .vos-cut, .vos-meta, .vos-recips, .vos-skipped { font-size: 11px; color: #9aa2b1; }
     .vos-cut { color: #e0a03c; }
@@ -319,6 +324,9 @@ export function createArkszeptPanel(opts) {
   // --- picker odbiorcow (W4-krok 5, port rp 4.0.2 U3 / UI-v3 pkt 7.2):
   // etykieta Do: + checklista Wybranych + auto-select druzyna/lokacja ---
   let pickerOpen = false;
+  // B4/SAS: widok kodu bezpieczenstwa (dg sasViewOpen; luka portu W3 —
+  // widok istnial juz w kotwicy 4.0.2, renderSasView index.ts L3195)
+  let sasOpen = false;
   let mcMode = "current";
   let mcPicked = new Set();
   // 1d: trwala notka po auto-zaznaczeniu z 0 dopasowaniami; kasowana
@@ -814,6 +822,18 @@ export function createArkszeptPanel(opts) {
       hist.appendChild(d);
       return;
     }
+    // B4/SAS (dg renderHistory L3325-3332): otwarty widok SAS zastepuje
+    // historie; warunki jak w dg — sparowany, aktywna sesja, znane fp8
+    if (
+      sasOpen &&
+      c.machine &&
+      c.machine.state === "sparowany" &&
+      c.machine.session.active &&
+      c.machine.fp8
+    ) {
+      renderSasView(c);
+      return;
+    }
     for (const e of c.history) {
       if (e.dir === "info") {
         const d = doc.createElement("div");
@@ -1119,6 +1139,38 @@ export function createArkszeptPanel(opts) {
     hist.appendChild(view);
   }
 
+  // --- B4/SAS: widok kodu bezpieczenstwa (dg renderSasView L3195) ---
+  function renderSasView(c) {
+    const view = doc.createElement("div");
+    view.className = "sasview";
+
+    view.appendChild(mkBtn("", "← Wróć", "Wróć do rozmowy", () => {
+      sasOpen = false;
+      renderAll();
+    }));
+
+    const code = doc.createElement("div");
+    code.className = "sas-code";
+    code.textContent = sasFromFp8(c.machine.fp8);
+    view.appendChild(code);
+
+    const cap = doc.createElement("div");
+    cap.className = "sas-cap";
+    cap.textContent = c.machine.verified
+      ? "Kod bezpieczeństwa zweryfikowany."
+      : "Porównaj kod z rozmówcą poza grą — zgodność potwierdza poufność połączenia.";
+    view.appendChild(cap);
+
+    if (!c.machine.verified) {
+      view.appendChild(mkBtn("primary sas-cta", "Potwierdzam zgodność", "Potwierdź, że kody zgadzają się u obu stron", () => {
+        void runBusy(() => logic.verify(c.name));
+        sasOpen = false;
+        renderAll();
+      }));
+    }
+    hist.appendChild(view);
+  }
+
   // --- strefa parowania ---
   function renderPairZone() {
     pairzone.replaceChildren();
@@ -1128,12 +1180,30 @@ export function createArkszeptPanel(opts) {
     const m = c.machine;
     const state = m ? m.state : "niesparowany";
     if (state === "sparowany") {
-      const ok = doc.createElement("span");
-      ok.className = "ok";
-      ok.textContent = c.desync
-        ? "⚠ Klucze się rozminęły"
-        : "✓ Sparowano — porównaj kod bezpieczeństwa";
-      pairzone.appendChild(ok);
+      if (!c.desync) {
+        // B4 (dg onShieldClick L3855): klik w stan "Sparowano" dziala
+        // jak toggle — otwiera/zamyka widok kodu SAS
+        pairzone.appendChild(mkBtn("ok sas-toggle",
+          "✓ Sparowano — porównaj kod bezpieczeństwa",
+          "Pokaż kod bezpieczeństwa (SAS) — porównaj z rozmówcą poza grą", () => {
+            sasOpen = !sasOpen;
+            if (sasOpen) {
+              settingsOpen = false;
+              ttlOpen = false;
+              ttlMenu.style.display = "none";
+              menuOpen = false;
+              menuList.style.display = "none";
+              editOpen = false;
+              editForm.style.display = "none";
+            }
+            renderAll();
+          }));
+      } else {
+        const ok = doc.createElement("span");
+        ok.className = "ok";
+        ok.textContent = "⚠ Klucze się rozminęły";
+        pairzone.appendChild(ok);
+      }
       if (c.desync) {
         pairzone.appendChild(mkBtn("primary", "Napraw szyfrowanie", "Wyślij RESET_NOTIFY", () => {
           void runBusy(() => logic.repair(c.name));
@@ -1629,6 +1699,58 @@ export function createArkszeptPanel(opts) {
   function onDocKeydown(ev) {
     if (!isOpen) return;
     if (ev.repeat) return; // W3e/G2: powtorzone keydowny ignorowane
+    // B3 (dg onRootKeydown L2236+): Esc zamyka wewnetrzne warstwy od
+    // wierzchu stosu — przed obsluga binda; klient nie zamyka okna na
+    // tym Esc, wiec stopPropagation. Kolejnosc = wierzch stosu; K6:
+    // picker renderuje sie NAD podgladami IoS/VoS — w stosie Esc musi
+    // byc nad nimi (dg L2258-2262). Warstw inline/emoji/help www nie
+    // ma (N/A wg audytu W13).
+    if (ev.code === "Escape" && !bindCapturing) {
+      if (zoomUrl) {
+        closeZoom();
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
+      if (pickerOpen) {
+        pickerOpen = false;
+        renderPicker(); renderDoBtn();
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
+      if (logic.imagePreview && logic.imagePreview()) {
+        logic.imageAbort(); // U5: anulowanie wysylki obrazu
+        renderAll();
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
+      if (logic.voicePreview && (logic.voicePreview() || logic.voiceState().recording)) {
+        logic.voiceAbort(); // U4b: anulowanie wysylki glosowki
+        renderAll();
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
+      if (sasOpen) {
+        sasOpen = false;
+        renderAll();
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
+      if (ttlOpen) {
+        ttlOpen = false;
+        ttlMenu.style.display = "none";
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
+      if (settingsOpen) {
+        settingsOpen = false;
+        renderAll();
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
+      if (menuOpen) {
+        menuOpen = false;
+        menuList.style.display = "none";
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
+      if (editOpen) {
+        editOpen = false;
+        editForm.style.display = "none";
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
+    }
     if (bindCapturing) {
       ev.preventDefault();
       ev.stopPropagation();
@@ -1882,7 +2004,11 @@ export function createArkszeptPanel(opts) {
     locBtn.addEventListener("click", () => {
       const objs = typeof logic.locationPlayers === "function" ? logic.locationPlayers() : [];
       const names = objs
-        .filter((o) => o.__category === "player" || o.__category === "team")
+        // B1 (dg L5062-5067): "__category" === "player" to MY sami; inni
+        // gracze bez druzyny siedza w "rest-noncombat" — bez allowlist;
+        // wybor i tak robia nazwy kontaktow w mcAutoSelect (obcy nie ma
+        // swojego kontaktu = nie zostanie zaznaczony)
+        .filter((o) => o.__category !== "player")
         .map((o) => o.desc || "");
       mcAutoSelect(names, "Lokacja: brak sparowanych kontaktów do zaznaczenia");
     });
@@ -1942,6 +2068,7 @@ export function createArkszeptPanel(opts) {
     imgLast = null;
     activeName = name;
     ttlOpen = false; menuOpen = false; editOpen = false; settingsOpen = false;
+    sasOpen = false; // B4: widok SAS nie przechodzi miedzy rozmowami
     removeConfirm = false;
     reactPickerFor = null; delConfirmEntry = null; // W7.2: stan per rozmowa
     ttlMenu.style.display = "none";

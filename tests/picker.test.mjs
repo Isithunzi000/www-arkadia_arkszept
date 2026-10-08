@@ -215,22 +215,30 @@ test("panel: auto-select drużyna — NIGDY nie wysyła; 0 trafień = notka", as
   assert.ok(!$(root, ".picker-note"), "notka skasowana ręczną zmianą");
 });
 
-test("panel: auto-select lokacja — filtr player/team, dopasowanie po słowie z diakrytykami", async () => {
+test("panel: auto-select lokacja — filtr !== player (dg L5067), dopasowanie po słowie z diakrytykami", async () => {
   const { A } = await setupA();
+  const D = makeLogic("daria");
+  await pairOne(A, D, "Adal", "Daria", "darii", "darii");
   const dom = makeDom();
   const panel = openPanelWith(dom, A.logic, "Boria");
   const root = panel._root;
+  // dg L5062-5067: "__category" === "player" to JA SAM (avatar) — jedyny
+  // wykluczony; stojacy gracz po stronie www ma '' (mapper arkszept.js
+  // nie zna rest-noncombat). Stara allowlist player/team brala siebie
+  // i gubila stojacych graczy — blad portu 1:1, fala W13/B1.
   A.logic.locationPlayers = () => [
-    { desc: "Ćelia stoi przy ognisku", __category: "player" },
+    { desc: "Ćelia stoi przy ognisku", __category: "" }, // stojacy gracz
     { desc: "boria śpi na ziemi", __category: "team" },
-    { desc: "jakiś npc", __category: "" },
+    { desc: "daria siedzi na pniu", __category: "player" }, // ja — wykluczona mimo dopasowania
+    { desc: "jakiś npc", __category: "" }, // kandydat, ale brak zgodnosci imienia
   ];
   $(root, ".do-btn").dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
   await tick();
   $(root, ".pick-location").dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
   await tick();
   const checked = $$(root, ".pick-item input:checked").map((i) => i.parentElement.textContent.trim());
-  assert.deepEqual(checked.sort(), ["Boria", "Celia"], "diakrytyki + słowo + filtr kategorii");
+  assert.deepEqual(checked.sort(), ["Boria", "Celia"],
+    "diakrytyki + slowo + filtr kategorii; Daria (player = ja sam) wykluczona");
 });
 
 test("panel: przełączenie rozmowy resetuje zaznaczenie pickera", async () => {

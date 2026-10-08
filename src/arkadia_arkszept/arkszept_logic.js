@@ -1541,6 +1541,18 @@ export function createArkszeptLogic(deps) {
     return { ok: true };
   }
 
+  // B4/SAS (rp doVerifyClick L4570): uzytkownik potwierdzil zgodnosc
+  // kodu bezpieczenstwa poza gra — flage trzyma maszyna (reset parowania
+  // kasuje ja po obu stronach, wire.js 1:1)
+  function verify(name) {
+    const c = typeof name === "string" ? contacts.get(name) : name;
+    if (!c) return { ok: false, reason: "Brak kontaktu" };
+    c.machine.markVerified();
+    setStatus("Kontakt oznaczony jako zweryfikowany", "success");
+    emitPair(c.name);
+    return { ok: true };
+  }
+
   // "Napraw szyfrowanie": RESET_NOTIFY (jawny) + teardown po stronie
   // wysylajacej — rxResetNotify odbiera u rozmowcy.
   async function repair(name) {
@@ -2001,6 +2013,9 @@ export function createArkszeptLogic(deps) {
     const c = contacts.get(hostName);
     if (!c) return { ok: false, reason: "Brak kontaktu" };
     if (vosRecording || vosPreview) return { ok: false, reason: "Zajęte" };
+    // K2 (dg L7135): nagrywanie/preview VoS wzajemnie rozlaczny z
+    // podgladem IoS — otwarty podglad obrazu przerywamy bez pytania
+    if (iosPreview) imageAbort();
     if (!c.encryptOut) {
       setStatus("Wiadomości głosowe wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
       return { ok: false, reason: "szyfrowanie wyłączone" };
@@ -2344,6 +2359,9 @@ export function createArkszeptLogic(deps) {
   async function imageProcessFile(hostName, bytes, name) {
     const c = contacts.get(hostName);
     if (!c) return { ok: false, reason: "Brak kontaktu" };
+    // K2 (dg L6369/6644): podglad IoS wzajemnie rozlaczny z VoS —
+    // nagrywanie/podglad glosowy przerywamy bez pytania
+    if (vosRecording || vosPreview) voiceAbort();
     if (iosPreview) return { ok: false, reason: "Zajęte" };
     if (!c.encryptOut) {
       setStatus("Obrazy wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
@@ -2853,6 +2871,9 @@ export function createArkszeptLogic(deps) {
     reject: reject,
     unpair: unpair,
     repair: repair,
+    // B4/SAS (rp doVerifyClick): reczne potwierdzenie zgodnosci kodu
+    // bezpieczenstwa — flage verified trzyma maszyna (snapshot 1:1)
+    verify: verify,
     addContact: addContact,
     removeContact: removeContact,
     setBearer: setBearer,
