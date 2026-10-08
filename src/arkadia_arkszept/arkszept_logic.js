@@ -129,9 +129,9 @@ const CTRL_ERROR_MSGS = {
   del: "Niedoręczono usunięcie: ",
   wipe: "Niedoręczono wyczyszczenie: ",
   unpair: "Niedoręczono usunięcie parowania: ",
-  "pair-offer": "Niedoręczono ofertę parowania: ",
-  "pair-accept": "Niedoręczono akceptację parowania: ",
-  // B6 (rp 4.0.4): jawne odrzucenie oferty — dedykowany status atrybucji
+  // fala rp 4.0.9/2: pair-offer/pair-accept maja dedykowane galezie
+  // handleSendError (rollback maszyny + wpis w historii) — tu zostaje
+  // tylko pair-reject
   "pair-reject": "Niedoręczono odrzucenie parowania: ",
 };
 
@@ -520,12 +520,51 @@ export function createArkszeptLogic(deps) {
       } else if (meta.kind === "wipe") {
         setStatus("Wysłano żądanie wyczyszczenia — dostarczono do serwera", "success");
       } else if (meta.kind === "pair-offer") {
-        setStatus("Wysłano ofertę parowania — dostarczono do serwera", "success");
+        // fala rp 4.0.9/2: echo = dopiero teraz wiemy, ze oferta wyszla.
+        // Historia + printGame przeniesione z pair() — bezwarunkowy sukces
+        // po sendFrameLines klamal przy braku celu na lokacji.
+        const host = meta.contactName ? contacts.get(meta.contactName) : null;
+        if (host) {
+          appendHistory(host, {
+            ts: now(),
+            dir: "info",
+            kind: "info",
+            text: "Wysłano ofertę parowania dla " + meta.contactName,
+          });
+          // B5: parowanie widoczne tez w oknie gry — print trafia do logow
+          printGame("Wysłano zaproszenie do tajemniczej rozmowy dla " + meta.contactName);
+          emitHistory(meta.contactName);
+        }
+        setStatus("Wysłano ofertę parowania dla " + (meta.contactName || "?") + " — dostarczono do serwera", "success");
       } else if (meta.kind === "pair-accept") {
-        setStatus(
-          "Sparowano" + (meta.contactName ? ": " + meta.contactName : "") + " — porównaj kod bezpieczeństwa",
-          "success"
-        );
+        // 1e: wersja z imieniem (jak wpis w historii) — wpis przeniesiony
+        // z accept(): sukces dopiero na echo, nie optymistycznie
+        const host = meta.contactName ? contacts.get(meta.contactName) : null;
+        if (host) {
+          appendHistory(host, {
+            ts: now(),
+            dir: "info",
+            kind: "success",
+            text: "Sparowano z " + meta.contactName + " — porównaj kod bezpieczeństwa",
+          });
+          emitHistory(meta.contactName);
+        }
+        setStatus("Sparowano z " + (meta.contactName || "?") + " — porównaj kod bezpieczeństwa", "success");
+      } else if (meta.kind === "pair-reject") {
+        // fala rp 4.0.9/2: widocznosc po stronie odrzucajacego dopiero na
+        // echo (symetria z pair-offer) — printGame przeniesiony z reject()
+        const host = meta.contactName ? contacts.get(meta.contactName) : null;
+        if (host) {
+          appendHistory(host, {
+            ts: now(),
+            dir: "info",
+            kind: "info",
+            text: "Odrzucono ofertę parowania od " + meta.contactName,
+          });
+          printGame("Odrzucasz zaproszenie do tajemniczej rozmowy od " + meta.contactName);
+          emitHistory(meta.contactName);
+        }
+        setStatus("Odrzucono ofertę parowania od " + (meta.contactName || "?") + " — dostarczono do serwera", "info");
       } else {
         setStatus("Żądanie dostarczone do serwera", "success");
       }
@@ -548,14 +587,35 @@ export function createArkszeptLogic(deps) {
       } else if (meta.kind === "wipe") {
         setStatus("Wysłano żądanie wyczyszczenia (brak potwierdzenia z serwera)", "info");
       } else if (meta.kind === "pair-offer") {
-        setStatus("Wysłano ofertę parowania (brak potwierdzenia z serwera)", "info");
+        // fala rp 4.0.9/2: brak echa — oferta moze dojsc, wiec maszyna
+        // zostaje w "oczekuje"; wpis w historii + status z imieniem
+        const host = meta.contactName ? contacts.get(meta.contactName) : null;
+        if (host) {
+          appendHistory(host, {
+            ts: now(),
+            dir: "info",
+            kind: "error",
+            text: "Oferta parowania nie dotarła do " + meta.contactName + " — spróbuj ponownie",
+          });
+          emitHistory(meta.contactName);
+        }
+        setStatus("Wysłano ofertę parowania dla " + (meta.contactName || "?") + " (brak potwierdzenia z serwera)", "info");
       } else if (meta.kind === "pair-accept") {
-        setStatus(
-          "Sparowano" +
-            (meta.contactName ? ": " + meta.contactName : "") +
-            " — porównaj kod bezpieczeństwa (brak potwierdzenia z serwera)",
-          "info"
-        );
+        // maszyna juz zrobila lokalny rekey — bez rollbacku (desync);
+        // wpis kaze ponowic "Sparuj"
+        const host = meta.contactName ? contacts.get(meta.contactName) : null;
+        if (host) {
+          appendHistory(host, {
+            ts: now(),
+            dir: "info",
+            kind: "error",
+            text: "Akceptacja parowania nie dotarła do " + meta.contactName + " — spróbuj ponownie (Sparuj)",
+          });
+          emitHistory(meta.contactName);
+        }
+        setStatus("Sparowano z " + (meta.contactName || "?") + " — porównaj kod bezpieczeństwa (brak potwierdzenia z serwera)", "info");
+      } else if (meta.kind === "pair-reject") {
+        setStatus("Odrzucono ofertę parowania od " + (meta.contactName || "?") + " (brak potwierdzenia z serwera)", "info");
       } else {
         setStatus("Żądanie wysłane (brak potwierdzenia z serwera)", "info");
       }
@@ -570,6 +630,10 @@ export function createArkszeptLogic(deps) {
 
   let lastSentAt = -1e15;
   let lastSentRef = null;
+  // fala rp 4.0.9/2: blad gry ("Szepnij komu co?") moze przyjsc W trakcie
+  // await sendFrameLines — handleSendError robi wtedy rollback/wpis/status,
+  // a pair/accept/reject po await widza te flage i nie nadpisuja sukcesem
+  let pairCtrlSendFailed = false;
 
   function noteSent(contactName, entry, mcLeg) {
     lastSentAt = now();
@@ -968,8 +1032,53 @@ export function createArkszeptLogic(deps) {
       if (resolve) resolve(false);
       return true;
     }
+    // fala rp 4.0.9/2: blad gry przy wysylce oferty ("Szepnij komu co?" =
+    // brak celu na lokacji). Rollback maszyny (symetria rxReject) — inaczej
+    // kontakt wisialby w "oczekuje" po ofercie, ktora w ogole nie wyszla.
+    // Echo "AAA" wyrejestrowane — serwer ramki nie przyjal, timeout echa
+    // nie wolno nadpisac statusu bledu. Flaga pilnuje pair() po await.
+    if (ctrl === "pair-offer") {
+      const c = contacts.get(contactName);
+      if (c) {
+        c.machine.clickPairFailed();
+        appendHistory(c, {
+          ts: now(),
+          dir: "info",
+          kind: "error",
+          text: "Oferta parowania nie dotarła do " + contactName + " — spróbuj ponownie",
+        });
+        emitHistory(contactName);
+        emitPair(contactName);
+      }
+      controlEcho.discard(ctlKey("AAA"));
+      pairCtrlSendFailed = true;
+      setStatus("Oferta parowania nie dotarła do " + contactName + " — spróbuj ponownie", "error");
+      return true;
+    }
+    if (ctrl === "pair-accept") {
+      // BEZ rollbacku maszyny: clickAccept juz zrobil lokalny rekey —
+      // cofniecie stanu zostawiloby lokalnie "sparowany" kontakt bez
+      // wiedzy drugiej strony (desync). Wpis kaze ponowic "Sparuj".
+      const c = contacts.get(contactName);
+      if (c) {
+        appendHistory(c, {
+          ts: now(),
+          dir: "info",
+          kind: "error",
+          text: "Akceptacja parowania nie dotarła do " + contactName + " — spróbuj ponownie (Sparuj)",
+        });
+        emitHistory(contactName);
+      }
+      controlEcho.discard(ctlKey("AAA"));
+      pairCtrlSendFailed = true;
+      setStatus("Akceptacja parowania nie dotarła do " + contactName + " — spróbuj ponownie (Sparuj)", "error");
+      return true;
+    }
     if (ctrl && CTRL_ERROR_MSGS[ctrl]) {
       setStatus(CTRL_ERROR_MSGS[ctrl] + contactName, "error");
+      // fala rp 4.0.9/2: dotyczy tu juz tylko pair-reject — reject()
+      // po await musi wiedziec, zeby nie nadpisac statusu neutralnym
+      if (ctrl.indexOf("pair-") === 0) pairCtrlSendFailed = true;
       if (resolve) resolve(false);
       return true;
     }
@@ -1303,12 +1412,21 @@ export function createArkszeptLogic(deps) {
     lastSentAt = now();
     lastSentRef = { contactName: c.name, ctrl: "pair-offer" };
     const r = await sendFrameLines(c, frame, "AAA", "szept");
+    // fala rp 4.0.9/2: blad gry mogl przyjsc W trakcie await — handleSendError
+    // zrobil rollback maszyny, wpis w historii i status; tu tylko konczymy
+    if (pairCtrlSendFailed) {
+      pairCtrlSendFailed = false;
+      return { ok: false, reason: "Błąd wysyłki w grze" };
+    }
     if (!r.ok) {
       setStatus("Błąd wysyłki: " + humanizeSealReason(r.reason), "error");
       return { ok: false, reason: r.reason };
     }
-    appendHistory(c, { ts: now(), dir: "info", kind: "info", text: "Wysłano ofertę parowania: " + c.name });
-    setStatus("Wysłano ofertę parowania — czekaj na akceptację", "info");
+    // deterministyczne potwierdzenie: sukces (historia + printGame) dopiero
+    // w onDelivered echa — tu tylko status neutralny; przy braku celu na
+    // lokacji gra oddaje "Szepnij komu co?" w trakcie sendFrameLines i zaden
+    // sukces nie moze zostac nadpisany
+    setStatus("Wysyłanie oferty parowania…", "info");
     emitPair(c.name);
     return { ok: true };
   }
@@ -1337,18 +1455,20 @@ export function createArkszeptLogic(deps) {
     lastSentAt = now();
     lastSentRef = { contactName: c.name, ctrl: "pair-accept" };
     const sent = await sendFrameLines(c, r.frame, "AAA", "szept");
+    // fala rp 4.0.9/2: symetrycznie z pair() — blad gry w trakcie await
+    if (pairCtrlSendFailed) {
+      pairCtrlSendFailed = false;
+      return { ok: false, reason: "Błąd wysyłki w grze" };
+    }
     if (!sent.ok) {
       setStatus("Błąd wysyłki: " + humanizeSealReason(sent.reason), "error");
       return { ok: false, reason: sent.reason };
     }
     c.desync = false;
-    appendHistory(c, {
-      ts: now(),
-      dir: "info",
-      kind: "success",
-      text: "Sparowano: " + c.name + " — porównaj kod bezpieczeństwa",
-    });
-    setStatus("Sparowano: " + c.name + " — porównaj kod bezpieczeństwa", "success");
+    // sukces (historia "Sparowano z X") dopiero w onDelivered echa —
+    // tu status neutralny; bez celu na lokacji gra oddaje blad w trakcie
+    // sendFrameLines i handleSendError ustawia wlasny status + wpis
+    setStatus("Wysyłanie akceptacji parowania…", "info");
     emitPair(c.name);
     return { ok: true };
   }
@@ -1364,22 +1484,23 @@ export function createArkszeptLogic(deps) {
     if (!m.incoming) return { ok: false, reason: "Brak oferty do odrzucenia" };
     stirEntropy("reject");
     m.clearIncomingOffer();
+    emitPair(c.name); // baner oferty znika od razu — nie czeka na echo
     controlEcho.register(ctlKey("AAA"), { kind: "pair-reject", contactName: c.name });
     lastSentAt = now();
     lastSentRef = { contactName: c.name, ctrl: "pair-reject" };
     const sent = await sendFrameLines(c, buildPairRejectFrame(), "AAA", "szept");
+    // fala rp 4.0.9/2: symetrycznie z pair() — blad gry w trakcie await
+    // (status "Niedoręczono odrzucenie parowania: X" z tabeli)
+    if (pairCtrlSendFailed) {
+      pairCtrlSendFailed = false;
+      return { ok: false, reason: "Błąd wysyłki w grze" };
+    }
     if (!sent.ok) {
       setStatus("Błąd wysyłki: " + humanizeSealReason(sent.reason), "error");
       return { ok: false, reason: sent.reason };
     }
-    // B5-style: widoczność w oknie gry po stronie odrzucającego (logi)
-    printGame("Odrzucasz zaproszenie do tajemniczej rozmowy od " + c.name);
-    appendHistory(c, {
-      ts: now(),
-      dir: "info",
-      kind: "info",
-      text: "Odrzucono ofertę parowania: " + c.name,
-    });
+    // widocznosc w oknie gry + wpis w historii dopiero w onDelivered echa
+    setStatus("Wysyłanie odrzucenia oferty…", "info");
     emitPair(c.name);
     return { ok: true };
   }
