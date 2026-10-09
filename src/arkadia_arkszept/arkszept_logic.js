@@ -755,6 +755,7 @@ export function createArkszeptLogic(deps) {
           bitstream: r.voice.bitstream,
         },
       };
+      contact.unseenCount += 1; // fala W15: wpis głosowy jak tekst (badge rośnie)
       appendHistory(contact, entry);
       if (contact.desync) {
         contact.desync = false;
@@ -783,6 +784,7 @@ export function createArkszeptLogic(deps) {
         emitPair(contact.name);
       }
       const capI = new TextDecoder().decode(r.image.caption);
+      contact.unseenCount += 1; // fala W15: wpis obrazkowy jak tekst
       appendHistory(contact, {
         ts: now(),
         dir: "in",
@@ -810,6 +812,14 @@ export function createArkszeptLogic(deps) {
         contact.desync = false;
         emitPair(contact.name);
       }
+      // licznik nieprzeczytanych: w Dargothu robi warstwa triggerow
+      // (scroll/active); w www jedynym konsumentem jest panel, wiec
+      // inkrementuje logika przy dostawie, panel zeruje przy wyborze.
+      // Kolejnosc wazna: inkrementacja PRZED appendHistory — emitHistory
+      // w appendHistory synchronie renderuje liste (badge/cprev/sort),
+      // po appendHistory wyliczenie widzialoby jeszcze stary licznik
+      // (fala W15: lista 02/05 RED)
+      contact.unseenCount += 1;
       appendHistory(contact, {
         ts: now(),
         dir: "in",
@@ -819,10 +829,6 @@ export function createArkszeptLogic(deps) {
         counter: counter,
         sessionFp: fp8Hex(contact.machine.fp8),
       });
-      // licznik nieprzeczytanych: w Dargothu robi warstwa triggerow
-      // (scroll/active); w www jedynym konsumentem jest panel, wiec
-      // inkrementuje logika przy dostawie, panel zeruje przy wyborze
-      contact.unseenCount += 1;
       const who = sender !== "" ? sender : contact.name;
       printGame(bearer === "telepatia" ? noticeTelepathy(who) : noticeIncoming(who));
       return;
@@ -1670,6 +1676,16 @@ export function createArkszeptLogic(deps) {
           if (fr && fr.type === "msg") {
             leg.counter = fr.counter;
             leg.sessionFp = fp8Hex(rc.machine.fp8);
+          }
+        } else {
+          // fala W15 (S7, reakcje 06): głosówka 1:1 — własny wpis hosta
+          // dostaje counter+fp epoki jak tekst (cel reakcji i zdalnego
+          // kasowania po stronie hosta; wpis odbiorcy ma te pola już
+          // w ścieżce odbioru)
+          const fr = parseFrame2(sealed.frame);
+          if (fr && fr.type === "msg") {
+            entry.counter = fr.counter;
+            entry.sessionFp = fp8Hex(rc.machine.fp8);
           }
         }
         const msgId = msgIdOfMsgFrame(sealed.frame);
@@ -2885,6 +2901,8 @@ export function createArkszeptLogic(deps) {
     // multicast (W4-krok 4) + zdalne kasowanie (fala D / C2)
     sendMulticast: sendMulticast,
     mcDeleteAll: mcDeleteAll,
+    // fala W15 (S6, multicast 14): kasowanie jednej nogi (host=obiekt kontaktu)
+    mcDeleteLeg: mcDeleteLeg,
     deleteRemote: deleteRemote,
     getContact: (name) => contacts.get(name) || null,
     listContacts: () => Array.from(contacts.keys()),

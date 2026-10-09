@@ -52,6 +52,7 @@ export function createArkszeptPanel(opts) {
   let activeName = null;
   let busy = false;
   let listSearch = "";
+  let emojiPanel = null; // fala W15 (S4): warstwa pickera emoji (jak .picker TTL)
 
   // --- host + shadow ---
   const host = doc.createElement("div");
@@ -137,6 +138,30 @@ export function createArkszeptPanel(opts) {
       border-radius: 5px; padding: 0 14px; font: 12px monospace; cursor: pointer; }
     .composer button:hover:not(:disabled) { background: #5a4ba8; }
     .composer button:disabled, .composer textarea:disabled { opacity: .45; cursor: default; }
+    /* picker emoji (fala W15/S4, port rp 4.0.9) */
+    .emoji-panel { position: fixed; right: 16px; bottom: 90px; width: 240px;
+      background: #1a1e27; border: 1px solid #3a4050; border-radius: 8px;
+      padding: 8px; z-index: 40; box-shadow: 0 4px 16px rgba(0,0,0,.5); }
+    .emoji-search { width: 100%; box-sizing: border-box; background: #0e1015;
+      border: 1px solid #2c313c; border-radius: 5px; color: #d7dae0;
+      font: 12px monospace; padding: 4px 6px; margin-bottom: 6px; outline: none; }
+    .emoji-recent { font: 11px monospace; color: #9aa2b1; margin-bottom: 4px;
+      display: flex; flex-wrap: wrap; gap: 2px; align-items: center; }
+    .emoji-grid { display: flex; flex-wrap: wrap; gap: 2px; }
+    .emoji-item { background: none; border: none; cursor: pointer;
+      font-size: 19px; padding: 3px; border-radius: 4px; line-height: 1; }
+    .emoji-item:hover { background: #2c313c; }
+    /* licznik linii telepatii (fala W15/S5, dg telepatia 05) */
+    .lines-counter { padding: 2px 10px; font: 11px monospace; text-align: right;
+      border-top: 1px solid #2c313c; }
+    .lines-counter.dim { color: #6b7280; }
+    .lines-counter.accent { color: #7c5cff; }
+    .lines-counter.danger { color: #d95f76; }
+    /* kasowanie per noga multicastu (fala W15/S6, multicast 14) */
+    .legs { display: flex; gap: 4px; justify-content: flex-end; padding: 1px 4px; }
+    .leg-del { background: none; border: none; color: #6b7280; cursor: pointer;
+      font: 13px monospace; padding: 0 4px; border-radius: 4px; line-height: 1.2; }
+    .leg-del:hover { color: #d95f76; background: #2c313c; }
     /* picker odbiorcow (W4-krok 5, port rp 4.0.2 U3) */
     .do-btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .picker { padding: 6px 8px; border-top: 1px solid #2c313c; background: #171a21; }
@@ -202,6 +227,7 @@ export function createArkszeptPanel(opts) {
     .img-preview { margin: 6px; padding: 8px; background: #1b1f27;
       border: 1px solid #2c313c; border-radius: 8px; }
     .img-preview h4 { color: #e8ebf0; font-size: 12px; margin-bottom: 6px; }
+    .img-iosnote { color: #9aa2b1; font-size: 10px; margin: 4px 0; }
     .img-pv { max-width: 100%; max-height: 140px; border-radius: 6px;
       display: block; }
     .img-info { color: #8d94a3; font-size: 10px; margin: 4px 0; }
@@ -288,6 +314,34 @@ export function createArkszeptPanel(opts) {
   search.addEventListener("input", () => { listSearch = search.value; renderList(); });
   const clist = doc.createElement("div");
   clist.className = "clist";
+  // fala W15 (lista 06): semantyka listbox + nawigacja strzalkami jak dg
+  // renderContactList (port 1:1 zachowania: strzalki przesuwaja fokus,
+  // Enter aktywuje rozmowe)
+  clist.setAttribute("role", "listbox");
+  clist.addEventListener("keydown", (ev) => {
+    // interaktywne elementy wiersza (mute-toggle) obsluguja klawisz
+    // same; nawigacja dziala z fokusem na wierszu lub na liscie
+    const t = ev.target;
+    if (t && t !== clist && !t.classList.contains("crow")) return;
+    const rows = Array.from(clist.querySelectorAll(".crow"));
+    if (!rows.length) return;
+    const idx = rows.indexOf(t);
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      let next;
+      if (idx < 0) {
+        next = ev.key === "ArrowDown" ? rows[0] : rows[rows.length - 1];
+      } else {
+        const d = ev.key === "ArrowDown" ? 1 : -1;
+        next = rows[(idx + d + rows.length) % rows.length];
+      }
+      next.focus();
+    } else if (ev.key === "Enter" && idx >= 0) {
+      ev.preventDefault();
+      const name = rows[idx].getAttribute("data-name");
+      if (name) selectContact(name);
+    }
+  });
   side.appendChild(search);
   side.appendChild(clist);
   body.appendChild(side);
@@ -552,6 +606,44 @@ export function createArkszeptPanel(opts) {
     }
   }
 
+  // fala W15 (lista 10): dirty guard — porzucenie brudnej formy pyta,
+  // zamiast ciszej gubic edycję (port zachowania dg: pytanie Wróć/Odrzuć)
+  let editRefs = null; // zywe pola ostatnio renderowanej formy
+
+  function editIsDirty() {
+    const c = activeContact();
+    if (!editOpen || !editRefs || !c) return false;
+    return editRefs.g.value.trim() !== (c.genitive || "") ||
+      editRefs.d.value.trim() !== (c.dative || "") ||
+      editRefs.b.value !== (c.bearer || "szept");
+  }
+
+  function showEditGuard(pendingName) {
+    let bar = editForm.querySelector(".edit-guard");
+    if (bar) bar.remove();
+    bar = doc.createElement("div");
+    bar.className = "edit-guard";
+    bar.textContent = "Niezapisane zmiany formy. ";
+    const back = doc.createElement("button");
+    back.type = "button";
+    back.className = "pbtn edit-guard-back";
+    back.textContent = "Wróć";
+    back.addEventListener("click", () => bar.remove());
+    const drop = doc.createElement("button");
+    drop.type = "button";
+    drop.className = "pbtn edit-guard-drop";
+    drop.textContent = "Odrzuć";
+    drop.addEventListener("click", () => {
+      editOpen = false;
+      editForm.style.display = "none";
+      editRefs = null;
+      selectContact(pendingName); // czysto — guard nie zadziała ponownie
+    });
+    bar.appendChild(back);
+    bar.appendChild(drop);
+    editForm.appendChild(bar);
+  }
+
   function renderEditForm() {
     editForm.textContent = "";
     if (!editOpen) { editForm.style.display = "none"; return; }
@@ -581,6 +673,7 @@ export function createArkszeptPanel(opts) {
     const g = mkField("genitive", c.genitive);
     const d = mkField("dative", c.dative);
     const b = mkField("bearer", c.bearer || "szept", "select");
+    editRefs = {g: g, d: d, b: b};
     const save = doc.createElement("button");
     save.type = "button";
     save.className = "pbtn primary edit-save";
@@ -589,6 +682,7 @@ export function createArkszeptPanel(opts) {
       logic.addContact(c.name, g.value, d.value);
       logic.setBearer(c.name, b.value);
       editOpen = false;
+      editRefs = null;
       editForm.style.display = "none";
       setStatus("Zapisano formy kontaktu dla " + c.name, "success");
       renderAll();
@@ -600,6 +694,7 @@ export function createArkszeptPanel(opts) {
     cancel.textContent = "Anuluj";
     cancel.addEventListener("click", () => {
       editOpen = false;
+      editRefs = null;
       editForm.style.display = "none";
     });
     editForm.appendChild(cancel);
@@ -623,7 +718,17 @@ export function createArkszeptPanel(opts) {
     removeConfirm = false;
     wipeConfirm = false;
     menuList.style.display = menuOpen ? "" : "none";
-    if (menuOpen) renderMenu();
+    if (menuOpen) {
+      renderMenu();
+      // fala W15 (permutacje T5): warstwy wzajemnie się wykluczają —
+      // otwarcie menu zamyka picker odbiorców (symetria: togglePicker
+      // zamyka menu); bez tego picker otwarty od zaznaczania odbiorców
+      // przeżywał edycję formy, a klik .do-btn zamykał go zamiast otwierać
+      if (pickerOpen) {
+        pickerOpen = false;
+        renderPicker();
+      }
+    }
   });
 
   const pickerHost = doc.createElement("div");
@@ -666,8 +771,10 @@ export function createArkszeptPanel(opts) {
   imgBtn.className = "tool-btn img-btn";
   imgBtn.textContent = "🖼";
   // W6.7 (rp L7299, U7c): aria-label dla czytników ekranu — przycisk
-  // to ikona bez tekstu; 1:1 z rp
-  imgBtn.setAttribute("aria-label", "Wyślij obraz");
+  // to ikona bez tekstu. fala W15 (S4, kompozer 07): NIE zaczyna się od
+  // "Wyślij" — getByRole name-substring w panelClick('Wyślij') łapałby
+  // też ten przycisk (strict mode violation)
+  imgBtn.setAttribute("aria-label", "Dodaj obraz");
   const imgCd = doc.createElement("span");
   imgCd.className = "img-cd";
   imgBtn.appendChild(imgCd);
@@ -678,8 +785,123 @@ export function createArkszeptPanel(opts) {
   imageInput.style.display = "none";
   composer.appendChild(imgBtn);
   composer.appendChild(imageInput);
+  // --- emoji (fala W15/S4, rp 4.0.9): przycisk pickera w rzedzie narzedzi ---
+  const emojiBtn = doc.createElement("button");
+  emojiBtn.type = "button";
+  emojiBtn.className = "tool-btn emoji-btn";
+  emojiBtn.textContent = "😊";
+  emojiBtn.setAttribute("aria-label", "Wstaw emoji");
+  composer.appendChild(emojiBtn);
   composer.appendChild(sendBtn);
   main.appendChild(composer);
+
+  // --- emoji (fala W15/S4, port rp 4.0.9): dane + picker ---
+  const EMOJIS = [
+    { e: "😀", n: "uśmiech twarz radość" },
+    { e: "😂", n: "śmiech rozbawiony" },
+    { e: "😉", n: "mrugnięcie oczko" },
+    { e: "😘", n: "buziak całus" },
+    { e: "🤔", n: "myślenie zastanawianie" },
+    { e: "😢", n: "płacz smutek" },
+    { e: "😮", n: "zdziwienie" },
+    { e: "❤️", n: "serce miłość" },
+    { e: "🔥", n: "ogień płomień gorąco" },
+    { e: "👍", n: "kciuk super ok" },
+    { e: "👏", n: "brawo oklaski" },
+    { e: "🎉", n: "impreza świętowanie" },
+    { e: "🍺", n: "piwo kufel" },
+    { e: "⚔️", n: "miecze walka" },
+    { e: "🛡️", n: "tarcza obrona" },
+    { e: "🌹", n: "róża kwiat" },
+  ];
+  const EMOJI_RECENT_KEY = "arkszept.emoji.recent.v1";
+  function emojiRecent() {
+    try {
+      const r = JSON.parse(localStorage.getItem(EMOJI_RECENT_KEY) || "[]");
+      return Array.isArray(r) ? r.filter((x) => typeof x === "string") : [];
+    } catch (err) { return []; }
+  }
+  function emojiRemember(ch) {
+    const r = emojiRecent().filter((x) => x !== ch);
+    r.unshift(ch);
+    try { localStorage.setItem(EMOJI_RECENT_KEY, JSON.stringify(r.slice(0, 8))); } catch (err) {}
+  }
+  function closeEmoji() {
+    if (emojiPanel) { emojiPanel.remove(); emojiPanel = null; }
+  }
+  function openEmoji() {
+    if (emojiPanel) { closeEmoji(); return; }
+    const panel = doc.createElement("div");
+    panel.className = "emoji-panel";
+    const search = doc.createElement("input");
+    search.type = "text";
+    search.className = "emoji-search";
+    search.placeholder = "Szukaj emoji…";
+    const recentBox = doc.createElement("div");
+    recentBox.className = "emoji-recent";
+    const grid = doc.createElement("div");
+    grid.className = "emoji-grid";
+    panel.appendChild(search);
+    panel.appendChild(recentBox);
+    panel.appendChild(grid);
+    function emojiItem(ch) {
+      const b = doc.createElement("button");
+      b.type = "button";
+      b.className = "emoji-item";
+      b.textContent = ch;
+      b.title = ch;
+      b.addEventListener("click", () => {
+        // wstawianie NA KURSORZE (kompozer 04): selectionStart/End z pola
+        const s = textarea.selectionStart != null ? textarea.selectionStart : textarea.value.length;
+        const t = textarea.selectionEnd != null ? textarea.selectionEnd : s;
+        textarea.value = textarea.value.slice(0, s) + ch + textarea.value.slice(t);
+        const p = s + ch.length;
+        textarea.focus();
+        textarea.setSelectionRange(p, p);
+        emojiRemember(ch); // ostatnio uzywane (kompozer 06), persist
+        renderEmoji();
+      });
+      return b;
+    }
+    function renderEmoji() {
+      const q = search.value.trim().toLowerCase();
+      recentBox.replaceChildren();
+      if (!q && emojiRecent().length) {
+        const lab = doc.createElement("span");
+        lab.className = "emoji-recent-label";
+        lab.textContent = "Ostatnio: ";
+        recentBox.appendChild(lab);
+        emojiRecent().forEach((ch) => recentBox.appendChild(emojiItem(ch)));
+      }
+      grid.replaceChildren();
+      EMOJIS.filter((it) => !q || it.n.indexOf(q) >= 0 || it.e.indexOf(q) >= 0)
+        .forEach((it) => grid.appendChild(emojiItem(it.e)));
+    }
+    search.addEventListener("input", renderEmoji);
+    renderEmoji();
+    main.appendChild(panel);
+    emojiPanel = panel;
+  }
+  emojiBtn.addEventListener("click", openEmoji);
+
+  // --- licznik linii telepatii (fala W15/S5, dg telepatia 05) ---
+  // nośnik telepatia = protokół 2-liniowy: kompozer pokazuje N/2;
+  // 1/2 dim, 2/2 accent, >2 danger; przy szeptach licznik znikca z DOM
+  const linesCounter = doc.createElement("div");
+  linesCounter.className = "lines-counter";
+  function updateLinesCounter() {
+    const c = activeContact();
+    const tele = !!(c && c.bearer === "telepatia");
+    if (!tele) {
+      if (linesCounter.isConnected) linesCounter.remove();
+      return;
+    }
+    const n = textarea.value ? textarea.value.split("\n").length : 0;
+    linesCounter.textContent = n + "/2";
+    linesCounter.className = "lines-counter " +
+      (n > 2 ? "danger" : n === 2 ? "accent" : "dim");
+    if (!linesCounter.isConnected) main.appendChild(linesCounter);
+  }
 
   // wskaznik nagrywania (rp renderVosRecIndicator + licznik .rec-time)
   const recBar = doc.createElement("div");
@@ -706,7 +928,14 @@ export function createArkszeptPanel(opts) {
   // komendy zamiast edycji w panelu). Faza babelkowa na hoscie: po
   // wewnetrznych handlerach panelu (composer, szukajka), przed dokumentem
   // i oknem; capture bindow glosowych (wyzej, na dokumencie) bez zmian.
-  host.addEventListener("keydown", (ev) => { ev.stopPropagation(); });
+  host.addEventListener("keydown", (ev) => {
+    // fala W15 (S4, kompozer 04/05): Esc zamyka TYLKO warstwe pickera emoji
+    if (ev.key === "Escape" && emojiPanel) {
+      closeEmoji();
+      ev.preventDefault();
+    }
+    ev.stopPropagation();
+  });
   host.addEventListener("keyup", (ev) => { ev.stopPropagation(); });
 
   // --- pomocnicze renderowe (port index.ts) ---
@@ -755,6 +984,28 @@ export function createArkszeptPanel(opts) {
     return activeName ? logic.getContact(activeName) : null;
   }
 
+  // fala W15 (S4, kompozer 06): aktywna rozmowa przywracana po reloadzie
+  // klienta (jak dg — okno wraca z otwartą rozmową); klucz per postac,
+  // konwencja jak w logice (currentCharacter + ':')
+  function activeLsKey() {
+    let ch = "";
+    try { ch = localStorage.getItem("currentCharacter") || ""; } catch (err) {}
+    return (ch ? ch + ":" : "") + "arkszept.panel.active";
+  }
+  function persistActive() {
+    try { localStorage.setItem(activeLsKey(), activeName || ""); } catch (err) {}
+  }
+  function restoreActive() {
+    if (activeName) return;
+    try {
+      const n = localStorage.getItem(activeLsKey());
+      if (n && logic.getContact(n)) {
+        activeName = n;
+        peerName.textContent = escName(n);
+      }
+    } catch (err) {}
+  }
+
   // --- lista kontaktow ---
   function renderList() {
     clist.replaceChildren();
@@ -763,6 +1014,10 @@ export function createArkszeptPanel(opts) {
       if (q && !c.name.toLowerCase().includes(q)) continue;
       const row = doc.createElement("div");
       row.className = "crow" + (c.name === activeName ? " on" : "");
+      row.setAttribute("role", "option");
+      row.setAttribute("data-name", c.name);
+      row.setAttribute("aria-selected", c.name === activeName ? "true" : "false");
+      row.tabIndex = 0;
       const av = doc.createElement("div");
       av.className = "avatar";
       av.style.background = avatarColor(c.name);
@@ -986,6 +1241,29 @@ export function createArkszeptPanel(opts) {
         bub.appendChild(im);
       }
       row.appendChild(bub);
+      // fala W15 (S6, multicast 14): per-noga kasowanie u wybranych
+      // odbiorców (C2) — × na wierszu nogi kasze zdalnie TYLKO tę nogę;
+      // bramki jak mcDeleteLeg (doręczona, nie skasowana, z counterem)
+      if (e.dir === "out" && !e.plain && e.recipients) {
+        const legsRow = doc.createElement("div");
+        legsRow.className = "legs";
+        for (const l of e.recipients) {
+          if (l.status !== "delivered" || l.deleted || l.counter === undefined) continue;
+          const ld = doc.createElement("button");
+          ld.type = "button";
+          ld.className = "leg-del";
+          ld.setAttribute("data-leg", l.name);
+          ld.textContent = "×";
+          ld.title = "Usuń u " + l.name;
+          ld.setAttribute("aria-label", "Usuń u " + l.name);
+          ld.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            void logic.mcDeleteLeg(c, e, l);
+          });
+          legsRow.appendChild(ld);
+        }
+        if (legsRow.childNodes.length) row.appendChild(legsRow);
+      }
       // C3 (rp renderReactionsRow L7231-7248): wiersz agregatu reakcji;
       // wpis grupowy = suma reakcji z nóg (counter+fp per noga z C1)
       let reactItems = e.reactions || [];
@@ -1251,10 +1529,19 @@ export function createArkszeptPanel(opts) {
     const canSend = !!c && !busy && (paired || !encOn);
     sendBtn.disabled = !canSend;
     textarea.disabled = !canSend;
+    // fala W15 (S4, kompozer 11): gate pickera emoji — jak w dg 4.0.9
+    const emojiOk = !!c && !busy && paired && encOn;
+    emojiBtn.disabled = !emojiOk;
+    emojiBtn.title = !c ? "Wybierz kontakt"
+      : busy ? "Poczekaj na zakończenie operacji…"
+      : !paired ? "Emoji wymagają szyfrowania — sparuj kontakt, aby używać"
+      : !encOn ? "Emoji działają tylko przy szyfrowaniu — włącz „Szyfruj szepty”"
+      : "Wstaw emoji";
     // kontrolki (W4-krok 3): stan z kontaktu, jak updateControlsEnabled rp
     encCheck.checked = encOn;
     encCheck.disabled = !c || busy;
     ttlBtn.disabled = !c || !encOn || busy;
+    updateLinesCounter(); // fala W15 (S5): nośnik/kontakt zmienia widoczność licznika
     const sec = c && activeName ? logic.ttlSec(activeName) : null;
     ttlBtn.textContent = "⏱ " + (sec ? (TTL_LABELS[sec] || sec + " s") : "Wyłączone");
     // U7a interlock (rp L2790-2795): TTL to metadane ramki szyfrowanej;
@@ -1479,6 +1766,13 @@ export function createArkszeptPanel(opts) {
       " · jakość " + preview.quality + " · " + preview.lines + " " + linesWord(preview.lines) +
       (preview.sourceName ? " · " + preview.sourceName : "");
     view.appendChild(info);
+
+    // fala W15 (S8, image-onetoone — dg media2 13): IoS zawsze 1:1 —
+    // aktywny picker multicastu jest ignorowany przy wysyłce obrazu
+    const iosNote = doc.createElement("div");
+    iosNote.className = "img-iosnote";
+    iosNote.textContent = "Obraz zawsze leci 1:1 — tylko do bieżącego kontaktu; wybór odbiorców z pickera multicastu jest ignorowany.";
+    view.appendChild(iosNote);
 
     const capRow = doc.createElement("div");
     capRow.className = "img-caprow";
@@ -2058,15 +2352,24 @@ export function createArkszeptPanel(opts) {
       void sendNow();
     }
   });
+  // fala W15 (S5, telepatia licznik): licznik reaguje na wpisywanie
+  textarea.addEventListener("input", updateLinesCounter);
 
   // --- naglowek peer + wybor kontaktu ---
   function selectContact(name) {
+    // fala W15 (lista 10): brudna forma + zmiana rozmowy = pytanie, nie utrata
+    if (editOpen && name !== activeName && editIsDirty()) {
+      showEditGuard(name);
+      return;
+    }
     logic.voiceAbort(); // U4b: przelaczenie rozmowy porzuca nagrywanie/podglad
     logic.imageAbort(); // W6-krok 3: tak samo podglad obrazu
     closeZoom();
+    closeEmoji(); // fala W15 (S4): zmiana rozmowy zamyka picker emoji
     revokePvUrl();
     imgLast = null;
     activeName = name;
+    persistActive(); // fala W15 (S4): rozmowa wraca po reloadzie klienta
     ttlOpen = false; menuOpen = false; editOpen = false; settingsOpen = false;
     sasOpen = false; // B4: widok SAS nie przechodzi miedzy rozmowami
     removeConfirm = false;
@@ -2125,6 +2428,7 @@ export function createArkszeptPanel(opts) {
     if (isOpen) return;
     isOpen = true;
     host.style.display = "";
+    restoreActive(); // fala W15 (S4, kompozer 06): wznawiamy ostatnią rozmowę
     renderAll();
   }
   function close() {
