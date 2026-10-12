@@ -20,6 +20,9 @@ const AVATAR_COLORS = [
 
 import { CODEC_LABELS } from "./vos.js";
 import { REACTION_EMOJIS, sasFromFp8 } from "./wire.js";
+// W18: kuratorski zestaw pickera (sekcje + polskie nazwy) — 1:1 z dg,
+// ktory importuje ten sam plik (dg L64); www mialo lokalna krotka liste
+import { EMOJI_SECTIONS } from "./emoji.js";
 
 function avatarColor(name) {
   let h = 5381;
@@ -166,8 +169,20 @@ export function createArkszeptPanel(opts) {
       align-items: center; flex-wrap: wrap; }
     .pairzone .ok { color: #67b26f; }
     .pairzone .warn { color: #e0a03c; }
+    /* W18 B2 1:1 z dg arkszept-history-wrap (L2754): wrap kotwiczy pill
+       "nowe poniżej" (absolute) bez scrollu — wcześniej chip jako dziecko
+       scrolla znikal po przesunieciu */
+    .hist-wrap { position: relative; flex: 1 1 auto; display: flex;
+      flex-direction: column; min-height: 0; }
     .hist { flex: 1; overflow-y: auto; padding: 8px; display: flex;
       flex-direction: column; gap: 4px; }
+    /* W18 B2 1:1 z dg arkszept-newbelow (L2788-2789) */
+    .newbelow { position: absolute; left: 50%; bottom: 6px;
+      transform: translateX(-50%); display: inline-flex; align-items: center;
+      gap: 4px; background: #7c5cff; color: #14161c; border-radius: 999px;
+      padding: 3px 10px; font-size: 12px; cursor: pointer; }
+    .newbelow-count { background: rgba(0,0,0,0.25); border-radius: 999px;
+      padding: 0 6px; font-size: 11px; }
     .row { display: flex; }
     .row.out { justify-content: flex-end; }
     .bubble { max-width: 85%; padding: 5px 8px; border-radius: 8px;
@@ -199,6 +214,10 @@ export function createArkszeptPanel(opts) {
       font: 12px monospace; padding: 4px 6px; margin-bottom: 6px; outline: none; }
     .emoji-recent { font: 11px monospace; color: #9aa2b1; margin-bottom: 4px;
       display: flex; flex-wrap: wrap; gap: 2px; align-items: center; }
+    /* W18: sekcje kuratorskiego zestawu (dg arkszept-emoji-head/row) */
+    .emoji-head { flex: 0 0 100%; font: 10px monospace; color: #6b7280;
+      margin-top: 4px; }
+    .emoji-row { display: flex; flex-wrap: wrap; gap: 2px; }
     .emoji-grid { display: flex; flex-wrap: wrap; gap: 2px; }
     .emoji-item { background: none; border: none; cursor: pointer;
       font-size: 19px; padding: 3px; border-radius: 4px; line-height: 1; }
@@ -459,9 +478,28 @@ export function createArkszeptPanel(opts) {
   pairzone.className = "pairzone";
   main.appendChild(pairzone);
 
+  // W18 B2 1:1 z dg L7758-7775: historyWrap kotwiczy pill "nowe poniżej"
+  const histWrap = doc.createElement("div");
+  histWrap.className = "hist-wrap";
   const hist = doc.createElement("div");
   hist.className = "hist";
-  main.appendChild(hist);
+  histWrap.appendChild(hist);
+  main.appendChild(histWrap);
+
+  const newBelow = doc.createElement("div");
+  newBelow.className = "newbelow";
+  newBelow.style.display = "none";
+  const newBelowChevron = doc.createElement("span");
+  newBelowChevron.textContent = "v";
+  const newBelowText = doc.createElement("span");
+  newBelowText.textContent = "nowe poniżej";
+  const newBelowCount = doc.createElement("span");
+  newBelowCount.className = "newbelow-count";
+  newBelowCount.textContent = "0";
+  newBelow.appendChild(newBelowChevron);
+  newBelow.appendChild(newBelowText);
+  newBelow.appendChild(newBelowCount);
+  histWrap.appendChild(newBelow);
 
   const statusLine = doc.createElement("div");
   statusLine.className = "status";
@@ -1297,25 +1335,11 @@ export function createArkszeptPanel(opts) {
   main.appendChild(composer);
 
   // --- emoji (fala W15/S4, port rp 4.0.9): dane + picker ---
-  const EMOJIS = [
-    { e: "😀", n: "uśmiech twarz radość" },
-    { e: "😂", n: "śmiech rozbawiony" },
-    { e: "😉", n: "mrugnięcie oczko" },
-    { e: "😘", n: "buziak całus" },
-    { e: "🤔", n: "myślenie zastanawianie" },
-    { e: "😢", n: "płacz smutek" },
-    { e: "😮", n: "zdziwienie" },
-    { e: "❤️", n: "serce miłość" },
-    { e: "🔥", n: "ogień płomień gorąco" },
-    { e: "👍", n: "kciuk super ok" },
-    { e: "👏", n: "brawo oklaski" },
-    { e: "🎉", n: "impreza świętowanie" },
-    { e: "🍺", n: "piwo kufel" },
-    { e: "⚔️", n: "miecze walka" },
-    { e: "🛡️", n: "tarcza obrona" },
-    { e: "🌹", n: "róża kwiat" },
-  ];
-  const EMOJI_RECENT_KEY = "arkszept.emoji.recent.v1";
+  // W18 1:1 z dg L6852-6869: recent pod KLUCZEM DG, max 16; zestaw
+  // emoji = EMOJI_SECTIONS (import z emoji.js) zamiast lokalnej krotkiej
+  // listy — sekcje kuratorskie + pelne polskie nazwy do wyszukiwarki
+  const EMOJI_RECENT_KEY = "arkszept.emoji_recent";
+  const EMOJI_RECENT_MAX = 16;
   function emojiRecent() {
     try {
       const r = JSON.parse(localStorage.getItem(EMOJI_RECENT_KEY) || "[]");
@@ -1323,9 +1347,8 @@ export function createArkszeptPanel(opts) {
     } catch (err) { return []; }
   }
   function emojiRemember(ch) {
-    const r = emojiRecent().filter((x) => x !== ch);
-    r.unshift(ch);
-    try { localStorage.setItem(EMOJI_RECENT_KEY, JSON.stringify(r.slice(0, 8))); } catch (err) {}
+    const r = [ch, ...emojiRecent().filter((x) => x !== ch)].slice(0, EMOJI_RECENT_MAX);
+    try { localStorage.setItem(EMOJI_RECENT_KEY, JSON.stringify(r)); } catch (err) {}
   }
   function closeEmoji() {
     if (emojiPanel) { emojiPanel.remove(); emojiPanel = null; }
@@ -1345,12 +1368,12 @@ export function createArkszeptPanel(opts) {
     panel.appendChild(search);
     panel.appendChild(recentBox);
     panel.appendChild(grid);
-    function emojiItem(ch) {
+    function emojiItem(ch, name) {
       const b = doc.createElement("button");
       b.type = "button";
       b.className = "emoji-item";
       b.textContent = ch;
-      b.title = ch;
+      b.title = name || ch; // W18: dg makeItem(ch, name) — tooltip PL nazwa
       b.addEventListener("click", () => {
         // wstawianie NA KURSORZE (kompozer 04): selectionStart/End z pola
         const s = textarea.selectionStart != null ? textarea.selectionStart : textarea.value.length;
@@ -1365,18 +1388,28 @@ export function createArkszeptPanel(opts) {
       return b;
     }
     function renderEmoji() {
+      // W18 1:1 z dg renderEmojiPanel (L6917-6978): sekcje z naglowkami,
+      // filtrowanie WYLACZNIE po polskiej nazwie (i.name.includes(q))
       const q = search.value.trim().toLowerCase();
       recentBox.replaceChildren();
       if (!q && emojiRecent().length) {
-        const lab = doc.createElement("span");
-        lab.className = "emoji-recent-label";
-        lab.textContent = "Ostatnio: ";
-        recentBox.appendChild(lab);
         emojiRecent().forEach((ch) => recentBox.appendChild(emojiItem(ch)));
       }
       grid.replaceChildren();
-      EMOJIS.filter((it) => !q || it.n.indexOf(q) >= 0 || it.e.indexOf(q) >= 0)
-        .forEach((it) => grid.appendChild(emojiItem(it.e)));
+      for (const section of EMOJI_SECTIONS) {
+        const items = q
+          ? section.items.filter((i) => i.name.toLowerCase().includes(q))
+          : section.items;
+        if (items.length === 0) continue;
+        const head = doc.createElement("div");
+        head.className = "emoji-head";
+        head.textContent = section.name;
+        grid.appendChild(head);
+        const row = doc.createElement("div");
+        row.className = "emoji-row";
+        for (const i of items) row.appendChild(emojiItem(i.ch));
+        grid.appendChild(row);
+      }
     }
     search.addEventListener("input", renderEmoji);
     renderEmoji();
@@ -1569,6 +1602,9 @@ export function createArkszeptPanel(opts) {
     // decyzja PRZEZ czyszczeniem DOM: scrollHeight po replaceChildren
     // sklejalby sie do clientHeight i pozycja zawsze wygladalaby jak dol
     const stickToBottom = hist.scrollHeight - hist.scrollTop - hist.clientHeight <= 48;
+    // W18 B2 (dg appendHistory L3705-3716): render poza dolem NIE moze
+    // zabrac recznie ustawionej pozycji scrollu
+    const prevScroll = hist.scrollTop;
     hist.replaceChildren();
     const c = activeContact();
     if (!c) {
@@ -1831,7 +1867,53 @@ export function createArkszeptPanel(opts) {
     // przy dole — render (edycja kontaktu, nowa wiadomosc) nie moze
     // zabrac recznie ustawionej pozycji scrollu
     if (stickToBottom) hist.scrollTop = hist.scrollHeight;
+    else hist.scrollTop = prevScroll; // W18 B2: poza dolem — pozycja zostaje
   }
+
+  // --- W18 B2: pill "nowe poniżej" (port dg L3617-3761 + L8032-8036) ---
+  function atBottomFn(el) {
+    return el.scrollHeight - el.scrollTop - el.clientHeight <= 48;
+  }
+
+  // 1:1 z dg historyModalOpen (L3737-3746): widoki modalne podmieniaja
+  // strefe historii — pill schowany, scroll nie zeruje unseen
+  function historyModalOpenFn() {
+    const c = activeContact();
+    return settingsOpen || helpOpen || ttlOpen || sasOpen || addOpen || editOpen ||
+      !!(c && ((logic.voicePreview && logic.voicePreview()) ||
+        (logic.imagePreview && logic.imagePreview())));
+  }
+
+  // 1c: pill pokazuje sie tez po zwyklym odsunieciu od dolu (user jest
+  // wyzej i nowe wiadomosci moga przemknac niezauwazone) — wtedy sama
+  // strzalka bez licznika; podczas modali (historia zastapiona) schowany
+  function renderNewBelowFn() {
+    const c = activeContact();
+    const show = !!c && !historyModalOpenFn() &&
+      (c.unseenCount > 0 || !atBottomFn(hist));
+    newBelow.style.display = show ? "inline-flex" : "none";
+    newBelowCount.style.display = c && c.unseenCount > 0 ? "" : "none";
+    if (c && c.unseenCount > 0) newBelowCount.textContent = String(c.unseenCount);
+  }
+
+  // 1:1 z dg onHistoryScroll (L3747-3761): przy KAZDYM evencie scrolla
+  // odswiezamy pill; zejscie na dol zeruje nieprzeczytane (badge listy)
+  function onHistoryScrollFn() {
+    const c = activeContact();
+    if (!c || historyModalOpenFn()) return;
+    renderNewBelowFn();
+    if (atBottomFn(hist)) {
+      c.unseenCount = 0;
+      renderNewBelowFn();
+      renderList();
+    }
+  }
+
+  hist.addEventListener("scroll", onHistoryScrollFn);
+  newBelow.addEventListener("click", () => {
+    hist.scrollTop = hist.scrollHeight;
+    onHistoryScrollFn();
+  });
 
   // podglad glosowki (UI-v3 pkt 8, port rp renderVosPreview L6372):
   // odtwarzacz zdekodowanej wiadomosci, caption z licznikiem bajtow,
@@ -2951,6 +3033,7 @@ export function createArkszeptPanel(opts) {
     renderHistory();
     renderPairZone();
     updateControls();
+    renderNewBelowFn(); // W18 B2 (dg: po kazdym renderze historii)
   }
 
   // --- zdarzenia z logiki (deps.onEvent -> main.js -> tu) ---
@@ -2984,6 +3067,7 @@ export function createArkszeptPanel(opts) {
       // (twardy stop capu) — gate jak przy zdarzeniu contacts (W5.3)
       renderMicGate();
       renderImgGate();
+      renderNewBelowFn(); // W18 B2 (dg appendHistory -> renderNewBelow)
     }
   }
 
