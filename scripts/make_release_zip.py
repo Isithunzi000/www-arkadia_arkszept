@@ -23,6 +23,7 @@ import zipfile
 PKG = "arkadia_arkszept"
 FILES = [
     "arkszept.js",
+    "arkszept_loader.js",
     "arkszept_main.js",
     "arkszept_audio.js",
     "arkszept_ios.js",

@@ -9,6 +9,15 @@
         "https://arkadia.rpg.pl/*"
       ],
       "js": [
+        "arkszept_loader.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://arkadia.rpg.pl/*"
+      ],
+      "js": [
         "arkszept.js"
       ],
       "world": "MAIN",
@@ -22,7 +31,7 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "arkadia_arkszept/*.js"
+        "*.js"
       ],
       "matches": [
         "https://arkadia.rpg.pl/*"
