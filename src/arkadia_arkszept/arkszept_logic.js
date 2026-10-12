@@ -2750,6 +2750,10 @@ export function createArkszeptLogic(deps) {
   }
 
   // --- zarzadzanie kontaktami (dostepne dla UI W3 i testow) ---
+  // W16 1:1 z dargoth confirmAddContact (L5588-5606): addContact jest
+  // CREATE-ONLY — duplikat nie nadpisuje form (nadpisanie = edycja, a ta
+  // jest osobną operacją przez editContact, zeby nie zabijac parowania
+  // przypadkowym zapisem). UI rozpoznaje duplikat po reason "exists".
   function addContact(nameRaw, genitiveRaw, dativeRaw) {
     const name = normalizeName(trimEdges(nameRaw));
     if (!NAME_RE.test(name)) return { ok: false, reason: "Nieprawidłowe imię" };
@@ -2762,15 +2766,41 @@ export function createArkszeptLogic(deps) {
         ? trimEdges(dativeRaw).toLowerCase()
         : "";
     if (contacts.has(name)) {
-      const c = contacts.get(name);
-      c.genitive = genitive;
-      c.dative = dative;
-    } else {
-      contacts.set(name, newContact(name, genitive, dative, "szept"));
+      return { ok: false, reason: "exists", contact: contacts.get(name) };
     }
+    contacts.set(name, newContact(name, genitive, dative, "szept"));
     saveContacts();
     emitContacts();
     return { ok: true, contact: contacts.get(name) };
+  }
+
+  // W16 1:1 z dargoth confirmEditContact (L5612-5627): zapis wyłącznie
+  // dopełniacza i celownika istniejącego kontaktu (mianownik read-only —
+  // maszyna v2 jest snapshotowana pod nazwą).
+  function editContact(nameRaw, genitiveRaw, dativeRaw) {
+    const name = normalizeName(trimEdges(nameRaw));
+    const c = contacts.get(name);
+    if (!c) return { ok: false, reason: "Brak kontaktu" };
+    const genitive = trimEdges(genitiveRaw);
+    const dative = trimEdges(dativeRaw);
+    if (!NAME_RE.test(genitive) || !NAME_RE.test(dative)) {
+      return { ok: false, reason: "Nieprawidłowe formy" };
+    }
+    c.genitive = genitive.toLowerCase();
+    c.dative = dative.toLowerCase();
+    saveContacts();
+    emitContacts();
+    return { ok: true, contact: c };
+  }
+
+  // W16 1:1 z dargoth findContactCi (L2473): wyszukiwanie bez względu na
+  // wielkość liter — duplikat "bartek"/"Bartek" to ten sam kontakt.
+  function findContactCi(nameRaw) {
+    const lc = trimEdges(nameRaw).toLowerCase();
+    for (const c of contacts.values()) {
+      if (c.name.toLowerCase() === lc) return c;
+    }
+    return null;
   }
 
   function removeContact(name) {
@@ -2891,6 +2921,9 @@ export function createArkszeptLogic(deps) {
     // bezpieczenstwa — flage verified trzyma maszyna (snapshot 1:1)
     verify: verify,
     addContact: addContact,
+    editContact: editContact,
+    findContactCi: findContactCi,
+    NAME_RE: NAME_RE,
     removeContact: removeContact,
     setBearer: setBearer,
     setEncryptOut: setEncryptOut,

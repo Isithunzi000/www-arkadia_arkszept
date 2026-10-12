@@ -85,6 +85,38 @@ export function createArkszeptPanel(opts) {
       border: 1px solid #2c313c; border-radius: 5px; color: #d7dae0;
       font: 12px monospace; outline: none; }
     .clist { flex: 1; overflow-y: auto; }
+    /* W16 1:1 z dargoth arkszept-list-foot (U2): stopka listy z przyciskiem */
+    /* dodawania (poza menu — U1) i wejściem do ustawień */
+    .lfoot { display: flex; gap: 4px; padding: 6px; border-top: 1px solid #2c313c; }
+    .lfoot button { flex: 1; background: #161a21; border: 1px solid #2c313c;
+      border-radius: 5px; color: #c9ced8; font: 11px monospace; padding: 4px 2px;
+      cursor: pointer; }
+    .lfoot button:hover { background: #20242e; color: #fff; }
+    .lfoot .gear-btn { flex: 0 0 26px; }
+    /* W16 1:1 z dargoth arkszept-add: formularz dodawania/edycji kontaktu */
+    /* (pola + Dodaj/Anuluj lub Zapisz/Anuluj) z komunikatem walidacji */
+    .add-form, .edit-form { display: flex; flex-direction: column; gap: 4px;
+      padding: 6px; border-bottom: 1px solid #2c313c; }
+    .add-form input, .edit-form input { background: #0e1015;
+      border: 1px solid #2c313c; border-radius: 5px; color: #d7dae0;
+      font: 12px monospace; padding: 4px 6px; outline: none; }
+    .add-row { display: flex; gap: 4px; }
+    .add-row button, .edit-row button { background: #161a21;
+      border: 1px solid #2c313c; border-radius: 5px; color: #c9ced8;
+      font: 11px monospace; padding: 3px 8px; cursor: pointer; }
+    .add-row button:hover, .edit-row button:hover { background: #20242e; color: #fff; }
+    .add-ok, .edit-save { border-color: #4b8a5c !important; }
+    .add-err, .edit-err { color: #d95f76; font-size: 11px; }
+    .edit-title { color: #9aa3b2; font-size: 11px; }
+    /* W16 1:1 z dargoth arkszept-inline-guard: pasek pytania o niezapisane */
+    /* zmiany (Zapisz/Odrzuć/Wróć) — doklejany NAD formularzem */
+    .form-guard { display: flex; gap: 4px; align-items: center; flex-wrap: wrap;
+      padding: 4px 6px; background: #232838; border-bottom: 1px solid #2c313c; }
+    .form-guard-text { color: #c9ced8; font-size: 11px; flex: 1; }
+    .form-guard button { background: #161a21; border: 1px solid #2c313c;
+      border-radius: 5px; color: #c9ced8; font: 11px monospace; padding: 2px 6px;
+      cursor: pointer; }
+    .form-guard button:hover { background: #20242e; color: #fff; }
     .crow { display: flex; gap: 6px; align-items: center; padding: 6px 8px;
       cursor: pointer; border-left: 3px solid transparent; }
     .crow:hover { background: #1b1f27; }
@@ -344,6 +376,36 @@ export function createArkszeptPanel(opts) {
   });
   side.appendChild(search);
   side.appendChild(clist);
+
+  // W16 1:1 z dargoth U1/U2 (index.ts L7643-7685): stala stopka listy =
+  // [+ Dodaj kontakt] poza menu + [⚙ Ustawienia] (toggle — ponowny klik
+  // zamyka ustawienia, jak W3b w dg).
+  const listFoot = doc.createElement("div");
+  listFoot.className = "lfoot";
+  const addBtn = doc.createElement("button");
+  addBtn.type = "button";
+  addBtn.className = "add-btn";
+  addBtn.textContent = "+ Dodaj kontakt";
+  addBtn.addEventListener("click", () => {
+    openAddForm();
+  });
+  const gearBtn = doc.createElement("button");
+  gearBtn.type = "button";
+  gearBtn.className = "gear-btn";
+  gearBtn.textContent = "⚙";
+  gearBtn.title = "Ustawienia";
+  gearBtn.setAttribute("aria-label", "Ustawienia");
+  gearBtn.addEventListener("click", () => {
+    if (settingsOpen) {
+      settingsOpen = false;
+      renderAll();
+    } else {
+      openSettings();
+    }
+  });
+  listFoot.appendChild(addBtn);
+  listFoot.appendChild(gearBtn);
+  side.appendChild(listFoot);
   body.appendChild(side);
 
   // --- prawa kolumna: peer + strefa parowania + historia + kompozer ---
@@ -429,6 +491,12 @@ export function createArkszeptPanel(opts) {
   editForm.className = "edit-form";
   editForm.style.display = "none";
   kontrolki.appendChild(editForm);
+  // W16 1:1 z dargoth buildAddInline: forma dodawania kontaktu — siostrzana
+  // do editForm, w tej samej strefie kontrolek
+  const addForm = doc.createElement("div");
+  addForm.className = "add-form";
+  addForm.style.display = "none";
+  kontrolki.appendChild(addForm);
   main.appendChild(kontrolki);
 
   // widok Ustawienia (W5-krok 3): autoplay globalny + bind nagrywania +
@@ -448,6 +516,9 @@ export function createArkszeptPanel(opts) {
   let delConfirmEntry = null;
   let menuOpen = false;
   let editOpen = false;
+  // W16: forma dodawania (dg inlineMode "add") — stan i pola jak editRefs
+  let addOpen = false;
+  let addRefs = null;
   // E2/D6 (port dargoth 13): kasowanie kontaktu wymaga potwierdzenia
   // inline w menu — bez niego kontakt ginie z jednym kliknięciem
   let removeConfirm = false;
@@ -552,7 +623,7 @@ export function createArkszeptPanel(opts) {
           });
       }
       mk("edit", "Edytuj kontakt",
-        "Zmień dopełniacz, celownik lub nośnik (szept/telepatia)", false,
+        "Zmień dopełniacz lub celownik (np. po zmianie odmiany imienia przez MG)", false,
         () => { editOpen = true; renderEditForm(); });
       // 1:1 z dargoth 13: najpierw confirm inline (Anuluj/Usuń), kasacja
       // dopiero po potwierdzeniu
@@ -606,98 +677,318 @@ export function createArkszeptPanel(opts) {
     }
   }
 
-  // fala W15 (lista 10): dirty guard — porzucenie brudnej formy pyta,
-  // zamiast ciszej gubic edycję (port zachowania dg: pytanie Wróć/Odrzuć)
+  // fala W15 (lista 10) + W16 1:1 z dargoth: dirty guard — porzucenie
+  // brudnej formy pyta, zamiast ciszej gubic edycję. W16: guard
+  // zunifikowany z dg showInlineGuard (L5324-5360) — tekst "Masz
+  // niezapisane zmiany." + Zapisz/Odrzuć/Wróć, wspolny dla dodaj/edytuj.
   let editRefs = null; // zywe pola ostatnio renderowanej formy
 
   function editIsDirty() {
     const c = activeContact();
     if (!editOpen || !editRefs || !c) return false;
     return editRefs.g.value.trim() !== (c.genitive || "") ||
-      editRefs.d.value.trim() !== (c.dative || "") ||
-      editRefs.b.value !== (c.bearer || "szept");
+      editRefs.d.value.trim() !== (c.dative || "");
   }
 
-  function showEditGuard(pendingName) {
-    let bar = editForm.querySelector(".edit-guard");
+  function addIsDirty() {
+    if (!addOpen || !addRefs) return false;
+    return addRefs.n.value !== "" || addRefs.g.value !== "" || addRefs.d.value !== "";
+  }
+
+  // W16 1:1 z dargoth showInlineGuard (L5324): pasek doklejany NAD aktywna
+  // forma (wartosci nietkniete). Zapisz = submit aktywnego formularza +
+  // odlozona akcja; Odrzuć = porzucenie zmian + akcja; Wróć = zostaje.
+  // afterAction = np. przełączenie rozmowy po Odrzuć.
+  let formGuardAction = null;
+
+  function removeFormGuard() {
+    formGuardAction = null;
+    const bar = kontrolki.querySelector(".form-guard");
     if (bar) bar.remove();
-    bar = doc.createElement("div");
-    bar.className = "edit-guard";
-    bar.textContent = "Niezapisane zmiany formy. ";
+  }
+
+  function showFormGuard(afterAction) {
+    formGuardAction = afterAction ?? null;
+    if (kontrolki.querySelector(".form-guard")) return; // pasek juz widoczny
+    const bar = doc.createElement("div");
+    bar.className = "form-guard";
+    const text = doc.createElement("span");
+    text.className = "form-guard-text";
+    text.textContent = "Masz niezapisane zmiany.";
+    const save = doc.createElement("button");
+    save.type = "button";
+    save.className = "form-guard-save";
+    save.textContent = "Zapisz";
+    save.addEventListener("click", () => {
+      const a = formGuardAction;
+      const submit = addOpen ? submitAddForm : submitEditForm;
+      submit();
+      if (!addOpen && !editOpen) {
+        // submit przeszedl (sam zamknal forme) — odlozona akcja
+        formGuardAction = null;
+        if (a) a();
+      } else {
+        // walidacja nie przeszla — forma z bledami zostaje
+        removeFormGuard();
+      }
+    });
+    const discard = doc.createElement("button");
+    discard.type = "button";
+    discard.className = "form-guard-discard";
+    discard.textContent = "Odrzuć";
+    discard.addEventListener("click", () => {
+      const a = formGuardAction;
+      closeAddForm();
+      closeEditForm();
+      removeFormGuard();
+      if (a) a();
+    });
     const back = doc.createElement("button");
     back.type = "button";
-    back.className = "pbtn edit-guard-back";
+    back.className = "form-guard-back";
     back.textContent = "Wróć";
-    back.addEventListener("click", () => bar.remove());
-    const drop = doc.createElement("button");
-    drop.type = "button";
-    drop.className = "pbtn edit-guard-drop";
-    drop.textContent = "Odrzuć";
-    drop.addEventListener("click", () => {
-      editOpen = false;
-      editForm.style.display = "none";
-      editRefs = null;
-      selectContact(pendingName); // czysto — guard nie zadziała ponownie
-    });
+    back.addEventListener("click", () => removeFormGuard());
+    bar.appendChild(text);
+    bar.appendChild(save);
+    bar.appendChild(discard);
     bar.appendChild(back);
-    bar.appendChild(drop);
-    editForm.appendChild(bar);
+    const host = addOpen ? addForm : editForm;
+    host.prepend(bar);
   }
 
+  function closeAddForm() {
+    addOpen = false;
+    addRefs = null;
+    addForm.style.display = "none";
+  }
+
+  function closeEditForm() {
+    editOpen = false;
+    editRefs = null;
+    editForm.style.display = "none";
+  }
+
+  // W16 1:1 z dargoth validateFormFields (L5380-5395): wspolna walidacja
+  // zbiorcza — wypisuje WSZYSTKIE braki i niepoprawne wartosci naraz.
+  function validateFormFields(fields, errEl) {
+    const missing = [];
+    const invalid = [];
+    for (const f of fields) {
+      if (f.value === "") missing.push(f.label);
+      else if (!logic.NAME_RE.test(f.value)) invalid.push(f.label);
+    }
+    if (missing.length === 0 && invalid.length === 0) return true;
+    const parts = [];
+    if (missing.length > 0) parts.push("Uzupełnij: " + missing.join(", "));
+    for (const l of invalid) parts.push(l + ": tylko litery, bez polskich znaków i spacji (a–z)");
+    errEl.textContent = parts.join("; ");
+    errEl.style.display = "";
+    return false;
+  }
+
+  // W16 1:1 z dargoth confirmAddContact (L5588-5606): wszystkie trzy formy
+  // wymagane; duplikat (bez wzgledu na wielkosc liter) = zamkniecie formy,
+  // przełączenie na istniejący kontakt + notka info — bez nadpisania form.
+  function confirmAddContact(rawName, rawGenitive, rawDative, errEl) {
+    const name = rawName.trim();
+    const genitive = rawGenitive.trim();
+    const dative = rawDative.trim();
+    const ok = validateFormFields([
+      { label: "Imię", value: name },
+      { label: "Dopełniacz", value: genitive },
+      { label: "Celownik", value: dative },
+    ], errEl);
+    if (!ok) return false;
+    const existing = logic.findContactCi(name);
+    if (existing) {
+      closeAddForm();
+      selectContact(existing.name);
+      setStatus("Kontakt już jest na liście — przełączono na niego", "info");
+      return true;
+    }
+    const res = logic.addContact(name, genitive, dative);
+    if (!res.ok) {
+      errEl.textContent = res.reason === "Nieprawidłowe imię"
+        ? "Imię: tylko litery, bez polskich znaków i spacji (a–z)"
+        : String(res.reason);
+      errEl.style.display = "";
+      return false;
+    }
+    closeAddForm();
+    selectContact(res.contact.name);
+    setStatus("", "info");
+    return true;
+  }
+
+  function submitAddForm() {
+    if (!addOpen || !addRefs) return;
+    confirmAddContact(addRefs.n.value, addRefs.g.value, addRefs.d.value, addRefs.err);
+  }
+
+  // W16 1:1 z dargoth buildAddInline (L5434-5477): trzy pola, Enter =
+  // submit, Esc z dirty = guard, czysty Esc = Anuluj.
+  function openAddForm() {
+    if ((addOpen && addIsDirty()) || (editOpen && editIsDirty())) {
+      showFormGuard(() => {});
+      return;
+    }
+    closeEditForm();
+    removeFormGuard();
+    addOpen = true;
+    renderAddForm();
+  }
+
+  function renderAddForm() {
+    addForm.textContent = "";
+    if (!addOpen) { addForm.style.display = "none"; return; }
+    addForm.style.display = "";
+    const mkInput = (placeholder) => {
+      const el = doc.createElement("input");
+      el.type = "text";
+      el.className = "add-field";
+      el.placeholder = placeholder;
+      el.autocomplete = "off";
+      addForm.appendChild(el);
+      return el;
+    };
+    const n = mkInput("Imię");
+    const g = mkInput("Dopełniacz (kogo? czego?)");
+    const d = mkInput("Celownik (komu? czemu?)");
+    const row = doc.createElement("div");
+    row.className = "add-row";
+    const ok = doc.createElement("button");
+    ok.type = "button";
+    ok.className = "add-ok";
+    ok.textContent = "Dodaj";
+    const cancel = doc.createElement("button");
+    cancel.type = "button";
+    cancel.className = "add-cancel";
+    cancel.textContent = "Anuluj";
+    row.appendChild(ok);
+    row.appendChild(cancel);
+    addForm.appendChild(row);
+    const err = doc.createElement("div");
+    err.className = "add-err";
+    err.style.display = "none";
+    addForm.appendChild(err);
+    addRefs = {n: n, g: g, d: d, err: err};
+    const onKey = (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        submitAddForm();
+      } else if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (addIsDirty()) showFormGuard(() => {});
+        else closeAddForm();
+      }
+    };
+    ok.addEventListener("click", () => submitAddForm());
+    cancel.addEventListener("click", () => closeAddForm());
+    n.addEventListener("keydown", onKey);
+    g.addEventListener("keydown", onKey);
+    d.addEventListener("keydown", onKey);
+    try {
+      n.focus();
+    } catch {
+      // ignore
+    }
+  }
+
+  function submitEditForm() {
+    if (!editOpen || !editRefs) return;
+    const c = activeContact();
+    if (!c) { closeEditForm(); return; }
+    confirmEditContact(c, editRefs.g.value, editRefs.d.value, editRefs.err);
+  }
+
+  // W16 1:1 z dargoth confirmEditContact (L5612-5627): tylko dopełniacz +
+  // celownik (mianownik read-only), walidacja zbiorcza, notka sukcesu.
+  function confirmEditContact(c, rawGenitive, rawDative, errEl) {
+    const genitive = rawGenitive.trim();
+    const dative = rawDative.trim();
+    const ok = validateFormFields([
+      { label: "Dopełniacz", value: genitive },
+      { label: "Celownik", value: dative },
+    ], errEl);
+    if (!ok) return false;
+    const res = logic.editContact(c.name, genitive, dative);
+    if (!res.ok) {
+      errEl.textContent = String(res.reason);
+      errEl.style.display = "";
+      return false;
+    }
+    closeEditForm();
+    setStatus("Zapisano formy kontaktu dla " + c.name, "success");
+    renderAll();
+    return true;
+  }
+
+  // W16 1:1 z dargoth buildEditInline (L5481-5548): tytul z imieniem
+  // (read-only), dwa pola form, Zapisz/Anuluj, Enter/Esc jak w dodawaniu.
+  // Bez selectu nośnika — nośnik ma osobną kontrolkę w pasku (dg W4, W17).
   function renderEditForm() {
     editForm.textContent = "";
     if (!editOpen) { editForm.style.display = "none"; return; }
     const c = activeContact();
-    if (!c) { editOpen = false; editForm.style.display = "none"; return; }
+    if (!c) { closeEditForm(); return; }
     editForm.style.display = "";
-    const mkField = (field, value, kind) => {
-      let el;
-      if (kind === "select") {
-        el = doc.createElement("select");
-        for (const [v, lab] of [["szept", "szept"], ["telepatia", "telepatia"]]) {
-          const o = doc.createElement("option");
-          o.value = v; o.textContent = lab;
-          if (v === value) o.selected = true;
-          el.appendChild(o);
-        }
-      } else {
-        el = doc.createElement("input");
-        el.type = "text";
-        el.value = value || "";
-        el.placeholder = field;
-      }
-      el.setAttribute("data-field", field);
+    const title = doc.createElement("div");
+    title.className = "edit-title";
+    title.textContent = "Edycja: " + c.name + " (imię bez zmian)";
+    editForm.appendChild(title);
+    const mkInput = (placeholder, value) => {
+      const el = doc.createElement("input");
+      el.type = "text";
+      el.className = "edit-field";
+      el.placeholder = placeholder;
+      el.autocomplete = "off";
+      el.value = value || "";
       editForm.appendChild(el);
       return el;
     };
-    const g = mkField("genitive", c.genitive);
-    const d = mkField("dative", c.dative);
-    const b = mkField("bearer", c.bearer || "szept", "select");
-    editRefs = {g: g, d: d, b: b};
+    const g = mkInput("Dopełniacz (kogo? czego?)", c.genitive);
+    const d = mkInput("Celownik (komu? czemu?)", c.dative);
+    const row = doc.createElement("div");
+    row.className = "edit-row";
     const save = doc.createElement("button");
     save.type = "button";
-    save.className = "pbtn primary edit-save";
+    save.className = "edit-save";
     save.textContent = "Zapisz";
-    save.addEventListener("click", () => {
-      logic.addContact(c.name, g.value, d.value);
-      logic.setBearer(c.name, b.value);
-      editOpen = false;
-      editRefs = null;
-      editForm.style.display = "none";
-      setStatus("Zapisano formy kontaktu dla " + c.name, "success");
-      renderAll();
-    });
-    editForm.appendChild(save);
     const cancel = doc.createElement("button");
     cancel.type = "button";
-    cancel.className = "pbtn edit-cancel";
+    cancel.className = "edit-cancel";
     cancel.textContent = "Anuluj";
-    cancel.addEventListener("click", () => {
-      editOpen = false;
-      editRefs = null;
-      editForm.style.display = "none";
-    });
-    editForm.appendChild(cancel);
+    row.appendChild(save);
+    row.appendChild(cancel);
+    editForm.appendChild(row);
+    const err = doc.createElement("div");
+    err.className = "edit-err";
+    err.style.display = "none";
+    editForm.appendChild(err);
+    editRefs = {g: g, d: d, err: err};
+    const onKey = (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        submitEditForm();
+      } else if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (editIsDirty()) showFormGuard(() => {});
+        else closeEditForm();
+      }
+    };
+    save.addEventListener("click", () => submitEditForm());
+    cancel.addEventListener("click", () => closeEditForm());
+    g.addEventListener("keydown", onKey);
+    d.addEventListener("keydown", onKey);
+    try {
+      g.focus();
+    } catch {
+      // ignore
+    }
   }
 
   encCheck.addEventListener("change", () => {
@@ -2040,8 +2331,14 @@ export function createArkszeptPanel(opts) {
         ev.preventDefault(); ev.stopPropagation(); return;
       }
       if (editOpen) {
-        editOpen = false;
-        editForm.style.display = "none";
+        // W16 1:1 z dargoth: brudna forma + Esc = guard, czysta = zamkniecie
+        if (editIsDirty()) showFormGuard(() => {});
+        else closeEditForm();
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
+      if (addOpen) {
+        if (addIsDirty()) showFormGuard(() => {});
+        else closeAddForm();
         ev.preventDefault(); ev.stopPropagation(); return;
       }
     }
@@ -2357,9 +2654,12 @@ export function createArkszeptPanel(opts) {
 
   // --- naglowek peer + wybor kontaktu ---
   function selectContact(name) {
-    // fala W15 (lista 10): brudna forma + zmiana rozmowy = pytanie, nie utrata
-    if (editOpen && name !== activeName && editIsDirty()) {
-      showEditGuard(name);
+    // fala W15 (lista 10) + W16: brudna forma + zmiana rozmowy = pytanie,
+    // nie utrata; Zapisz submituje i dopiero potem przełącza (jak dg
+    // showInlineGuard z odłożoną akcją), Odrzuć porzuca i przełącza.
+    if (name !== activeName &&
+        ((editOpen && editIsDirty()) || (addOpen && addIsDirty()))) {
+      showFormGuard(() => selectContact(name));
       return;
     }
     logic.voiceAbort(); // U4b: przelaczenie rozmowy porzuca nagrywanie/podglad
@@ -2370,13 +2670,14 @@ export function createArkszeptPanel(opts) {
     imgLast = null;
     activeName = name;
     persistActive(); // fala W15 (S4): rozmowa wraca po reloadzie klienta
-    ttlOpen = false; menuOpen = false; editOpen = false; settingsOpen = false;
+    ttlOpen = false; menuOpen = false; settingsOpen = false;
     sasOpen = false; // B4: widok SAS nie przechodzi miedzy rozmowami
     removeConfirm = false;
     reactPickerFor = null; delConfirmEntry = null; // W7.2: stan per rozmowa
     ttlMenu.style.display = "none";
     menuList.style.display = "none";
-    editForm.style.display = "none";
+    closeAddForm();
+    closeEditForm();
     // U3: zaznaczenie multicastu resetuje sie przy przelaczeniu rozmowy —
     // wysylka zawsze do zestawu widocznego na etykiecie Do:
     pickerOpen = false;
@@ -2389,6 +2690,14 @@ export function createArkszeptPanel(opts) {
     renderAll();
   }
 
+  // W16 1:1 z dargoth L4591: pusta lista kontaktow = notka z droga do
+  // pierwszego kontaktu (przycisk "+ Dodaj kontakt" w stopce listy).
+  function renderEmptyState() {
+    if (logic.listContacts().length === 0) {
+      setStatus("Brak kontaktów — dodaj pierwszy przyciskiem „+ Dodaj kontakt”", "info");
+    }
+  }
+
   function renderAll() {
     renderList();
     renderHistory();
@@ -2399,7 +2708,7 @@ export function createArkszeptPanel(opts) {
   // --- zdarzenia z logiki (deps.onEvent -> main.js -> tu) ---
   function handleEvent(name, payload) {
     if (!isOpen) return;
-    if (name === "contacts") { renderList(); renderMicGate(); renderImgGate(); return; }
+    if (name === "contacts") { renderList(); renderMicGate(); renderImgGate(); renderEmptyState(); return; }
     if (name === "status") {
       statusLine.textContent = (payload && payload.text) || "";
       return;
@@ -2430,6 +2739,7 @@ export function createArkszeptPanel(opts) {
     host.style.display = "";
     restoreActive(); // fala W15 (S4, kompozer 06): wznawiamy ostatnią rozmowę
     renderAll();
+    renderEmptyState(); // W16: notka przy pustej liście też na pierwszym otwarciu
   }
   function close() {
     // www: strona zyje dalej po zamknieciu panelu — puszczamy mikrofon

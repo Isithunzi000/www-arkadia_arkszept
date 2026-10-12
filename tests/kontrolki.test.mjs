@@ -154,23 +154,33 @@ test("panel: pasek kontrolek — szyfruj / TTL / menu ⋮", async () => {
   await tick();
   assert.equal($$$(root, "[data-action]", "wipe").disabled, false, "WIPE odblokowane z szyfrowaniem");
 
-  // Edytuj kontakt: formularz zmienia formy i nośnik
+  // W16 1:1 z dargoth: Edytuj kontakt — forma ma tytuł i dwa pola
+  // (dopełniacz/celownik); nośnik NIE jest w formie (osobna kontrolka
+  // w pasku, dg W4/W17), zapis idzie przez editContact (nie addContact).
   const editItem = $$$$(root);
   editItem.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
   await tick();
-  const g = $(root, ".edit-form [data-field='genitive']");
-  const d = $(root, ".edit-form [data-field='dative']");
-  const b = $(root, ".edit-form [data-field='bearer']");
-  assert.ok(g && d && b, "formularz edycji: genitive/dative/bearer");
+  assert.equal(
+    $(root, ".edit-form .edit-title").textContent,
+    "Edycja: Boria (imię bez zmian)",
+    "tytuł formy edycji 1:1 z dg buildEditInline",
+  );
+  const g = $(root, ".edit-form .edit-field");
+  const d = $(root, ".edit-form .edit-field:nth-of-type(2)");
+  assert.ok(g && d, "formularz edycji: dwa pola form");
+  assert.equal(g.placeholder, "Dopełniacz (kogo? czego?)");
+  assert.equal(d.placeholder, "Celownik (komu? czemu?)");
+  assert.equal($(root, ".edit-form select"), null, "brak selectu nośnika w formie (W16)");
   g.value = "boris";
   d.value = "borisowi";
-  b.value = "telepatia";
   $(root, ".edit-form .edit-save").dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
   await tick();
   const c = logic.getContact("Boria");
   assert.equal(c.genitive, "boris");
   assert.equal(c.dative, "borisowi");
-  assert.equal(c.bearer, "telepatia");
+  // nośnik nadal konfigurowalny — przez logikę (kontrolka w pasku = W17)
+  logic.setBearer("Boria", "telepatia");
+  assert.equal(logic.getContact("Boria").bearer, "telepatia");
 });
 
 // pomocnicze: pierwszy [data-action] o danej wartości

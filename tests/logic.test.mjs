@@ -212,3 +212,52 @@ test("nieprzeczytane: dostawa przychodzaca +1, wysylka zeruje", async () => {
   await B.logic.sendText("Adal", "odpowiedz");
   assert.equal(B.logic.getContact("Adal").unseenCount, 0, "wysylka zeruje licznik");
 });
+
+
+// Fala W16 (2026-10-12): kontakty 1:1 z dargoth — addContact create-only,
+// editContact, findContactCi. Ground truth: index.ts @ dargoth L5588-5606
+// (duplikat = "Kontakt już jest na liście — przełączono na niego",
+// bez nadpisania form), L5612-5627 (confirmEditContact), L2473
+// (findContactCi). RED e2e: www-e2-contacts-form.spec.ts padał 10/11
+// na starym kodzie (forma dodawania nie istniała, addContact nadpisywał).
+test("W16: addContact create-only — duplikat nie nadpisuje form", () => {
+  const A = makeLogic("adal");
+  const r1 = A.logic.addContact("Boria", "borii", "borii");
+  assert.equal(r1.ok, true, "pierwszy zapis ok");
+  const r2 = A.logic.addContact("Boria", "zmiana", "zmiana");
+  assert.equal(r2.ok, false, "duplikat odrzucony");
+  assert.equal(r2.reason, "exists", "powód = exists (UI: przełącz + notka)");
+  const c = A.logic.getContact("Boria");
+  assert.equal(c.genitive, "borii", "formy nietknięte po duplikacie");
+  assert.equal(c.dative, "borii");
+});
+
+test("W16: editContact — zapis form istniejącego kontaktu, mianownik read-only", () => {
+  const A = makeLogic("adal");
+  A.logic.addContact("Boria", "borii", "borii");
+  const r = A.logic.editContact("Boria", "borisia", "borisi");
+  assert.equal(r.ok, true);
+  const c = A.logic.getContact("Boria");
+  assert.equal(c.genitive, "borisia", "dopełniacz zapisany (małe litery)");
+  assert.equal(c.dative, "borisi");
+  const missing = A.logic.editContact("Celia", "celii", "celii");
+  assert.equal(missing.ok, false, "brak kontaktu = odmowa");
+  const bad = A.logic.editContact("Boria", "Bo ris", "borisi");
+  assert.equal(bad.ok, false, "nieprawidłowe znaki = odmowa");
+  assert.equal(A.logic.getContact("Boria").genitive, "borisia", "forma nietknięta po odmowie");
+});
+
+test("W16: findContactCi — dopasowanie bez względu na wielkość liter", () => {
+  const A = makeLogic("adal");
+  A.logic.addContact("Boria", "borii", "borii");
+  assert.equal(A.logic.findContactCi("boria").name, "Boria", "małe litery");
+  assert.equal(A.logic.findContactCi("BORIA").name, "Boria", "wielkie litery");
+  assert.equal(A.logic.findContactCi("Celia"), null, "brak = null");
+});
+
+test("W16: NAME_RE eksportowane dla walidacji zbiorczej formularza", () => {
+  const A = makeLogic("adal");
+  assert.equal(A.logic.NAME_RE.test("Boria"), true);
+  assert.equal(A.logic.NAME_RE.test("Boś"), false, "polskie znaki odrzucone");
+  assert.equal(A.logic.NAME_RE.test("bo ria"), false, "spacje odrzucone");
+});
