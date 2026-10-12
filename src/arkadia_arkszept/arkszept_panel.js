@@ -134,6 +134,26 @@ export function createArkszeptPanel(opts) {
     .peer { padding: 6px 10px; border-bottom: 1px solid #2c313c;
       display: flex; align-items: center; gap: 8px; }
     .peer b { flex: 1; color: #e8ebf0; }
+    /* W17 1:1 z dargoth (L7704-7723): chipy w naglowku — nosnika i TTL */
+    .bearer-chip, .ttl-chip { background: #161a21; border: 1px solid #2c313c;
+      border-radius: 10px; color: #c9ced8; font: 10px monospace;
+      padding: 2px 8px; cursor: pointer; flex: none; }
+    .bearer-chip:hover, .ttl-chip:hover { background: #20242e; color: #fff; }
+    /* W17 1:1 z dargoth renderTtlView/renderHelpView: podwidoki w strefie
+       historii (naglowek ze strzalka + tytul, tresc czytana od gory) */
+    .ttl-view, .help-view { padding: 8px 10px; display: flex;
+      flex-direction: column; gap: 6px; }
+    .ttl-head { display: flex; align-items: center; gap: 8px; }
+    .ttl-view h3, .help-view h3 { margin: 0; color: #e8ebf0; font-size: 13px; }
+    .ttl-back, .help-back { background: #161a21; border: 1px solid #2c313c;
+      border-radius: 5px; color: #c9ced8; cursor: pointer; padding: 2px 8px; }
+    .ttl-note { color: #9aa3b2; font-size: 11px; margin: 0; }
+    .ttl-item { text-align: left; background: #161a21; border: 1px solid #2c313c;
+      border-radius: 5px; color: #c9ced8; font: 12px monospace;
+      padding: 5px 8px; cursor: pointer; }
+    .ttl-item:hover { background: #20242e; }
+    .ttl-item.current { border-color: #7c5cff; color: #fff; }
+    .help-view p { color: #c9ced8; font-size: 12px; line-height: 1.5; margin: 0; }
     .pbtn { background: #2a2f3a; border: 1px solid #3a4150; color: #c9cfda;
       border-radius: 5px; padding: 3px 8px; font: 11px monospace; cursor: pointer; }
     .pbtn:hover:not(:disabled) { background: #343b48; }
@@ -216,7 +236,7 @@ export function createArkszeptPanel(opts) {
       padding: 4px 8px; border-top: 1px solid #2c313c; font: 11px monospace;
       color: #9aa2b1; position: relative; }
     .enc-label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
-    .ttl-menu, .menu-list { position: absolute; right: 8px; bottom: 100%;
+    .menu-list { position: absolute; right: 8px; bottom: 100%;
       background: #1a1d24; border: 1px solid #2c313c; border-radius: 5px;
       display: flex; flex-direction: column; min-width: 160px; z-index: 5;
       box-shadow: 0 -2px 8px rgba(0,0,0,.4); }
@@ -417,6 +437,22 @@ export function createArkszeptPanel(opts) {
   const peerName = doc.createElement("b");
   peerName.textContent = "";
   peer.appendChild(peerName);
+  // W17 1:1 z dargoth U2 (L7704-7723): chip nośnika (zawsze przy kontakcie)
+  // i chip TTL (tylko gdy włączone) w nagłówku, obok imienia
+  const bearerChip = doc.createElement("button");
+  bearerChip.type = "button";
+  bearerChip.className = "bearer-chip";
+  bearerChip.textContent = "Szept ▾";
+  bearerChip.title = "Nośnik wychodzący — kliknij, aby zmienić";
+  bearerChip.setAttribute("aria-haspopup", "menu");
+  bearerChip.setAttribute("aria-expanded", "false");
+  peer.appendChild(bearerChip);
+  const ttlChip = doc.createElement("button");
+  ttlChip.type = "button";
+  ttlChip.className = "ttl-chip";
+  ttlChip.style.display = "none";
+  ttlChip.title = "Znikające wiadomości — kliknij, aby zmienić";
+  peer.appendChild(ttlChip);
   main.appendChild(peer);
 
   const pairzone = doc.createElement("div");
@@ -468,13 +504,20 @@ export function createArkszeptPanel(opts) {
   const ttlBtn = doc.createElement("button");
   ttlBtn.type = "button";
   ttlBtn.className = "pbtn ttl-btn";
-  ttlBtn.textContent = "⏱ Wyłączone";
+  // W17 1:1 z dargoth L7594-7596: ikona ⏱ w pasku narzędzi otwiera widok
+  // presetów (chip z etykietą żyje w nagłówku — renderTtlChip)
+  ttlBtn.textContent = "⏱";
+  ttlBtn.title = "Znikające wiadomości — wybierz czas";
+  ttlBtn.setAttribute("aria-label", "Znikające wiadomości");
   kontrolki.appendChild(ttlBtn);
 
-  const ttlMenu = doc.createElement("div");
-  ttlMenu.className = "ttl-menu";
-  ttlMenu.style.display = "none";
-  kontrolki.appendChild(ttlMenu);
+  // W17 1:1 z dargoth L4121: menu nośnika z chipa — osobny kontener,
+  // wzajemnie rozłączny z menu ⋮ i pickerem odbiorców (U3)
+  const bearerMenu = doc.createElement("div");
+  bearerMenu.className = "bearer-menu menu-list";
+  bearerMenu.style.display = "none";
+  bearerMenu.setAttribute("role", "menu");
+  kontrolki.appendChild(bearerMenu);
 
   const menuBtn = doc.createElement("button");
   menuBtn.type = "button";
@@ -510,6 +553,10 @@ export function createArkszeptPanel(opts) {
   main.appendChild(settingsView);
 
   let ttlOpen = false;
+  // W17 1:1 z dargoth: widok Pomocy w strefie historii (helpOpen) i menu
+  // nośnika z chipa (bearerMenuOpen)
+  let helpOpen = false;
+  let bearerMenuOpen = false;
   // W7.2: stan UI reakcji i kasowania (rp reactPickerFor L7138,
   // delConfirmEntry L3806) — reset przy zmianie rozmówcy jak ttlOpen
   let reactPickerFor = null;
@@ -531,26 +578,153 @@ export function createArkszeptPanel(opts) {
     0: "Wyłączone", 30: "30 sekund", 120: "2 minuty", 600: "10 minut", 3600: "1 godzina",
   };
 
-  function renderTtlMenu() {
-    ttlMenu.textContent = "";
-    const cur = activeName ? logic.ttlSec(activeName) : null;
+  // W17 1:1 z dargoth openTtlView (L4293-4308): wejścia do widoku TTL =
+  // ikona ⏱ w pasku narzędzi; widok zamyka inne warstwy (U3: picker,
+  // menu nośnika, menu ⋮, SAS, Pomoc, Ustawienia)
+  function openTtlView() {
+    if (!activeContact()) return;
+    settingsOpen = false;
+    helpOpen = false;
+    sasOpen = false;
+    bearerMenuOpen = false;
+    menuOpen = false;
+    pickerOpen = false;
+    renderPicker();
+    logic.voiceAbort(); // U4b: widok TTL porzuca podglad/nagrywanie
+    logic.imageAbort(); // U5: i podglad obrazu
+    ttlOpen = true;
+    renderAll();
+  }
+
+  // W17 1:1 z dargoth renderTtlView (L4311-4361): podwidok "Znikające
+  // wiadomości" w strefie historii — piec sztywnych presetow, zaznaczony
+  // biezacy; zmiana dziala od razu i tylko na wiadomosci wyslane po niej.
+  function renderTtlView(c) {
+    const view = doc.createElement("div");
+    view.className = "ttl-view";
+    const head = doc.createElement("div");
+    head.className = "ttl-head";
+    const back = doc.createElement("button");
+    back.type = "button";
+    back.className = "ttl-back";
+    back.textContent = "←";
+    back.title = "Wróć do rozmowy";
+    back.setAttribute("aria-label", "Wróć do rozmowy");
+    back.addEventListener("click", () => {
+      ttlOpen = false;
+      renderAll();
+    });
+    head.appendChild(back);
+    const h = doc.createElement("h3");
+    h.textContent = "Znikające wiadomości";
+    head.appendChild(h);
+    view.appendChild(head);
+    const note = doc.createElement("p");
+    note.className = "ttl-note";
+    note.textContent = "Nowe wiadomości znikają po wybranym czasie od odczytania.";
+    view.appendChild(note);
+    const current = logic.ttlSec(c.name) ?? 0;
     for (const p of TTL_PRESETS) {
       const b = doc.createElement("button");
       b.type = "button";
-      b.className = "ttl-item" + ((cur === null && p === 0) || cur === p ? " current" : "");
+      b.className = "ttl-item" + (current === p ? " current" : "");
       b.setAttribute("data-ttl", String(p));
+      b.setAttribute("aria-pressed", current === p ? "true" : "false");
+      b.title = p === 0
+        ? "Wiadomości nie znikają"
+        : "Nowe wiadomości znikają po czasie: " + (TTL_LABELS[p] || p + " s").toLowerCase();
       b.textContent = TTL_LABELS[p] || (p + " s");
       b.addEventListener("click", () => {
-        ttlOpen = false;
-        ttlMenu.style.display = "none";
-        if (activeName) {
-          logic.setDisappearing(activeName, p === 0 ? null : p);
-          setStatus(p === 0 ? "Znikające wiadomości wyłączone"
-            : "Znikające wiadomości: " + (TTL_LABELS[p] || p + " s"), "info");
-          renderAll();
-        }
+        logic.setDisappearing(c.name, p === 0 ? null : p);
+        setStatus(p === 0 ? "Znikające wiadomości wyłączone"
+          : "Znikające wiadomości: " + (TTL_LABELS[p] || p + " s"), "info");
+        renderAll();
       });
-      ttlMenu.appendChild(b);
+      view.appendChild(b);
+    }
+    hist.appendChild(view);
+  }
+
+  // W17 1:1 z dargoth renderHelpView (L4259-4290): overlay Pomocy w
+  // strefie historii — bez linkow zewnetrznych; powrot strzalka
+  function renderHelpView() {
+    const view = doc.createElement("div");
+    view.className = "help-view";
+    const back = doc.createElement("button");
+    back.type = "button";
+    back.className = "help-back";
+    back.textContent = "←";
+    back.title = "Wróć do rozmowy";
+    back.setAttribute("aria-label", "Wróć do rozmowy");
+    back.addEventListener("click", () => {
+      helpOpen = false;
+      renderAll();
+    });
+    view.appendChild(back);
+    const h = doc.createElement("h3");
+    h.textContent = "Pomoc";
+    view.appendChild(h);
+    const paras = [
+      "Sparowanie ustala wspólne klucze szyfrowania z rozmówcą. Od tej chwili wiadomości są szyfrowane — serwer gry nie widzi ich treści.",
+      "Kod bezpieczeństwa to 16 cyfr wyliczonych z kluczy obu stron. Porównaj go z rozmówcą poza grą — zgodność kodów potwierdza, że nikt się nie podszywa pod rozmowę.",
+      "„Wyczyść rozmowę” usuwa historię u obu stron. „Usuń parowanie” kasuje klucze — rozmowa przestaje być szyfrowana. „Napraw szyfrowanie” naprawia rozjazd kluczy.",
+    ];
+    for (const p of paras) {
+      const el = doc.createElement("p");
+      el.textContent = p;
+      view.appendChild(el);
+    }
+    hist.appendChild(view);
+  }
+
+  // W17 1:1 z dargoth renderBearerChip (L4763-4775): chip chowany przy
+  // braku kontaktu (nie martwy disabled)
+  function renderBearerChipFn() {
+    const c = activeContact();
+    bearerChip.style.display = c ? "" : "none";
+    if (!c) return;
+    bearerChip.textContent = (c.bearer === "telepatia" ? "Telepatia" : "Szept") + " ▾";
+    bearerChip.disabled = false;
+    bearerChip.setAttribute("aria-expanded", bearerMenuOpen ? "true" : "false");
+  }
+
+  // W17 1:1 z dargoth L4121-4150: menu nośnika z chipa — pozycje
+  // Szept/Telepatia jako menuitemradio; zmiana = notka + odświeżenie
+  function renderBearerMenu() {
+    bearerMenu.textContent = "";
+    const c = activeContact();
+    if (!bearerMenuOpen || !c) { bearerMenu.style.display = "none"; return; }
+    bearerMenu.style.display = "";
+    for (const b of ["szept", "telepatia"]) {
+      const label = b === "szept" ? "Szept" : "Telepatia";
+      const item = doc.createElement("button");
+      item.type = "button";
+      item.className = "menu-item";
+      item.setAttribute("role", "menuitemradio");
+      item.setAttribute("aria-checked", c.bearer === b ? "true" : "false");
+      item.title = "Nośnik wychodzący dla " + c.name + ": " + label.toLowerCase();
+      item.textContent = label;
+      item.addEventListener("click", () => {
+        bearerMenuOpen = false;
+        logic.setBearer(c.name, b);
+        setStatus("Nośnik dla " + c.name + ": " + label.toLowerCase(), "info");
+        renderAll();
+      });
+      bearerMenu.appendChild(item);
+    }
+  }
+
+  // W17 1:1 z dargoth renderTtlChip (L4793-4804): chip w naglowku —
+  // widoczny tylko przy wlaczonym TTL (W3e/G1: przy wył. szyfrowaniu
+  // jawne wiadomosci nie znikaja, chip klamalby)
+  function renderTtlChipFn() {
+    const c = activeContact();
+    const sec = c && c.encryptOut ? logic.ttlSec(c.name) : null;
+    ttlChip.style.display = sec === null ? "none" : "";
+    ttlChip.setAttribute("aria-hidden", sec === null ? "true" : "false");
+    if (sec !== null) {
+      ttlChip.textContent = "⏱ " + (TTL_LABELS[sec] || sec + " s");
+      ttlChip.title = "Znikające wiadomości: " + (TTL_LABELS[sec] || sec + " s") + " — kliknij, aby zmienić";
     }
   }
 
@@ -675,6 +849,15 @@ export function createArkszeptPanel(opts) {
           false, () => { void runBusy(() => logic.unpair(c.name)); }, "danger");
       }
     }
+    // W17 1:1 z dargoth L4247-4252: Pomoc zawsze na końcu menu ⋮
+    mk("help", "Pomoc", "Co daje parowanie, po co kod bezpieczeństwa, jak działają akcje kasujące",
+      false, () => {
+        menuOpen = false;
+        menuList.style.display = "none";
+        settingsOpen = false;
+        helpOpen = true;
+        renderAll();
+      });
   }
 
   // fala W15 (lista 10) + W16 1:1 z dargoth: dirty guard — porzucenie
@@ -938,18 +1121,19 @@ export function createArkszeptPanel(opts) {
     title.className = "edit-title";
     title.textContent = "Edycja: " + c.name + " (imię bez zmian)";
     editForm.appendChild(title);
-    const mkInput = (placeholder, value) => {
+    const mkInput = (placeholder, value, field) => {
       const el = doc.createElement("input");
       el.type = "text";
       el.className = "edit-field";
       el.placeholder = placeholder;
       el.autocomplete = "off";
+      el.setAttribute("data-field", field);
       el.value = value || "";
       editForm.appendChild(el);
       return el;
     };
-    const g = mkInput("Dopełniacz (kogo? czego?)", c.genitive);
-    const d = mkInput("Celownik (komu? czemu?)", c.dative);
+    const g = mkInput("Dopełniacz (kogo? czego?)", c.genitive, "genitive");
+    const d = mkInput("Celownik (komu? czemu?)", c.dative, "dative");
     const row = doc.createElement("div");
     row.className = "edit-row";
     const save = doc.createElement("button");
@@ -1000,9 +1184,35 @@ export function createArkszeptPanel(opts) {
     renderAll();
   });
   ttlBtn.addEventListener("click", () => {
-    ttlOpen = !ttlOpen;
-    ttlMenu.style.display = ttlOpen ? "" : "none";
-    if (ttlOpen) renderTtlMenu();
+    // W17: ikona ⏱ otwiera widok presetów (B4: chip w nagłówku działa
+    // jak toggle — zamknięty widok otwiera, otwarty zamyka)
+    if (ttlOpen) {
+      ttlOpen = false;
+      renderAll();
+    } else {
+      openTtlView();
+    }
+  });
+  ttlChip.addEventListener("click", () => {
+    if (ttlOpen) {
+      ttlOpen = false;
+      renderAll();
+    } else {
+      openTtlView();
+    }
+  });
+  bearerChip.addEventListener("click", () => {
+    // W17 1:1 z dargoth toggleBearerMenu (L4777-4791)
+    if (bearerMenuOpen) {
+      bearerMenuOpen = false;
+    } else {
+      if (!activeContact()) return;
+      bearerMenuOpen = true;
+      menuOpen = false; // wzajemnie rozlaczne z menu trojkropkowym
+      pickerOpen = false; // i z pickerem odbiorcow (U3)
+      renderPicker();
+    }
+    renderAll();
   });
   menuBtn.addEventListener("click", () => {
     menuOpen = !menuOpen;
@@ -1366,6 +1576,25 @@ export function createArkszeptPanel(opts) {
       d.className = "info";
       d.textContent = "Wybierz kontakt z listy — albo dodaj: /arkszept w grze.";
       hist.appendChild(d);
+      return;
+    }
+    // W17 1:1 z dargoth renderHistory (L3282-3286): widok Pomocy ma
+    // pierwszenstwo przed pozostalymi warstwami strefy historii
+    if (helpOpen) {
+      renderHelpView();
+      hist.scrollTop = 0;
+      return;
+    }
+    // W17 1:1 z dargoth (L3315-3323): widok presetow TTL przed SAS.
+    // UWAGA na priorytet z dg L3304-3316: oczekujacy podglad VoS/IoS
+    // WYPRZEDZA widok TTL (tam podglad podmienia strefe historii) —
+    // z otwartym TTL wyswietlenie podgladu nigdy nie doszloby do renderu
+    // (blad wykryty e2e: image-ttl — podglad .img-preview pusty w DOM).
+    const pvPending = (logic.voicePreview && logic.voicePreview()) ||
+      (logic.imagePreview && logic.imagePreview());
+    if (ttlOpen && !pvPending) {
+      renderTtlView(c);
+      hist.scrollTop = 0; // podwidok czytany od gory: naglowek + "Wyłączone"
       return;
     }
     // B4/SAS (dg renderHistory L3325-3332): otwarty widok SAS zastepuje
@@ -1759,7 +1988,6 @@ export function createArkszeptPanel(opts) {
             if (sasOpen) {
               settingsOpen = false;
               ttlOpen = false;
-              ttlMenu.style.display = "none";
               menuOpen = false;
               menuList.style.display = "none";
               editOpen = false;
@@ -1833,21 +2061,22 @@ export function createArkszeptPanel(opts) {
     encCheck.disabled = !c || busy;
     ttlBtn.disabled = !c || !encOn || busy;
     updateLinesCounter(); // fala W15 (S5): nośnik/kontakt zmienia widoczność licznika
-    const sec = c && activeName ? logic.ttlSec(activeName) : null;
-    ttlBtn.textContent = "⏱ " + (sec ? (TTL_LABELS[sec] || sec + " s") : "Wyłączone");
     // U7a interlock (rp L2790-2795): TTL to metadane ramki szyfrowanej;
     // przy encryptOut OFF kontrolka wyłączona z powodem (jawne
     // wiadomości nie znikają — toggle byłby mylący)
-    ttlBtn.title = !encOn
+    ttlBtn.title = c && !encOn
       ? "Znikające wiadomości wymagają szyfrowania — włącz „Szyfruj szepty”"
-      : sec ? "Znikające wiadomości: " + (TTL_LABELS[sec] || sec + " s") + " — kliknij, aby zmienić"
-        : "Znikające wiadomości wyłączone — kliknij, aby włączyć";
+      : "Znikające wiadomości — wybierz czas";
     menuBtn.disabled = !c || busy;
     renderMicGate();
     renderImgGate();
+    // W17: chipy w nagłówku (nośnik zawsze przy kontakcie, TTL tylko
+    // gdy włączone) + menu nośnika renderowane reaktywnie
+    renderBearerChipFn();
+    renderTtlChipFn();
+    renderBearerMenu();
     // otwarte menu odzwierciedla bieżący stan (rp: renderMenu reaktywnie)
     if (menuOpen) renderMenu();
-    if (ttlOpen) renderTtlMenu();
     renderDoBtn();
     renderSettings();
     // renderPicker zawsze czysci host (rp: replaceChildren przed early
@@ -2202,9 +2431,17 @@ export function createArkszeptPanel(opts) {
   }
 
   function openSettings() {
+    // W17 1:1 z dargoth openSettingsView: widoki modalne wzajemnie
+    // rozlaczne (SAS/Pomoc/TTL/menu nośnika)
+    sasOpen = false;
+    helpOpen = false;
+    ttlOpen = false;
+    bearerMenuOpen = false;
+    menuOpen = false;
+    pickerOpen = false; // U3: widok Ustawien zamyka picker odbiorcow
     logic.voiceAbort(); // U4b: widok Ustawien porzuca podglad/nagrywanie
+    logic.imageAbort(); // U5: i podglad obrazu
     settingsOpen = true;
-    pickerOpen = false;
     bindCapturing = false;
     renderPicker();
     renderAll();
@@ -2317,7 +2554,7 @@ export function createArkszeptPanel(opts) {
       }
       if (ttlOpen) {
         ttlOpen = false;
-        ttlMenu.style.display = "none";
+        renderAll();
         ev.preventDefault(); ev.stopPropagation(); return;
       }
       if (settingsOpen) {
@@ -2325,9 +2562,21 @@ export function createArkszeptPanel(opts) {
         renderAll();
         ev.preventDefault(); ev.stopPropagation(); return;
       }
+      // W17 1:1 z dargoth onRootKeydown (L2303): Pomoc nad formularzami
+      if (helpOpen) {
+        helpOpen = false;
+        renderAll();
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
       if (menuOpen) {
         menuOpen = false;
         menuList.style.display = "none";
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
+      // W17 1:1 z dargoth (L2324): menu nośnika zamyka Esc nad formami
+      if (bearerMenuOpen) {
+        bearerMenuOpen = false;
+        renderAll();
         ev.preventDefault(); ev.stopPropagation(); return;
       }
       if (editOpen) {
@@ -2477,7 +2726,6 @@ export function createArkszeptPanel(opts) {
     if (pickerOpen) {
       // wzajemnie rozlaczny z menu TTL i menu ⋮ (port rp)
       ttlOpen = false;
-      ttlMenu.style.display = "none";
       menuOpen = false;
       menuList.style.display = "none";
       editOpen = false;
@@ -2671,10 +2919,10 @@ export function createArkszeptPanel(opts) {
     activeName = name;
     persistActive(); // fala W15 (S4): rozmowa wraca po reloadzie klienta
     ttlOpen = false; menuOpen = false; settingsOpen = false;
+    helpOpen = false; bearerMenuOpen = false; // W17: warstwy nie przechodza
     sasOpen = false; // B4: widok SAS nie przechodzi miedzy rozmowami
     removeConfirm = false;
     reactPickerFor = null; delConfirmEntry = null; // W7.2: stan per rozmowa
-    ttlMenu.style.display = "none";
     menuList.style.display = "none";
     closeAddForm();
     closeEditForm();
@@ -2708,7 +2956,14 @@ export function createArkszeptPanel(opts) {
   // --- zdarzenia z logiki (deps.onEvent -> main.js -> tu) ---
   function handleEvent(name, payload) {
     if (!isOpen) return;
-    if (name === "contacts") { renderList(); renderMicGate(); renderImgGate(); renderEmptyState(); return; }
+    if (name === "contacts") {
+      renderList(); renderMicGate(); renderImgGate(); renderEmptyState();
+      // W17: chipy nagłówka i menu nośnika reagują na zmiany listy
+      // (np. usunięcie kontaktu przez API chowa chip zamiast zostawiać
+      // martwy "Szept ▾")
+      renderBearerChipFn(); renderTtlChipFn(); renderBearerMenu();
+      return;
+    }
     if (name === "status") {
       statusLine.textContent = (payload && payload.text) || "";
       return;

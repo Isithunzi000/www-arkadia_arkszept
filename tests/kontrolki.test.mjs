@@ -121,19 +121,24 @@ test("panel: pasek kontrolek — szyfruj / TTL / menu ⋮", async () => {
   await tick();
   assert.equal(logic.getContact("Boria").encryptOut, true);
 
-  // chip TTL: klik otwiera presety, wybór 30 s ustawia
+  // W17 1:1 z dargoth: ⏱ otwiera widok presetów w strefie historii;
+  // wybór 30 s ustawia i pokazuje chip w nagłówku
   const ttlBtn = $(root, ".ttl-btn");
   assert.ok(ttlBtn, "przycisk TTL");
   ttlBtn.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
   await tick();
-  const items = $$(root, ".ttl-item");
+  const view = $(root, ".ttl-view");
+  assert.ok(view, "widok TTL otwarty");
+  const items = $$(root, ".ttl-view .ttl-item");
   assert.equal(items.length, 5, "5 presetów TTL");
   const it30 = items.find((e) => e.getAttribute("data-ttl") === "30");
   assert.ok(it30, "preset 30 s obecny");
   it30.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
   await tick();
   assert.equal(logic.ttlSec("Boria"), 30, "TTL 30 s zapisany");
-  assert.equal($(root, ".ttl-btn").textContent.includes("30"), true, "chip pokazuje etykietę");
+  const chip = $(root, ".ttl-chip");
+  assert.equal(chip.style.display, "", "chip TTL widoczny w nagłówku");
+  assert.equal(chip.textContent, "⏱ 30 sekund", "chip pokazuje etykietę 1:1 z dg");
 
   // menu ⋮: WIPE disabled gdy szyfrowanie wyłączone
   const menuBtn = $(root, ".menu-btn");

@@ -224,13 +224,13 @@ test("W13 B3: Esc zamyka ustawienia i menu TTL", async () => {
   esc(domA);
   await tick();
   assert.equal($(panelA._root, ".settings").style.display, "none", "Esc zamyka ustawienia");
-  // TTL
+  // TTL (W17): ⏱ otwiera widok presetów w strefie historii; Esc zamyka
   $(panelA._root, ".ttl-btn").click();
   await tick();
-  assert.equal($(panelA._root, ".ttl-menu").style.display, "", "menu TTL otwarte");
+  assert.ok($(panelA._root, ".ttl-view"), "widok TTL otwarty");
   esc(domA);
   await tick();
-  assert.equal($(panelA._root, ".ttl-menu").style.display, "none", "Esc zamyka TTL");
+  assert.equal($(panelA._root, ".ttl-view"), null, "Esc zamyka widok TTL");
 });
 
 // produkcyjna sciezka IoS: ukryty input .image-input -> handler panelu
