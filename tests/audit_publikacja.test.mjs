@@ -26,8 +26,10 @@ import { execSync } from 'node:child_process';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = join(ROOT, 'src', 'arkadia_arkszept');
-const RELEASE_VER = '1.0.4';
-const ZIP_NAME = 'arkadia_arkszept_1_0_4.zip';
+// W23: release 1.1.0 — port 1:1 z dg rp 4.0.9 (fale W19-W22: audyt
+// tekstowy + wyparcie wynalazkow www)
+const RELEASE_VER = '1.1.0';
+const ZIP_NAME = 'arkadia_arkszept_1_1_0.zip';
 const ZIP_PATH = join(ROOT, 'releases', ZIP_NAME);
 
 const manifest = JSON.parse(readFileSync(join(SRC, 'manifest.json'), 'utf8'));
