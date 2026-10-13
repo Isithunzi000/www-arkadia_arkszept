@@ -23,6 +23,22 @@ const src = fs.readFileSync(SRC, "utf8");
 //           wywołanie funkcji — po implementacji)
 // ---------------------------------------------------------------------------
 const POPRAWKI = [
+  // W22: audyt odwrotny — wyparte wynalazki www (dg = prawda, www = port
+  // 1:1 co do literki; wyjątek legalny tylko dla konstrukcji klienta).
+  // W22a: placeholder kompozera (dg L7780)
+  {id: "W22a", forbidden: 'textarea.placeholder = "Szepcz… (Enter = wyślij)"', required: 'textarea.placeholder = "Treść szeptu"'},
+  // W22b: szukaj kontaktu (dg L7643-7644)
+  {id: "W22b", forbidden: 'search.placeholder = "szukaj…"', required: 'search.placeholder = "Szukaj"'},
+  {id: "W22c", forbidden: null, required: 'search.setAttribute("aria-label", "Szukaj kontaktu")'},
+  // W22d: etykieta tworzenia doBtn (dg L7847 — ▾ dokłada renderDoBtn)
+  {id: "W22d", forbidden: 'doBtn.textContent = "Odbiorcy: — ▾"', required: 'doBtn.textContent = "Odbiorcy: —"'},
+  // W22e: tooltip pozycji Ustawienia w menu (dg L7662)
+  {id: "W22e", forbidden: '"Automatyczne odtwarzanie, bind nagrywania, tryb PTT"', required: 'mk("settings", "Ustawienia", "Ustawienia", false'},
+  // W22f: aria-label imgBtn (dg L7581; kolizję W15 rozwiązuje exact w e2e)
+  {id: "W22f", forbidden: 'imgBtn.setAttribute("aria-label", "Dodaj obraz")', required: 'imgBtn.setAttribute("aria-label", "Wyślij obraz")'},
+  // W22g: wynalazek hintu pustej historii — dg renderuje nic (brak gałęzi
+  // !c); www ma już dg UX: [+ Dodaj kontakt] + status (dg L7652/L4591)
+  {id: "W22g", forbidden: '"Wybierz kontakt z listy — albo dodaj: /arkszept w grze."', required: null},
   // W20: busy notice wyparty (nie istnieje w dg — pełna analiza UX w fali);
   // www pokazuje gałąź busy tylko w tooltipu emoji, bez pokrycia reszty
   // kontrolek, redundantny z linią statusu operacji
@@ -86,13 +102,15 @@ const POPRAWKI = [
 // przypadkową utratą przy poprawkach).
 // ---------------------------------------------------------------------------
 const ALLOWLIST = [
-  {id: "T1", why: "kompozer www: Enter wysyła (dg używa bindów klienta)", must: '"Szepcz… (Enter = wyślij)"'},
+  // T1 W22: wyparte — placeholder 1:1 z dg L7780 ("Treść szeptu"), wpis
+  // przeniesiony do forbidden (W22a)
   // T2 W20: wyparte — busy notice nie istnieje w dg (ground truth), www
   // usunęła gałąź busy z tooltipu emoji; napis przeniesiony do forbidden
-  {id: "T3", why: "chrome panelu www (dg popup nie ma nagłówka)", must: 'closeBtn.title = "Zamknij"'},
-  {id: "T4", why: "pusty stan listy www (brak aktywnej rozmowy)", must: '"Wybierz kontakt z listy — albo dodaj: /arkszept w grze."'},
-  {id: "T5", why: "strzałka tekstowa zamiast ikony SVG swIcon(arrow-back)", must: '"← Wróć"'},
-  {id: "T6", why: "zegar-emoji zamiast SVG swIcon(clock); treść po ikonie 1:1", must: '"🕐 Znikająca wiadomość — kliknij, aby odczytać"'},
+  {id: "T3", why: "KONSTRUKCJA: własny × zamiast chrome popupu klienta dg (wzorzec w dg nie istnieje)", must: 'closeBtn.title = "Zamknij"'},
+  // T4 W22: wyparte — hint wynalazkiem; dg nie renderuje nic przy braku
+  // kontaktu (wpis przeniesiony do forbidden W22g)
+  {id: "T5", why: "KONSTRUKCJA: panel www text-only (zero SVG) — strzałka tekstowa zamiast ikony swIcon(arrow-back); title 1:1 z dg L3200", must: '"← Wróć"'},
+  {id: "T6", why: "KONSTRUKCJA: panel www text-only (zero SVG) — 🕐 zamiast ikony swIcon(clock); treść po ikonie 1:1 z dg L3468", must: '"🕐 Znikająca wiadomość — kliknij, aby odczytać"'},
   {id: "T7", why: "węzeł tekstowy zamiast span+gap CSS (dg L7876)", must: 'createTextNode(" Szyfruj szepty")'},
   {id: "T8", why: "węzeł tekstowy zamiast span+gap CSS (dg L5119)", must: 'createTextNode(" Automatyczne odtwarzanie")'},
   {id: "T9", why: "picker emoji: dg nie ma etykiet sekcji w nagłówku widoku — www ma (decyzja W18)", must: '"Szukaj emoji…"'},

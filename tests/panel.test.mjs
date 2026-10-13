@@ -106,10 +106,11 @@ test("panel: historia — bubbles, status delivered, linie info", async () => {
   const bub = $(root, ".bubble");
   assert.ok(bub.textContent.includes("czesc borio"), "tresc wiadomosci");
   assert.ok(bub.textContent.includes("✗") === false, "jawny szept bez statusu failed");
-  // brak wybranego kontaktu -> onboarding
+  // brak wybranego kontaktu -> pusty obszar historii (W22 1:1 dg:
+  // dg renderHistory nie ma gałęzi !c; wynalazek hintu wyparty)
   const p2 = createArkszeptPanel({ logic: makeLogic("x").logic, doc: makeDom().window.document });
   p2.open();
-  assert.ok($(p2._root, ".hist").textContent.includes("Wybierz kontakt"));
+  assert.equal($(p2._root, ".hist").textContent.trim(), "");
 });
 
 test("panel: kompozer — Enter wysyla (encryptOut OFF = jawny szept), Shift+Enter nie wysyla", async () => {

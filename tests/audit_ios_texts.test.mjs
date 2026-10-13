@@ -118,13 +118,12 @@ test('A4: podgląd obrazu — nagłówek i anuluj 1:1 z rp; rozjazdy odnotowane'
 test('A5: aria-label przycisku obrazu (U7c) — korekta zaległości z W6.3', () => {
   // rp L7297-7299: imgBtn ma aria-label (przycisk to ikona bez tekstu).
   // www po W6.3 miała samo emoji 🖼 — luka czytelna dla czytników ekranu.
-  // fala W15 (kompozer 07): label NIE może zaczynać się od "Wyślij" —
-  // getByRole name-substring w panelClick('Wyślij') łapałby też ten
-  // przycisk (strict mode violation). Dlatego "Dodaj obraz", nie
-  // "Wyślij obraz" (title pozostaje "Obraz — wyślij").
+  // W22: 1:1 z dg L7581 — "Wyślij obraz" (wynalazek "Dodaj obraz" z W15
+  // wyparty; kolizję getByRole name-substring z panelClick('Wyślij')
+  // rozwiązuje exact:true w adapterze e2e, nie zmiana tekstu).
   const m = panel.match(/imgBtn\.setAttribute\("aria-label",\s*"([^"]+)"\)/);
   assert.ok(m, 'imgBtn musi mieć aria-label (ikona bez tekstu)');
-  assert.equal(m[1], 'Dodaj obraz', 'aria-label bez kolizji z "Wyślij" (W15)');
+  assert.equal(m[1], 'Wyślij obraz', 'aria-label 1:1 z dg L7581 (W22)');
 });
 
 test('A6: brak starych tooltipów i żargonu IoS (rp U7c)', () => {

@@ -381,7 +381,9 @@ export function createArkszeptPanel(opts) {
   const search = doc.createElement("input");
   search.className = "search";
   search.type = "text";
-  search.placeholder = "szukaj…";
+  // W22 1:1 z dg L7643-7644
+  search.placeholder = "Szukaj";
+  search.setAttribute("aria-label", "Szukaj kontaktu");
   search.addEventListener("input", () => { listSearch = search.value; renderList(); });
   const clist = doc.createElement("div");
   clist.className = "clist";
@@ -528,7 +530,8 @@ export function createArkszeptPanel(opts) {
   doBtn.className = "pbtn do-btn";
   // 1:1 dg L7847 (utworzenie doBtn): title tylko przy tworzeniu
   doBtn.title = "Odbiorcy — kliknij, aby zmienić";
-  doBtn.textContent = "Odbiorcy: — ▾";
+  // W22 1:1 z dg L7847 (▾ dokłada dopiero renderDoBtn, jak w dg L4824)
+  doBtn.textContent = "Odbiorcy: —";
   kontrolki.appendChild(doBtn);
 
   const encLabel = doc.createElement("label");
@@ -793,8 +796,8 @@ export function createArkszeptPanel(opts) {
     if (c) {
       // W3e: wyciszenie glosu NIE wchodzi do menu (ikona w wierszu kontaktu);
       // Ustawienia (autoplay/bind/PTT) — zawsze dostepne
-      mk("settings", "Ustawienia",
-        "Automatyczne odtwarzanie, bind nagrywania, tryb PTT", false,
+      // W22 1:1 z dg L7662 (title przycisku Ustawienia)
+      mk("settings", "Ustawienia", "Ustawienia", false,
         () => { openSettings(); });
       // WIPE = szyfrowana ramka: zablokowane bez szyfrowania (U7a, rp);
       // E2/D7 (port dargoth 08): kasuje cala rozmowe — najpierw confirm
@@ -1286,7 +1289,8 @@ export function createArkszeptPanel(opts) {
   const composer = doc.createElement("div");
   composer.className = "composer";
   const textarea = doc.createElement("textarea");
-  textarea.placeholder = "Szepcz… (Enter = wyślij)";
+  // W22 1:1 z dg L7780
+  textarea.placeholder = "Treść szeptu";
   const sendBtn = doc.createElement("button");
   sendBtn.type = "button";
   sendBtn.textContent = "Wyślij";
@@ -1319,10 +1323,9 @@ export function createArkszeptPanel(opts) {
   imgBtn.className = "tool-btn img-btn";
   imgBtn.textContent = "🖼";
   // W6.7 (rp L7299, U7c): aria-label dla czytników ekranu — przycisk
-  // to ikona bez tekstu. fala W15 (S4, kompozer 07): NIE zaczyna się od
-  // "Wyślij" — getByRole name-substring w panelClick('Wyślij') łapałby
-  // też ten przycisk (strict mode violation)
-  imgBtn.setAttribute("aria-label", "Dodaj obraz");
+  // to ikona bez tekstu. W22 1:1 z dg L7581: "Wyślij obraz"; kolizję
+  // getByRole z panelClick('Wyślij') (S4) rozwiązuje exact w adapterze
+  imgBtn.setAttribute("aria-label", "Wyślij obraz");
   const imgCd = doc.createElement("span");
   imgCd.className = "img-cd";
   imgBtn.appendChild(imgCd);
@@ -1616,13 +1619,9 @@ export function createArkszeptPanel(opts) {
     const prevScroll = hist.scrollTop;
     hist.replaceChildren();
     const c = activeContact();
-    if (!c) {
-      const d = doc.createElement("div");
-      d.className = "info";
-      d.textContent = "Wybierz kontakt z listy — albo dodaj: /arkszept w grze.";
-      hist.appendChild(d);
-      return;
-    }
+    // W22: dg renderHistory nie ma gałęzi !c — renderuje nic; www ma już
+    // dg UX zera kontaktów: [+ Dodaj kontakt] (L427) + status (dg L4591)
+    if (!c) return;
     // W17 1:1 z dargoth renderHistory (L3282-3286): widok Pomocy ma
     // pierwszenstwo przed pozostalymi warstwami strefy historii
     if (helpOpen) {
