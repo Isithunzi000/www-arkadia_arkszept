@@ -65,29 +65,39 @@ async function setupPair(optsA = {}) {
   await tick(); await tick();
   A.logic.addContact("Boria", "borii", "borii");
   B.logic.addContact("Adal", "adala", "adalowa");
-  await A.logic.pair("Boria");
+  const pr = await A.logic.pair("Boria");
+  assert.equal(pr.ok, true, "pair: " + JSON.stringify(pr));
   const offer = payloadOf(A.sent[A.sent.length - 1]);
-  A.logic.onLine("Szepczesz do Boria: " + offer);
-  B.logic.onLine("Adal szepcze do ciebie: " + offer);
+  // W26-4: onLine jest async (session.open = HKDF+AES-GCM) — MUSI być
+  // awaitowane. Stary kod zostawiał obietnice bez await i polegał na
+  // tick() 20 ms; pod pełnym obciążeniem suite'u maszyna nie osiągała
+  // stanu 'sparowany' przed sendImage → seal "sesja zamknieta" → płatek
+  // (await p).ok === false w sendImageWire (1/6 pełnych przebiegów).
+  await A.logic.onLine("Szepczesz do Boria: " + offer);
+  await B.logic.onLine("Adal szepcze do ciebie: " + offer);
   await tick();
-  await B.logic.accept("Adal");
+  const ar = await B.logic.accept("Adal");
+  assert.equal(ar.ok, true, "accept: " + JSON.stringify(ar));
   const acc = payloadOf(B.sent[B.sent.length - 1]);
-  B.logic.onLine("Szepczesz do Adal: " + acc);
-  A.logic.onLine("Boria szepcze do ciebie: " + acc);
+  await B.logic.onLine("Szepczesz do Adal: " + acc);
+  await A.logic.onLine("Boria szepcze do ciebie: " + acc);
   await tick();
+  assert.equal(A.logic.getContact("Boria").machine.state, "sparowany",
+    "A sparowany po await onLine ( deterministyczny setup )");
   return { A, B, iosA };
 }
 
 // wysyłka obrazu A->B z rozliczeniem echa; zwraca payload z drutu
 async function sendImageWire(A, caption) {
   const r = await A.logic.imageProcessFile("Boria", new Uint8Array([1, 2, 3]), "f.png");
-  assert.equal(r.ok, true);
+  assert.equal(r.ok, true, "imageProcessFile: " + JSON.stringify(r));
   if (caption) A.logic.setImageCaption(caption);
   const p = A.logic.sendImage("Boria");
   await tick();
   const wire = payloadOf(A.sent[A.sent.length - 1]);
-  A.logic.onLine("Szepczesz do Boria: " + wire);
-  assert.equal((await p).ok, true);
+  await A.logic.onLine("Szepczesz do Boria: " + wire);
+  const pres = await p;
+  assert.equal(pres.ok, true, "sendImage: " + JSON.stringify(pres));
   return wire;
 }
 
