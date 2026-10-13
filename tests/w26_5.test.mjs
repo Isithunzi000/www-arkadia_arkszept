@@ -326,6 +326,41 @@ test("W26-5 H: strefa parowania 1:1 dg renderPairZone L4018-4023 — tarcza+bann
   panel.close();
 });
 
+test("W26-5 J: zdalne sparowanie odświeża TARCZĘ 1:1 dg refreshPairUi L4010-4013", async () => {
+  // dg refreshPairUi = renderPairZone -> renderShield + renderBanner +
+  // renderMenu; www handleEvent('pair') renderował pairzone+listę, ale
+  // tarcza zostawała stara do następnego pełnego renderAll (ukryty bug,
+  // zdemaskowany po wyparciu sas-toggle — wcześniej stan pokazywał
+  // dodatkowy przycisk, który pairzone renderowało)
+  const dom = makeDom();
+  let panel = null;
+  // events do panelu przez deps.onEvent logiki (jak w panel_w26 makePanelPair)
+  const A = makeLogic("adal", null, {
+    onEvent: (name, payload) => { if (panel) panel.handleEvent(name, payload); },
+  });
+  const B = makeLogic("boria");
+  await tick();
+  A.logic.addContact("Boria", "borii", "borii");
+  B.logic.addContact("Adal", "adala", "adali");
+  await A.logic.pair("Boria");
+  B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(A.sent[A.sent.length - 1]));
+  await tick();
+  panel = createArkszeptPanel({ logic: A.logic, doc: dom.window.document });
+  panel.open();
+  panel.selectContact("Boria");
+  const root = panel._root;
+  assert.match($(root, ".shield-btn").getAttribute("aria-label"), /nie jest szyfrowana/,
+    "przed akceptacją: tarcza niesparowana");
+  // B akceptuje ofertę — A dopina parowanie ZE DRUTU (bez kliku w panel A)
+  await B.logic.accept("Adal");
+  A.logic.onLine("Boria szepcze do ciebie: " + payloadOf(B.sent[B.sent.length - 1]));
+  await tick();
+  assert.equal(A.logic.getContact("Boria").machine.state, "sparowany", "logika sparowana");
+  assert.match($(root, ".shield-btn").getAttribute("aria-label"), /Sparowano — zweryfikuj kod bezpieczeństwa/,
+    "RED na starym kodzie: tarcza nieodświeżona po zdarzeniu 'pair' (dg renderShield L3831)");
+  panel.close();
+});
+
 test("W26-5 I: bramka form — label aktywności 'wysyłka wiadomości' 1:1 dg L5851", async () => {
   const A = makeLogic("adal");
   await tick();

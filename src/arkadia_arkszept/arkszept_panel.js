@@ -3516,6 +3516,11 @@ export function createArkszeptPanel(opts) {
       // a koncowy renderAll z runBusy wyslania oferty widzial jeszcze stary
       // stan — bez odswiezenia composer zostaje zablokowany mimo gotowej sesji
       updateControls();
+      // W26-5 J 1:1 dg refreshPairUi L4010-4013: zdarzenie pair odswieza
+      // TARCZĘ (renderShield) — wcześniej tarcza czekała na pełny renderAll,
+      // więc po ZDALNYM sparowaniu pokazywała stary stan (ukryty bug,
+      // zdemaskowany po wyparciu sas-toggle)
+      renderShieldFn();
       return;
     }
     if (name === "history") {
