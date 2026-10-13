@@ -1346,7 +1346,7 @@ export function createArkszeptLogic(deps) {
   async function sendText(name, m) {
     const c = typeof name === "string" ? contacts.get(name) : name;
     if (!c) return { ok: false, reason: "Brak kontaktu" };
-    if (!gateForms(c, bearerOf(c), "wysyłka")) return { ok: false, reason: "Brak form" };
+    if (!gateForms(c, bearerOf(c), "wysyłka wiadomości")) return { ok: false, reason: "Brak form" };
     if (!c.encryptOut) {
       // 1:1 z index.ts (L5596): jawna wiadomosc NIE wymaga parowania;
       // statusu dostarczenia nie sledzimy. Szyfrowana sciezka probuje

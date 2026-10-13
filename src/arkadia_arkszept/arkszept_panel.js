@@ -181,7 +181,7 @@ export function createArkszeptPanel(opts) {
     .pairzone { padding: 6px 10px; color: #9aa2b1; font-size: 11px;
       border-bottom: 1px solid #2c313c; display: flex; gap: 6px;
       align-items: center; flex-wrap: wrap; }
-    .pairzone .ok { color: #67b26f; }
+    /* W26-5 H: .pairzone .ok wypadło razem z przyciskiem sas-toggle */
     .pairzone .warn { color: #e0a03c; }
     /* W18 B2 1:1 z dg arkszept-history-wrap (L2754): wrap kotwiczy pill
        "nowe poniżej" (absolute) bez scrollu — wcześniej chip jako dziecko
@@ -2388,23 +2388,11 @@ export function createArkszeptPanel(opts) {
     const state = m ? m.state : "niesparowany";
     if (state === "sparowany") {
       if (!c.desync) {
-        // B4 (dg onShieldClick L3855): klik w stan "Sparowano" dziala
-        // jak toggle — otwiera/zamyka widok kodu SAS
-        // W19 1:1 z dg L1598: "Sparowano z X — porównaj kod bezpieczeństwa"
-        pairzone.appendChild(mkBtn("ok sas-toggle",
-          "Sparowano z " + c.name + " — porównaj kod bezpieczeństwa",
-          "Pokaż kod bezpieczeństwa (SAS) — porównaj z rozmówcą poza grą", () => {
-            sasOpen = !sasOpen;
-            if (sasOpen) {
-              settingsOpen = false;
-              ttlOpen = false;
-              menuOpen = false;
-              menuList.style.display = "none";
-              editOpen = false;
-              editForm.style.display = "none";
-            }
-            renderAll();
-          }));
+        // W26-5 H 1:1 dg renderPairZone L4018-4023: strefa = TARCZA +
+        // baner + menu — dg nie ma tekstowego przycisku "Sparowano z X";
+        // SAS otwiera się z tarczy (onShieldClick L3842-3873) lub menu ⋮
+        // W26-5 G ("Zweryfikuj"). Dodatkowy sas-toggle portu W13 = odchylenie
+        // usunięte.
         // W25-F7 1:1 dg renderBanner L3952-3966: sparowany + aktywna
         // sesja + niezweryfikowany + encryptOut = banner z CTA Zweryfikuj
         if (m.session.active && !m.verified && c.encryptOut) {

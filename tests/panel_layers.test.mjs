@@ -166,12 +166,15 @@ test("W13 K2: otwarcie podgladu IoS przerywa podglad/nagrywanie VoS", async () =
 });
 
 // --- B4: SAS (widok kodu z kotwicy 4.0.2) ---
-test("W13 B4: klik w stan 'Sparowano' otwiera widok SAS z kodem fp8", async () => {
+// W26-5 H: kanoniczna ścieżka dg (onShieldClick L3842-3873) = TARCZA;
+// przycisk .sas-toggle portu W13 usunięty (dg renderPairZone L4018-4023 ma
+// tylko tarczę+baner+menu)
+test("W13 B4: klik w tarczę otwiera widok SAS z kodem fp8 (dg onShieldClick)", async () => {
   const { A, panelA } = await setupPaired();
   const c = A.logic.getContact("Boria");
-  const open = $(panelA._root, ".sas-toggle");
-  assert.ok(open, "przycisk otwarcia SAS w strefie");
-  open.click();
+  const shield = $(panelA._root, ".shield-btn");
+  assert.ok(shield, "tarcza stanu w nagłówku");
+  shield.click();
   await tick();
   const view = $(panelA._root, ".sasview");
   assert.ok(view, "widok SAS otwarty");
@@ -181,13 +184,13 @@ test("W13 B4: klik w stan 'Sparowano' otwiera widok SAS z kodem fp8", async () =
   assert.ok($(view, ".sas-cta"), "CTA Potwierdzam zgodnosc (niezweryfikowany)");
 });
 
-test("W13 B4: drugi klik zamyka widok SAS (toggle, dg onShieldClick)", async () => {
+test("W13 B4: drugi klik w tarczę zamyka widok SAS (toggle, dg onShieldClick)", async () => {
   const { panelA } = await setupPaired();
-  const open = $(panelA._root, ".sas-toggle");
-  open.click();
+  const shield = $(panelA._root, ".shield-btn");
+  shield.click();
   await tick();
   assert.ok($(panelA._root, ".sasview"), "otwarty");
-  $(panelA._root, ".sas-toggle").click();
+  $(panelA._root, ".shield-btn").click();
   await tick();
   assert.equal($(panelA._root, ".sasview"), null, "toggle: drugi klik zamyka");
 });
@@ -200,7 +203,7 @@ function esc(dom) {
 
 test("W13 B3: Esc zamyka widok SAS", async () => {
   const { panelA, domA } = await setupPaired();
-  $(panelA._root, ".sas-toggle").click();
+  $(panelA._root, ".shield-btn").click();
   await tick();
   assert.ok($(panelA._root, ".sasview"));
   esc(domA);

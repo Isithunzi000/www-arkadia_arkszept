@@ -190,7 +190,10 @@ test("panel: Akceptuj po ofercie z drutu, potem Usuń parowanie", async () => {
   accBtn.click();
   await tick();
   assert.equal(B.logic.getContact("Adal").machine.state, "sparowany", "sparowane po kliku");
-  assert.ok($ (root, ".pairzone").textContent.includes("Sparowano"), "strefa sparowane");
+  // W26-5 H: stan "sparowany" = tarcza (dg renderShield L3831), nie tekst
+  // w strefie — dodatkowy przycisk sas-toggle wyparty 1:1 z dg
+  assert.ok($ (root, ".shield-btn").getAttribute("aria-label").includes("Sparowano"),
+    "tarcza pokazuje stan sparowany 1:1 dg");
 
   const unBtn = $$($ (root, ".pairzone"), ".pbtn").find((b) => b.textContent === "Usuń parowanie");
   assert.ok(unBtn, "Usuń parowanie widoczne");

@@ -164,6 +164,12 @@ const POPRAWKI = [
   //    wipe każdemu (bez sekcji paired) i nie miało verify wcale
   {id: "W26G", forbidden: null,
     required: 'mk("verify", "Zweryfikuj", "Otwiera widok kodu bezpieczeństwa", false'},
+  // H: strefa parowania 1:1 dg renderPairZone L4018-4023: TARCZA+baner+menu;
+  //    www miało dodatkowy tekstowy przycisk sas-toggle (port W13) — wyparty
+  {id: "W26H", forbidden: 'mkBtn("ok sas-toggle"', required: null},
+  // I: bramka form wysyłki tekstu — label aktywności 1:1 dg L5851; www miało
+  //    skrót "(wysyłka)." (status widoczny dla użytkownika)
+  {id: "W26I", forbidden: '"wysyłka")', required: '"wysyłka wiadomości")'},
 ];
 
 // ---------------------------------------------------------------------------

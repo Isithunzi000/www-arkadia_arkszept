@@ -306,3 +306,33 @@ test("W26-5 G: menu ⋮ — 'Zweryfikuj' otwiera SAS; verify+wipe tylko sparowan
   assert.ok(!act2.includes("wipe"), "RED na starym kodzie: www pokazywało wipe niesparowanemu (dg ukrywa)");
   plain.panel.close();
 });
+
+test("W26-5 H: strefa parowania 1:1 dg renderPairZone L4018-4023 — tarcza+banner+menu, zero dodatkowego przycisku 'Sparowano z'", async () => {
+  const { dom, panel, root } = await makePanelPaired();
+  // dg renderPairZone = renderShield + renderBanner + renderMenu; www NIE
+  // ma odpowiednika tekstowego przycisku sas-toggle (dodatek portu W13)
+  assert.equal($(root, ".sas-toggle"), null,
+    "RED na starym kodzie: przycisk .sas-toggle istnieje (dg nie ma — sasView tylko z tarczy/menu)");
+  // kanoniczna sciezka dg (onShieldClick L3842-3873): tarcza otwiera SAS
+  const shield = $(root, ".shield-btn");
+  assert.ok(shield, "tarcza stanu w naglowku");
+  shield.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await tick();
+  assert.ok($(root, ".sasview"), "klik w tarczę otwiera SAS 1:1 dg");
+  // drugi klik zamyka (toggle)
+  shield.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await tick();
+  assert.equal($(root, ".sasview"), null, "toggle: drugi klik zamyka SAS 1:1 dg");
+  panel.close();
+});
+
+test("W26-5 I: bramka form — label aktywności 'wysyłka wiadomości' 1:1 dg L5851", async () => {
+  const A = makeLogic("adal");
+  await tick();
+  A.logic.addContact("Boria", "borii", "borii");
+  A.logic.getContact("Boria").dative = ""; // brak formy → gateForms
+  const r = await A.logic.sendText("Boria", "abc");
+  assert.equal(r.ok, false, "wysyłka odrzucona przez bramkę");
+  assert.match(lastStatus(A.statuses), /Brakuje form dla Boria: celownik \(wysyłka wiadomości\)\./,
+    "RED na starym kodzie: www miało '(wysyłka).' — dg L5851: '(wysyłka wiadomości).'");
+});
