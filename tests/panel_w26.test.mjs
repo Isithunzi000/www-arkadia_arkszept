@@ -89,3 +89,70 @@ test("W26: multicast-out failed = Ty przed markiem, kolejnosc 1:1 dg", async () 
   assert.match(meta.textContent, /^\d{2}:\d{2}🔒Ty\(niedostarczono\)$/,
     "dg: kanal -> Ty -> (niedostarczono)");
 });
+
+// --- warstwa unseen (dg appendHistory L3705-3727) -------------------------
+// dg liczy unseen++ WYŁĄCZNIE gdy: okno ZAMKNIĘTE albo kontakt NIEAKTYWNY
+// albo (aktywny i NIE na dole). Stare www inkrementowało przy KAŻDEJ
+// dostawie w logice — bramkę (setUnseenGate) rejestruje panel ze stanem UI.
+
+// pelny handshake + panel strony A z eventami kierowanymi do panelu
+async function makePanelPair() {
+  const dom = makeDom();
+  let panel = null;
+  const A = makeLogic("adal", null, (name, payload) => {
+    if (panel) panel.handleEvent(name, payload);
+  });
+  const B = makeLogic("boria");
+  await tick(); // entropy pool
+  A.logic.addContact("Boria", "borii", "borii");
+  B.logic.addContact("Adal", "adala", "adali");
+  const r = await A.logic.pair("Boria");
+  assert.equal(r.ok, true);
+  B.logic.onLine("Adal szepcze do ciebie: " + A.sent[A.sent.length - 1].split(" ").pop());
+  await tick();
+  const acc = await B.logic.accept("Adal");
+  assert.equal(acc.ok, true);
+  A.logic.onLine("Boria szepcze do ciebie: " + B.sent[B.sent.length - 1].split(" ").pop());
+  await tick();
+  panel = createArkszeptPanel({ logic: A.logic, doc: dom.window.document });
+  return { A, B, panel, root: panel._root };
+}
+
+// B wysyla tekst do A jako linie gry (ramka szyfrowana)
+async function deliverText(B, A, text) {
+  await B.logic.sendText("Adal", text);
+  const cmd = B.sent[B.sent.length - 1];
+  const payload = cmd.slice(cmd.lastIndexOf(" ") + 1);
+  A.logic.onLine("Boria szepcze do ciebie: " + payload);
+  await tick();
+}
+
+test("W26: aktywna rozmowa przy dole — ZERO inkrementacji unseen 1:1 dg L3711-3716", async () => {
+  const { A, B, panel, root } = await makePanelPair();
+  panel.open();
+  panel.selectContact("Boria");
+  A.logic.getContact("Boria").unseenCount = 0;
+  await deliverText(B, A, "wiadomosc przy dole");
+  assert.equal(A.logic.getContact("Boria").unseenCount, 0,
+    "RED na starym kodzie: blind increment dawal 1; dg: open+active+at-bottom = bez zmian");
+  const pill = $(root, ".newbelow");
+  assert.ok(pill, "pill istnieje");
+  assert.equal(pill.style.display, "none", "brak licznika = brak pill'a (1:1 dg renderNewBelow)");
+});
+
+test("W26: kontakt nieaktywny — unseen++ 1:1 dg L3725-3726", async () => {
+  const { A, B, panel } = await makePanelPair();
+  panel.open(); // zadna rozmowa nieaktywna (activeName = null)
+  await deliverText(B, A, "wiadomosc do nieaktywnego");
+  assert.equal(A.logic.getContact("Boria").unseenCount, 1,
+    "dg: !isActive -> unseen++ (nieaktywny = nie widzi historii)");
+});
+
+test("W26: panel zamkniety — unseen++ 1:1 dg L3725-3726", async () => {
+  const { A, B, panel } = await makePanelPair();
+  // panel nieotwarty: host.style.display === "none" -> okno zamkniete
+  assert.equal(panel ? "created" : "missing", "created");
+  await deliverText(B, A, "wiadomosc przy zamknietym oknie");
+  assert.equal(A.logic.getContact("Boria").unseenCount, 1,
+    "dg: !open -> unseen++ (uzytkownik nie widzi historii)");
+});

@@ -2149,6 +2149,21 @@ export function createArkszeptPanel(opts) {
     return el.scrollHeight - el.scrollTop - el.clientHeight <= 48;
   }
 
+  // W26 (1:1 dg appendHistory L3705-3727): bramka inkrementacji unseen.
+  // dg liczy unseen++ wyłącznie gdy okno ZAMKNIĘTE albo kontakt NIEAKTYWNY
+  // albo (aktywny i NIE na dole). www logika inkrementowała przy każdej
+  // dostawie — panel rejestruje bramkę ze stanem UI (host/activeName/hist).
+  // Modal zastępujący historie: dg czyta atBottom(ui.history) po podmianie
+  // zawartosci (scrollTop=0 -> zwykle nie na dole -> unseen++); www robi
+  // to samo, bo atBottomFn czyta ten sam element hist po renderHistory.
+  if (logic && typeof logic.setUnseenGate === "function") {
+    logic.setUnseenGate((name) => {
+      if (host.style.display === "none") return true; // okno zamkniete
+      if (name !== activeName) return true;           // kontakt nieaktywny
+      return !atBottomFn(hist);                        // aktywny: tylko poza dolem
+    });
+  }
+
   // 1:1 z dg historyModalOpen (L3737-3746): widoki modalne podmieniaja
   // strefe historii — pill schowany, scroll nie zeruje unseen
   function historyModalOpenFn() {

@@ -193,6 +193,13 @@ function asU8(v) {
 // --- fabryka ---
 export function createArkszeptLogic(deps) {
   const D = deps;
+  // W26 (dg-parzysta): decyzje o unseen robi warstwa triggerow (panel),
+  // nie logika. Domyslnie (brak panelu) = zawsze inkrementuj — jak dg
+  // przy zamknietym oknie (appendHistory L3726: else -> unseen++)
+  let unseenGateFn = typeof D.unseenGate === "function" ? D.unseenGate : null;
+  function unseenGate(name) {
+    return unseenGateFn ? !!unseenGateFn(name) : true;
+  }
 
   function hasSubtle() {
     return !!(D.cryptoSubtle && typeof D.cryptoSubtle === "object");
@@ -755,7 +762,7 @@ export function createArkszeptLogic(deps) {
           bitstream: r.voice.bitstream,
         },
       };
-      contact.unseenCount += 1; // fala W15: wpis głosowy jak tekst (badge rośnie)
+      if (unseenGate(contact.name)) contact.unseenCount += 1; // W26 1:1 dg appendHistory L3705-3727: warstwa triggerów (glosowy jak tekst, W15)
       appendHistory(contact, entry);
       if (contact.desync) {
         contact.desync = false;
@@ -784,7 +791,7 @@ export function createArkszeptLogic(deps) {
         emitPair(contact.name);
       }
       const capI = new TextDecoder().decode(r.image.caption);
-      contact.unseenCount += 1; // fala W15: wpis obrazkowy jak tekst
+      if (unseenGate(contact.name)) contact.unseenCount += 1; // W26 1:1 dg (obrazkowy jak tekst, W15)
       appendHistory(contact, {
         ts: now(),
         dir: "in",
@@ -812,14 +819,14 @@ export function createArkszeptLogic(deps) {
         contact.desync = false;
         emitPair(contact.name);
       }
-      // licznik nieprzeczytanych: w Dargothu robi warstwa triggerow
-      // (scroll/active); w www jedynym konsumentem jest panel, wiec
-      // inkrementuje logika przy dostawie, panel zeruje przy wyborze.
-      // Kolejnosc wazna: inkrementacja PRZED appendHistory — emitHistory
-      // w appendHistory synchronie renderuje liste (badge/cprev/sort),
+      // licznik nieprzeczytanych: W26 1:1 dg appendHistory L3705-3727 —
+      // warstwa triggerow (panel) decyduje: brak inkrementacji tylko gdy
+      // (okno otwarte && rozmowa aktywna && widok przy dole). Kolejnosc
+      // wazna: inkrementacja PRZED appendHistory — emitHistory w
+      // appendHistory synchronie renderuje liste (badge/cprev/sort),
       // po appendHistory wyliczenie widzialoby jeszcze stary licznik
       // (fala W15: lista 02/05 RED)
-      contact.unseenCount += 1;
+      if (unseenGate(contact.name)) contact.unseenCount += 1;
       appendHistory(contact, {
         ts: now(),
         dir: "in",
@@ -2962,6 +2969,11 @@ export function createArkszeptLogic(deps) {
     // F10 bramka zdalnego kasowania dla panelu (rp: sessionFp === fp8Hex
     // + aktywna sesja + encryptOut, U7a: DELETE = ramka szyfrowana)
     canDeleteRemote: canDeleteRemote,
+    // W26 (dg appendHistory L3705-3727): bramka inkrementacji unseen.
+    // dg liczy unseen wyłącznie gdy okno zamknięte / kontakt nieaktywny /
+    // (aktywny i NIE na dole); www logika inkrementowała przy każdej
+    // dostawie — panel rejestruje bramkę przez setUnseenGate.
+    setUnseenGate: (fn) => { unseenGateFn = typeof fn === "function" ? fn : null; },
     init: init,
     destroy: destroy,
     // wiadomość głosowa — tor wysyłki (W5-krok 1; odtwarzanie = krok 2,
