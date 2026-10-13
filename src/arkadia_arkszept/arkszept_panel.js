@@ -1919,12 +1919,11 @@ export function createArkszeptPanel(opts) {
       }
       const meta = doc.createElement("div");
       meta.className = "meta";
-      // W19 1:1 z dg renderHistory L3381-3414: 1:1 bez znacznika ✓/…;
-      // jedyny marker = "(niedostarczono)" przy failed; odliczanie TTL
-      // renderuje osobny span "zniknie za …" niżej (L1686+)
-      let m = formatTs(e.ts || 0);
-      if (e.dir === "out" && e.status === "failed") m += " (niedostarczono)";
-      meta.textContent = m;
+      // W19/W26 1:1 z dg renderHistory L3355-3414: meta = czas, ikony
+      // kanalu (🔒/🔮), znacznik kierunku (Ty/imie), markery; odliczanie
+      // TTL renderuje osobny span "zniknie za …" niżej (L1686+). Spany
+      // doklejane BEZ wezlow tekstu — textContent "10:54🔒Ty" jak dg
+      meta.textContent = formatTs(e.ts || 0);
       // W25-F6 1:1 dg L3360-3408: znacznik kanalu — klodka = szyfrowana;
       // jawna = brak ikony + znacznik (jawnie) — nigdy sam kolor
       if ((e.dir === "out" || e.dir === "in") && !e.plain) {
@@ -1943,6 +1942,28 @@ export function createArkszeptPanel(opts) {
         chan.textContent = "🔮";
         chan.title = "Nośnik: telepatia";
         meta.appendChild(chan);
+      }
+      // W26 1:1 dg L3383-3400: znacznik kierunku PO ikonach kanalu.
+      // Multicast (wpis z recipients): wlasny dymek = "Ty"; przychodzacy
+      // = samo imie nadawcy; 1:1 out = bez znacznika (dg 1e)
+      if (e.dir === "out" && e.recipients) {
+        const dir = doc.createElement("span");
+        dir.className = "dir-out";
+        dir.textContent = "Ty";
+        meta.appendChild(dir);
+      } else if (e.dir === "in") {
+        const dir = doc.createElement("span");
+        dir.className = "dir-in";
+        dir.textContent = c.name;
+        meta.appendChild(dir);
+      }
+      // W26 1:1 dg L3391-3394: marker failed jako osobny span BEZ spacji
+      // (stary www doklejal " (niedostarczono)" do czasu — rozjazd)
+      if (e.dir === "out" && e.status === "failed") {
+        const mark = doc.createElement("span");
+        mark.className = "msg-failed-mark";
+        mark.textContent = "(niedostarczono)";
+        meta.appendChild(mark);
       }
       // W25-F6b 1:1 dg L3402-3408: znacznik (jawnie) przy wpisach jawnych
       if ((e.dir === "out" || e.dir === "in") && e.plain) {
