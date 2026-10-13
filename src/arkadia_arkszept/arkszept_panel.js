@@ -2174,12 +2174,17 @@ export function createArkszeptPanel(opts) {
     const canSend = !!c && !busy && (paired || !encOn);
     sendBtn.disabled = !canSend;
     textarea.disabled = !canSend;
-    // fala W15 (S4, kompozer 11): gate pickera emoji — jak w dg 4.0.9
+    // fala W15 (S4, kompozer 11): gate pickera emoji — jak w dg 4.0.9.
+    // W20: łańcuch tooltipu 1:1 z dg updateControlsEnabled (~L3005) —
+    // canSend z OR (sparowany LUB szyfr OFF), więc stan "sparowany +
+    // OFF" pokazuje dedykowany tooltip "tylko przy szyfrowaniu"; busy
+    // w dg nie ma własnego tekstu (wpada w ogólny gate), gałąź busy
+    // i "!c" (wynalazek portu) wypadły
     const emojiOk = !!c && !busy && paired && encOn;
     emojiBtn.disabled = !emojiOk;
-    emojiBtn.title = !c ? "Wybierz kontakt"
-      : busy ? "Poczekaj na zakończenie operacji…"
-      : !paired ? "Emoji wymagają szyfrowania — sparuj kontakt, aby używać"
+    const canSendEmoji = !!c && !busy && (paired || !encOn);
+    emojiBtn.title = !canSendEmoji
+      ? "Emoji wymagają szyfrowania — sparuj kontakt, aby używać"
       : !encOn ? "Emoji działają tylko przy szyfrowaniu — włącz „Szyfruj szepty”"
       : "Wstaw emoji";
     // kontrolki (W4-krok 3): stan z kontaktu, jak updateControlsEnabled rp

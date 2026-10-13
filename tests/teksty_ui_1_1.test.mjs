@@ -23,6 +23,10 @@ const src = fs.readFileSync(SRC, "utf8");
 //           wywołanie funkcji — po implementacji)
 // ---------------------------------------------------------------------------
 const POPRAWKI = [
+  // W20: busy notice wyparty (nie istnieje w dg — pełna analiza UX w fali);
+  // www pokazuje gałąź busy tylko w tooltipu emoji, bez pokrycia reszty
+  // kontrolek, redundantny z linią statusu operacji
+  {id: "W20", forbidden: '"Poczekaj na zakończenie operacji…"', required: null},
   // P1-P3: menu WIPE 1:1 z dg renderMenu (L4163-4165, L4203-4207)
   {id: "P1", forbidden: '"Wyczyść u obu stron"', required: '"Wyczyść rozmowę"'},
   {id: "P2", forbidden: '"Wyczyścić rozmowę u obu stron?"', required: '"Na pewno?"'},
@@ -83,7 +87,8 @@ const POPRAWKI = [
 // ---------------------------------------------------------------------------
 const ALLOWLIST = [
   {id: "T1", why: "kompozer www: Enter wysyła (dg używa bindów klienta)", must: '"Szepcz… (Enter = wyślij)"'},
-  {id: "T2", why: "busy notice www — dargoth dostanie go w W20", must: '"Poczekaj na zakończenie operacji…"'},
+  // T2 W20: wyparte — busy notice nie istnieje w dg (ground truth), www
+  // usunęła gałąź busy z tooltipu emoji; napis przeniesiony do forbidden
   {id: "T3", why: "chrome panelu www (dg popup nie ma nagłówka)", must: 'closeBtn.title = "Zamknij"'},
   {id: "T4", why: "pusty stan listy www (brak aktywnej rozmowy)", must: '"Wybierz kontakt z listy — albo dodaj: /arkszept w grze."'},
   {id: "T5", why: "strzałka tekstowa zamiast ikony SVG swIcon(arrow-back)", must: '"← Wróć"'},
