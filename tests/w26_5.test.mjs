@@ -199,6 +199,33 @@ function pressEnter(textarea, init) {
   textarea.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, ...init }));
 }
 
+// panel z kontaktem SPAROWANYM (potrzebne do auditów menu — dg renderMenu
+// L4190-4240: sekcja sparowana widoczna tylko przy paired)
+async function makePanelPaired() {
+  const dom = makeDom();
+  const A = makeLogic("adal");
+  const B = makeLogic("boria");
+  await tick();
+  A.logic.addContact("Boria", "borii", "borii");
+  B.logic.addContact("Adal", "adala", "adali");
+  await A.logic.pair("Boria");
+  B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(A.sent[A.sent.length - 1]));
+  await tick();
+  await B.logic.accept("Adal");
+  A.logic.onLine("Boria szepcze do ciebie: " + payloadOf(B.sent[B.sent.length - 1]));
+  await tick();
+  const panel = createArkszeptPanel({ logic: A.logic, doc: dom.window.document });
+  panel.open();
+  panel.selectContact("Boria");
+  return { dom, A, B, panel, root: panel._root };
+}
+
+async function openMenu(dom, root) {
+  $(root, ".menu-btn").dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await tick();
+  return [...root.querySelectorAll(".menu-list [data-action]")];
+}
+
 test("W26-5 B: checkbox 'Enter wysyła' obok 'Szyfruj szepty', bramkuje Enter", async () => {
   const { logic, panel, sent, root } = makePanelPlain();
   const enterCheck = $(root, ".enter-check");
@@ -244,17 +271,38 @@ test("W26-5 B: checkbox 'Enter wysyła' obok 'Szyfruj szepty', bramkuje Enter", 
 });
 
 test("W26-5 C: przycisk Tak w potwierdzeniu wipe ma title 'Potwierdź akcję'", async () => {
-  const { dom, panel, root } = makePanelPlain();
-  const menuBtn = $(root, ".menu-btn");
-  menuBtn.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
-  await tick();
-  const wipeItem = [...root.querySelectorAll("[data-action]")].find((b) => b.dataset.action === "wipe");
-  assert.ok(wipeItem, "pozycja WIPE w menu");
+  // W26-5 G: wipe żyje w sekcji sparowanej (dg L4202-4207) — fixture sparowany
+  const { dom, panel, root } = await makePanelPaired();
+  const items = await openMenu(dom, root);
+  const wipeItem = items.find((b) => b.dataset.action === "wipe");
+  assert.ok(wipeItem, "pozycja WIPE w menu (sparowane)");
   wipeItem.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
   await tick();
   const yes = [...root.querySelectorAll("[data-action]")].find((b) => b.dataset.action === "wipe-yes");
   assert.ok(yes, "przycisk Tak w potwierdzeniu");
-  assert.equal(yes.title, "Potwierdź akcję", "RED na starym kodzie: brak title (dg L4164)");
+  assert.equal(yes.title, "Potwierdź akcję", "title 1:1 dg renderMenu L4164");
   assert.equal(yes.textContent, "Tak");
   panel.close();
+});
+
+test("W26-5 G: menu ⋮ — 'Zweryfikuj' otwiera SAS; verify+wipe tylko sparowane (dg L4190-4240)", async () => {
+  // sparowane: verify z title SAS + wipe obok (dg: oba w if(paired))
+  const { dom, panel, root } = await makePanelPaired();
+  const items = await openMenu(dom, root);
+  const verify = items.find((b) => b.dataset.action === "verify");
+  assert.ok(verify, "RED na starym kodzie: brak pozycji 'Zweryfikuj' w menu (dg L4192)");
+  assert.equal(verify.textContent, "Zweryfikuj", "etykieta 1:1 dg");
+  assert.equal(verify.title, "Otwiera widok kodu bezpieczeństwa", "title 1:1 dg L4193");
+  verify.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await tick();
+  assert.ok($(root, ".sasview"), "klik 'Zweryfikuj' otwiera widok SAS (jak tarcza dg onShieldClick)");
+  panel.close();
+
+  // niesparowane: ani verify, ani wipe (dg L4191/L4202 — sekcja paired)
+  const plain = makePanelPlain();
+  const items2 = await openMenu(plain.dom, plain.root);
+  const act2 = items2.map((b) => b.dataset.action);
+  assert.ok(!act2.includes("verify"), "niesparowane: brak 'Zweryfikuj' 1:1 dg");
+  assert.ok(!act2.includes("wipe"), "RED na starym kodzie: www pokazywało wipe niesparowanemu (dg ukrywa)");
+  plain.panel.close();
 });

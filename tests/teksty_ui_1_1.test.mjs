@@ -159,6 +159,11 @@ const POPRAWKI = [
   //    = mcStatus "✓ dostarczono:" w historii (dg L3575); www dopisywał
   //    własny "Wysłano do: ..." — odchylenie wyrównane
   {id: "W26F", forbidden: '"Wysłano do: " + targets.map', required: null},
+  // G: menu ⋮ — sekcja sparowana 1:1 dg renderMenu L4190-4240: "Zweryfikuj"
+  //    (SAS) + "Wyczyść rozmowę" widoczne TYLKO sparowanemu; www pokazywało
+  //    wipe każdemu (bez sekcji paired) i nie miało verify wcale
+  {id: "W26G", forbidden: null,
+    required: 'mk("verify", "Zweryfikuj", "Otwiera widok kodu bezpieczeństwa", false'},
 ];
 
 // ---------------------------------------------------------------------------

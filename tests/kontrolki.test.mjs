@@ -101,8 +101,11 @@ test("logika: TTL_LABELS pokrywa wszystkie presety", async () => {
 
 test("panel: pasek kontrolek — szyfruj / TTL / menu ⋮", async () => {
   const dom = makeDom();
-  const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  // W26-5 G 1:1 dg renderMenu L4190-4240: sekcja wipe żyje w stanie
+  // sparowanym — fixture musi być sparowany (wcześniej test pinał
+  // odchylenie www: wipe widoczne też niesparowanemu)
+  const { A } = await pairAB();
+  const { logic } = A;
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
   panel.selectContact("Boria");
@@ -140,7 +143,7 @@ test("panel: pasek kontrolek — szyfruj / TTL / menu ⋮", async () => {
   assert.equal(chip.style.display, "", "chip TTL widoczny w nagłówku");
   assert.equal(chip.textContent, "⏱ 30 sekund", "chip pokazuje etykietę 1:1 z dg");
 
-  // menu ⋮: WIPE disabled gdy szyfrowanie wyłączone
+  // menu ⋮: WIPE disabled gdy szyfrowanie wyłączone (sparowane — dg L4203-4207)
   const menuBtn = $(root, ".menu-btn");
   assert.ok(menuBtn, "przycisk menu ⋮");
   const enc2 = $(root, ".enc-check");

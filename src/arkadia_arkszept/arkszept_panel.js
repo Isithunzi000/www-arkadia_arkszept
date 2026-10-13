@@ -906,6 +906,17 @@ export function createArkszeptPanel(opts) {
       // W22 1:1 z dg L7662 (title przycisku Ustawienia)
       mk("settings", "Ustawienia", "Ustawienia", false,
         () => { openSettings(); });
+      // W26-5 1:1 dg renderMenu L4190-4240: sekcja SPAROWANA — "Zweryfikuj"
+      // (widok SAS) + "Wyczyść rozmowę"; niesparowany nie widzi ani jednej
+      if (paired) {
+      // W26-5 1:1 dg renderMenu L4192-4201: "Zweryfikuj" otwiera SAS
+      // (alternatywa dla tarczy onShieldClick)
+      mk("verify", "Zweryfikuj", "Otwiera widok kodu bezpieczeństwa", false,
+        () => {
+          settingsOpen = false;
+          sasOpen = true;
+          renderAll();
+        });
       // WIPE = szyfrowana ramka: zablokowane bez szyfrowania (U7a, rp);
       // E2/D7 (port dargoth 08): kasuje cala rozmowe — najpierw confirm
       // inline w menu (jak przy usuwaniu kontaktu)
@@ -954,6 +965,7 @@ export function createArkszeptPanel(opts) {
             renderMenu();
           });
       }
+      } // koniec sekcji sparowanej (dg L4240)
       mk("edit", "Edytuj kontakt",
         "Zmień dopełniacz lub celownik (np. po zmianie odmiany imienia przez MG)", false,
         () => { editOpen = true; renderEditForm(); });
