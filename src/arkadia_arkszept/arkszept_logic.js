@@ -1540,9 +1540,9 @@ export function createArkszeptLogic(deps) {
       ts: now(),
       dir: "info",
       kind: "info",
-      text: "Usunięto parowanie: " + c.name,
+      text: "Parowanie usunięte — klucze sesji skasowane",
     });
-    setStatus("Usunięto parowanie: " + c.name, "info");
+    setStatus("Parowanie usunięte", "info");
     emitPair(c.name);
     return { ok: true };
   }
@@ -1578,9 +1578,9 @@ export function createArkszeptLogic(deps) {
       ts: now(),
       dir: "info",
       kind: "info",
-      text: "Naprawiono szyfrowanie — parowanie i klucze skasowane, sparuj ponownie: " + c.name,
+      text: "Wysłano żądanie naprawy — sparuj ponownie",
     });
-    setStatus("Naprawiono szyfrowanie — sparuj ponownie: " + c.name, "info");
+    setStatus("Wysłano żądanie naprawy", "info");
     emitPair(c.name);
     return { ok: true };
   }
@@ -2372,7 +2372,10 @@ export function createArkszeptLogic(deps) {
 
   // wejście z pliku albo schowka: dekodowanie -> drabinka -> podgląd
   // (rp iosProcessBytes L6794; interlock U7a w głębi, ponad disabled UI)
-  async function imageProcessFile(hostName, bytes, name) {
+  // opts.rescale: przejazd drabinki z przycisku skali szarości w podglądzie
+  // (dg iosReencodeGray L7163-7184) — komunikat o limicie 1:1 z dg L7182,
+  // stary podgląd zostaje bez zmian
+  async function imageProcessFile(hostName, bytes, name, opts) {
     const c = contacts.get(hostName);
     if (!c) return { ok: false, reason: "Brak kontaktu" };
     // K2 (dg L6369/6644): podglad IoS wzajemnie rozlaczny z VoS —
@@ -2418,7 +2421,9 @@ export function createArkszeptLogic(deps) {
       return { ok: false, reason: "błąd kompresji" };
     }
     if (!chosen) {
-      setStatus("Obraz jest za duży — nie mieści się w limicie nawet po kompresji", "error");
+      setStatus(opts && opts.rescale
+        ? "W tej skali obraz nie mieści się w limicie linii"
+        : "Obraz jest za duży — nie mieści się w limicie nawet po kompresji", "error");
       return { ok: false, reason: "za duży obraz" };
     }
     const scale = Math.min(1, chosen.maxDim / Math.max(decoded.width, decoded.height));
@@ -2971,6 +2976,8 @@ export function createArkszeptLogic(deps) {
     sendVoice: sendVoice,
     voiceProcessFile: voiceProcessFile,
     voiceCooldownLeft: voiceCooldownLeft,
+    // licznik linii kompozera 1:1 dg L4837 (panel: "linie: "+n+"/"+cap)
+    estimateMsgLines: estimateMsgLines,
     // IoS: tor wysyłki obrazu (W6-krok 1)
     imageProcessFile: imageProcessFile,
     imagePreview: imagePreview,

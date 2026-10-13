@@ -13,8 +13,12 @@ import path from "node:path";
 import {fileURLToPath} from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const SRC = path.join(HERE, "..", "src", "arkadia_arkszept", "arkszept_panel.js");
-const src = fs.readFileSync(SRC, "utf8");
+// W25: www ma podzial na moduly (panel/logic/wire/...) — teksty UI zyja
+// w kazdym z nich; guard skanuje CALY katalog zrodlowy www (straznik
+// obu stron: forbidden i required i allowlist)
+const SRC_DIR = path.join(HERE, "..", "src", "arkadia_arkszept");
+const src = fs.readdirSync(SRC_DIR).filter((f) => f.endsWith(".js"))
+  .map((f) => fs.readFileSync(path.join(SRC_DIR, f), "utf8")).join("\n");
 
 // ---------------------------------------------------------------------------
 // TABELA DECYZYJNA W19 — POPRAWKI (www zbiega do dg)
@@ -23,6 +27,48 @@ const src = fs.readFileSync(SRC, "utf8");
 //           wywołanie funkcji — po implementacji)
 // ---------------------------------------------------------------------------
 const POPRAWKI = [
+  // W25: luki behawioralne z audytu W24 — port 1:1 z dg.
+  // W25-F2: onboarding pustej rozmowy (dg renderEmptyOnboarding L3243-3268)
+  {id: "W25-F2a", forbidden: null, required: '"Ta rozmowa nie jest jeszcze szyfrowana"'},
+  {id: "W25-F2b", forbidden: null, required: '"Szyfrowane od Ciebie do rozmówcy — serwer gry nie widzi treści"'},
+  // W25-F3: status multicast per noga (dg buildMcStatus L3566-3618)
+  {id: "W25-F3a", forbidden: null, required: '"✓ dostarczono: " + delivered.join(", ")'},
+  {id: "W25-F3b", forbidden: '"Rozwiń statusy multicastu"', required: '"Rozwiń statusy per odbiorca"'},
+  {id: "W25-F3c", forbidden: null, required: '" — usunięto u odbiorcy"'},
+  {id: "W25-F3d", forbidden: null, required: 'mc-toggle'},
+  // W25-F4: tarcza stanu szyfrowania (dg renderShield L3813-3824)
+  {id: "W25-F4a", forbidden: null, required: '"Szyfrowanie wyłączone — wiadomości wychodzą jawnie"'},
+  {id: "W25-F4b", forbidden: null, required: '"Rozmowa nie jest szyfrowana"'},
+  {id: "W25-F4c", forbidden: null, required: '"Sparowano — zweryfikuj kod bezpieczeństwa"'},
+  {id: "W25-F4d", forbidden: null, required: '"Połączenie zweryfikowane"'},
+  {id: "W25-F4e", forbidden: null, required: 'shield-btn'},
+  // W25-F5: pigulki w wierszach listy (dg renderContactList L3100-3160)
+  {id: "W25-F5a", forbidden: null, required: '"Brak parowania z " + '},
+  {id: "W25-F5b", forbidden: null, required: '"Szyfrowanie wyłączone — wiadomości do "'},
+  {id: "W25-F5c", forbidden: null, required: '"Znikające wiadomości włączone"'},
+  // W25-F6: znaczniki kanalu w meta wpisu (dg L3362-3376)
+  {id: "W25-F6a", forbidden: null, required: '"Wiadomość szyfrowana"'},
+  // W25-F7: galaz niezweryfikowanego parowania (dg renderBanner L3956-3959)
+  {id: "W25-F7a", forbidden: null, required: '"Kod bezpieczeństwa do sprawdzenia — porównaj go z rozmówcą poza grą."'},
+  {id: "W25-F7b", forbidden: null, required: '"Otwiera widok kodu bezpieczeństwa"'},
+  // W25-D1: licznik linii telepatii (dg L4837)
+  {id: "W25-D1a", forbidden: 'linesCounter.textContent = n + "/2"', required: '"linie: " + '},
+  // W25-D2: aria-labels (dg L7571/L7725/L7647)
+  {id: "W25-D2a", forbidden: null, required: 'setAttribute("aria-label", "Nagraj wiadomość głosową")'},
+  {id: "W25-D2b", forbidden: null, required: 'setAttribute("aria-label", "Menu akcji")'},
+  {id: "W25-D2c", forbidden: null, required: 'setAttribute("aria-label", "Lista kontaktów")'},
+  // W25-D3: status unpair 1:1 dg L4530 (www wymyslilo wlasny)
+  {id: "W25-D3a", forbidden: '"Usunięto parowanie: " + c.name', required: '"Parowanie usunięte"'},
+  {id: "W25-D3b", forbidden: null, required: '"Parowanie usunięte — klucze sesji skasowane"'},
+  // W25-D4: status repair 1:1 dg L4561 (www wymyslilo wlasny)
+  {id: "W25-D4a", forbidden: '"Naprawiono szyfrowanie — sparuj ponownie: " + c.name', required: '"Wysłano żądanie naprawy"'},
+  {id: "W25-D4b", forbidden: null, required: '"Wysłano żądanie naprawy — sparuj ponownie"'},
+  // W25-D5: bramka mic disabled (dg voiceBindStart L2196-2198)
+  {id: "W25-D5a", forbidden: null, required: '"Nagrywanie niedostępne"'},
+  // W25-D6: drabinka skali w podglądzie obrazu (dg iosReencodeGray L7182)
+  {id: "W25-D6a", forbidden: null, required: '"W tej skali obraz nie mieści się w limicie linii"'},
+  // W25-F6b: znacznik (jawnie) przy wpisach jawnych (dg L3404)
+  {id: "W25-F6b", forbidden: null, required: '"(jawnie)"'},
   // W22: audyt odwrotny — wyparte wynalazki www (dg = prawda, www = port
   // 1:1 co do literki; wyjątek legalny tylko dla konstrukcji klienta).
   // W22a: placeholder kompozera (dg L7780)

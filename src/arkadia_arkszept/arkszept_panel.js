@@ -127,7 +127,21 @@ export function createArkszeptPanel(opts) {
     .avatar { width: 22px; height: 22px; border-radius: 50%; flex: none;
       display: flex; align-items: center; justify-content: center;
       color: #fff; font-size: 11px; font-weight: bold; }
-    .cmeta { min-width: 0; flex: 1; }
+    /* W25-F5: 1:1 dg .arkszept-row-main (flex:1 1 auto; min-width:0) +
+       KONSTRUKCJA: www boczna lista ma 128px (dg 13.5rem=216px), wiec
+       przy pigulkach (sparuj/bez szyfr./telepatia) + mute + ttl nazwa
+       kontaktu byla duszona do 0px (niewidoczna). Podloga 1.5em =
+       gwarantowany czytelny fragment nazwy; w patologicznych kombinacjach
+       pigulki moga wystawac poza wiersz zamiast zjadac nazwe (dg szeroki
+       okno tego nie wymaga, ale tu nie da sie pokazac wszystkiego) */
+    .cmeta { min-width: 1.5em; flex: 1; }
+    /* W25-F5: port 1:1 dg L2623-2625 (.arkszept-pill) — brakujacy CSS
+       pigulek; kolory www wg palety (accent #7c5cff, danger #d95f76) */
+    .pill { display: inline-flex; align-items: center; font-size: 9.5px;
+      line-height: 1; padding: 2px 6px; border-radius: 8px;
+      border: 1px solid #7c5cff; color: #7c5cff; white-space: nowrap; }
+    .pill-sparuj, .pill-plain { cursor: pointer; }
+    .pill-plain { border-color: #d95f76; color: #d95f76; }
     .cname { color: #e8ebf0; font-size: 12px; }
     .cprev { color: #6b7280; font-size: 10px; white-space: nowrap;
       overflow: hidden; text-overflow: ellipsis; }
@@ -198,9 +212,14 @@ export function createArkszeptPanel(opts) {
     .status { padding: 3px 10px; color: #9aa2b1; font-size: 11px;
       border-top: 1px solid #2c313c; min-height: 18px; }
     .composer { display: flex; gap: 6px; padding: 8px; border-top: 1px solid #2c313c; }
-    .composer textarea { flex: 1; resize: none; height: 44px; background: #0e1015;
+    /* W25-F8 1:1 dg CSS L2735: autogrow — resize:vertical + min/max
+       wysokosc + overflow-y:auto (bywa niewidoczne, gdy textarea nie
+       jest skalowana); www: font/padding bez zmian */
+    .composer textarea { flex: 1; resize: vertical; min-height: 1.6rem;
+      max-height: 5rem; overflow-y: auto; background: #0e1015;
       border: 1px solid #2c313c; border-radius: 5px; color: #d7dae0;
-      font: 12px monospace; padding: 5px 7px; outline: none; }
+      font: 12px monospace; padding: 5px 7px; outline: none;
+      box-sizing: border-box; }
     .composer button { background: #4b3f8f; border: 1px solid #6a5bc0; color: #fff;
       border-radius: 5px; padding: 0 14px; font: 12px monospace; cursor: pointer; }
     .composer button:hover:not(:disabled) { background: #5a4ba8; }
@@ -391,6 +410,8 @@ export function createArkszeptPanel(opts) {
   // renderContactList (port 1:1 zachowania: strzalki przesuwaja fokus,
   // Enter aktywuje rozmowe)
   clist.setAttribute("role", "listbox");
+  // W25-D2 1:1 dg L7647
+  clist.setAttribute("aria-label", "Lista kontaktów");
   clist.addEventListener("keydown", (ev) => {
     // interaktywne elementy wiersza (mute-toggle) obsluguja klawisz
     // same; nawigacja dziala z fokusem na wierszu lub na liscie
@@ -474,6 +495,16 @@ export function createArkszeptPanel(opts) {
   ttlChip.style.display = "none";
   ttlChip.title = "Znikające wiadomości — kliknij, aby zmienić";
   peer.appendChild(ttlChip);
+  // W25-F4 1:1 dg L7723: tarcza stanu szyfrowania w naglowku rozmowy;
+  // emoji zamiast swIcon (text-only DOM): 🔒❌ / 🔓 / 🛡⚠️ / 🛡✅
+  const shieldBtn = doc.createElement("button");
+  shieldBtn.type = "button";
+  shieldBtn.className = "shield-btn";
+  shieldBtn.textContent = "🔓";
+  shieldBtn.title = "Stan szyfrowania";
+  shieldBtn.setAttribute("aria-label", "Stan szyfrowania");
+  shieldBtn.addEventListener("click", onShieldClick);
+  peer.appendChild(shieldBtn);
   main.appendChild(peer);
 
   const pairzone = doc.createElement("div");
@@ -568,6 +599,8 @@ export function createArkszeptPanel(opts) {
   menuBtn.type = "button";
   menuBtn.className = "pbtn menu-btn";
   menuBtn.textContent = "⋮";
+  // W25-D2 1:1 dg L7725
+  menuBtn.setAttribute("aria-label", "Menu akcji");
   kontrolki.appendChild(menuBtn);
 
   const menuList = doc.createElement("div");
@@ -724,6 +757,63 @@ export function createArkszeptPanel(opts) {
 
   // W17 1:1 z dargoth renderBearerChip (L4763-4775): chip chowany przy
   // braku kontaktu (nie martwy disabled)
+  // W25-F4 (port 1:1 dg renderShield L3808-3840): 4 stany tarczy;
+  // emoji zamiast SVG swIcon (KONSTRUKCJA text-only DOM)
+  function renderShieldFn() {
+    const c = activeContact();
+    shieldBtn.style.display = c ? "" : "none";
+    if (!c) return;
+    const m = c.machine;
+    const paired = m.state === "sparowany" && m.session.active;
+    let icon, tip;
+    if (paired && !c.encryptOut) {
+      icon = "🔒❌";
+      tip = "Szyfrowanie wyłączone — wiadomości wychodzą jawnie";
+    } else if (!paired) {
+      icon = "🔓";
+      tip = "Rozmowa nie jest szyfrowana";
+    } else if (!m.verified) {
+      icon = "🛡⚠️";
+      tip = "Sparowano — zweryfikuj kod bezpieczeństwa";
+    } else {
+      icon = "🛡✅";
+      tip = "Połączenie zweryfikowane";
+    }
+    shieldBtn.textContent = icon;
+    shieldBtn.title = tip;
+    shieldBtn.setAttribute("aria-label", tip);
+  }
+
+  // W25-F4 (port 1:1 dg onShieldClick L3842-3873): tarcza = toggle SAS;
+  // stany OFF/niesparowany = status informacyjny zamiast SAS
+  function onShieldClick() {
+    const c = activeContact();
+    if (!c) return;
+    if (sasOpen) {
+      sasOpen = false;
+      renderAll();
+      return;
+    }
+    const m = c.machine;
+    const paired = m.state === "sparowany" && m.session.active;
+    if (paired && !c.encryptOut) {
+      setStatus("Szyfrowanie wyłączone — wiadomości wychodzą jawnie", "info");
+      return;
+    }
+    if (!paired) {
+      setStatus("Ta rozmowa nie jest jeszcze szyfrowana — kliknij Sparuj", "info");
+      return;
+    }
+    settingsOpen = false;
+    ttlOpen = false;
+    menuOpen = false;
+    menuList.style.display = "none";
+    editOpen = false;
+    editForm.style.display = "none";
+    sasOpen = true;
+    renderAll();
+  }
+
   function renderBearerChipFn() {
     const c = activeContact();
     bearerChip.style.display = c ? "" : "none";
@@ -1291,6 +1381,8 @@ export function createArkszeptPanel(opts) {
   const textarea = doc.createElement("textarea");
   // W22 1:1 z dg L7780
   textarea.placeholder = "Treść szeptu";
+  // W25-F8 1:1 dg (CSS F12): rows=1 — wysokosc rosnie z trescia
+  textarea.setAttribute("rows", "1");
   const sendBtn = doc.createElement("button");
   sendBtn.type = "button";
   sendBtn.textContent = "Wyślij";
@@ -1299,6 +1391,8 @@ export function createArkszeptPanel(opts) {
   micBtn.type = "button";
   micBtn.className = "tool-btn mic-btn";
   micBtn.textContent = "🎤";
+  // W25-D2 1:1 dg L7571
+  micBtn.setAttribute("aria-label", "Nagraj wiadomość głosową");
   const micCd = doc.createElement("span");
   micCd.className = "mic-cd";
   micBtn.appendChild(micCd);
@@ -1442,8 +1536,11 @@ export function createArkszeptPanel(opts) {
       if (linesCounter.isConnected) linesCounter.remove();
       return;
     }
-    const n = textarea.value ? textarea.value.split("\n").length : 0;
-    linesCounter.textContent = n + "/2";
+    // W25-D1 1:1 dg L4837: "linie: " + estimateMsgLines(bajty, TTL)
+    // (dg liczy bajty i tryb timed — nie surowe znaki nowej linii)
+    const bytes = new TextEncoder().encode(textarea.value).length;
+    const n = logic.estimateMsgLines(bytes, logic.ttlSec(c.name) !== null);
+    linesCounter.textContent = "linie: " + n + "/2";
     linesCounter.className = "lines-counter " +
       (n > 2 ? "danger" : n === 2 ? "accent" : "dim");
     if (!linesCounter.isConnected) main.appendChild(linesCounter);
@@ -1603,6 +1700,58 @@ export function createArkszeptPanel(opts) {
           renderList();
         });
         row.appendChild(mt);
+        // W25-F5 1:1 dg L3119-3122: zegarek tylko przy wlaczonym
+        // szyfrowaniu — jawne wiadomosci nie znikaja (🕐 zamiast
+        // ikony clock, text-only DOM)
+        if (c.encryptOut && logic.ttlSec(c.name) !== null) {
+          const i = doc.createElement("span");
+          i.className = "ico-ttl";
+          i.textContent = "🕐";
+          i.title = "Znikające wiadomości włączone";
+          row.appendChild(i);
+        }
+        // W25-F5 1:1 dg L3126-3128: pigulka telepatii
+        if (c.bearer === "telepatia") {
+          const tp = doc.createElement("span");
+          tp.className = "pill pill-tele";
+          tp.textContent = "telepatia";
+          tp.title = "Nośnik: telepatia";
+          row.appendChild(tp);
+        }
+      } else {
+        // W25-F5 1:1 dg L3136-3143: pigulka zastepuje tarcze i wszystkie
+        // inne znaki — klik = parowanie
+        const sp = doc.createElement("button");
+        sp.type = "button";
+        sp.className = "pill pill-sparuj";
+        sp.textContent = "sparuj";
+        sp.title = "Brak parowania z " + c.name + " — kliknij, aby sparować";
+        sp.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          selectContact(c.name);
+          void runBusy(() => logic.pair(c.name));
+        });
+        row.appendChild(sp);
+      }
+      // W25-F5 1:1 dg L3147-3157: jawny nosnik = realne ryzyko; pigulka
+      // KLIKLALNA, ale tylko w kierunku naprawczym (klik wlacza z
+      // powrotem szyfrowanie)
+      if (!c.encryptOut) {
+        const bp = doc.createElement("button");
+        bp.type = "button";
+        bp.className = "pill pill-plain";
+        bp.textContent = "bez szyfr.";
+        bp.title = "Szyfrowanie wyłączone — wiadomości do " + c.name + " idą jawnie; kliknij, aby włączyć szyfrowanie";
+        bp.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          logic.setEncryptOut(c.name, true);
+          setStatus("Szyfrowanie szeptów włączone", "success");
+          renderList();
+          if (activeName === c.name) {
+            renderAll();
+          }
+        });
+        row.appendChild(bp);
       }
       row.addEventListener("click", () => selectContact(c.name));
       clist.appendChild(row);
@@ -1610,6 +1759,65 @@ export function createArkszeptPanel(opts) {
   }
 
   // --- historia ---
+  // W25-F3 (port 1:1 dg buildMcStatus L3566-3618)
+  function buildMcStatus(c, e) {
+    const legs = e.recipients || [];
+    const wrap = doc.createElement("div");
+    wrap.className = "mc-status";
+    const head = doc.createElement("div");
+    head.className = "mc-head";
+    const parts = [];
+    const delivered = legs.filter((l) => l.status === "delivered").map((l) => l.name);
+    const pending = legs.filter((l) => l.status === "pending").map((l) => l.name);
+    const failedL = legs.filter((l) => l.status === "failed");
+    if (delivered.length) parts.push("✓ dostarczono: " + delivered.join(", "));
+    if (pending.length) parts.push("⏳ " + pending.join(", "));
+    if (failedL.length) parts.push("✗ " + failedL.map((l) => l.name).join(", "));
+    const sum = doc.createElement("span");
+    sum.className = "mc-sum";
+    sum.textContent = parts.join("  ·  ");
+    head.appendChild(sum);
+    const toggle = doc.createElement("button");
+    toggle.type = "button";
+    toggle.className = "mc-toggle";
+    toggle.textContent = e.mcExpanded ? "zwiń" : "rozwiń";
+    toggle.title = "Rozwiń statusy per odbiorca";
+    toggle.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      e.mcExpanded = !e.mcExpanded;
+      renderHistory();
+    });
+    head.appendChild(toggle);
+    wrap.appendChild(head);
+    if (e.mcExpanded) {
+      for (const l of legs) {
+        const lrow = doc.createElement("div");
+        lrow.className = "mc-leg";
+        const icon = l.status === "delivered" ? "✓" : l.status === "pending" ? "⏳" : "✗";
+        lrow.textContent =
+          icon + " " + l.name + (l.plain ? " (jawnie)" : "") +
+          (l.deleted ? " — usunięto u odbiorcy" : l.reason ? " — " + l.reason : "");
+        // C2: zdalne kasowanie per noga (tylko dostarczona, nieusunięta)
+        if (l.status === "delivered" && !l.deleted) {
+          const del = doc.createElement("button");
+          del.type = "button";
+          del.className = "leg-del";
+          del.setAttribute("data-leg", l.name);
+          del.textContent = "×";
+          del.title = "Usuń u odbiorcy";
+          del.setAttribute("aria-label", "Usuń u odbiorcy");
+          del.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            void logic.mcDeleteLeg(c, e, l);
+          });
+          lrow.appendChild(del);
+        }
+        wrap.appendChild(lrow);
+      }
+    }
+    return wrap;
+  }
+
   function renderHistory() {
     // decyzja PRZEZ czyszczeniem DOM: scrollHeight po replaceChildren
     // sklejalby sie do clientHeight i pozycja zawsze wygladalaby jak dol
@@ -1653,6 +1861,38 @@ export function createArkszeptPanel(opts) {
       renderSasView(c);
       return;
     }
+    // W25-F2 1:1 dg renderEmptyOnboarding L3243-3268: niesparowany z
+    // pustą historią = onboarding (tekst + CTA Sparuj + caption);
+    // 🔓 zamiast ikony lock-open (text-only DOM)
+    if (c.machine && c.machine.state === "niesparowany" && c.history.length === 0) {
+      const empty = doc.createElement("div");
+      empty.className = "empty-onboarding";
+      const icon = doc.createElement("div");
+      icon.className = "empty-icon";
+      icon.textContent = "🔓";
+      empty.appendChild(icon);
+      const text = doc.createElement("div");
+      text.className = "empty-text";
+      text.textContent = "Ta rozmowa nie jest jeszcze szyfrowana";
+      empty.appendChild(text);
+      const cta = doc.createElement("button");
+      cta.type = "button";
+      cta.className = "pbtn primary empty-cta";
+      cta.textContent = "Sparuj";
+      cta.title = pairTooltip(c);
+      cta.addEventListener("click", () => {
+        void runBusy(() => logic.pair(c.name));
+      });
+      empty.appendChild(cta);
+      const cap = doc.createElement("div");
+      cap.className = "empty-cap";
+      cap.textContent = "Szyfrowane od Ciebie do rozmówcy — serwer gry nie widzi treści";
+      empty.appendChild(cap);
+      hist.appendChild(empty);
+      if (stickToBottom) hist.scrollTop = hist.scrollHeight;
+      else hist.scrollTop = prevScroll;
+      return;
+    }
     for (const e of c.history) {
       if (e.dir === "info") {
         const d = doc.createElement("div");
@@ -1685,6 +1925,32 @@ export function createArkszeptPanel(opts) {
       let m = formatTs(e.ts || 0);
       if (e.dir === "out" && e.status === "failed") m += " (niedostarczono)";
       meta.textContent = m;
+      // W25-F6 1:1 dg L3360-3408: znacznik kanalu — klodka = szyfrowana;
+      // jawna = brak ikony + znacznik (jawnie) — nigdy sam kolor
+      if ((e.dir === "out" || e.dir === "in") && !e.plain) {
+        const chan = doc.createElement("span");
+        chan.className = "msg-chan";
+        // panel www text-only (zero SVG): 🔒 zamiast ikony lock-closed
+        chan.textContent = "🔒";
+        chan.title = "Wiadomość szyfrowana";
+        meta.appendChild(chan);
+      }
+      // W25-F6 1:1 dg L3370-3376: wpis niesiony telepatia; 🔮 zamiast
+      // ikony telepathy (text-only DOM)
+      if ((e.dir === "out" || e.dir === "in") && e.bearer === "telepatia") {
+        const chan = doc.createElement("span");
+        chan.className = "msg-chan";
+        chan.textContent = "🔮";
+        chan.title = "Nośnik: telepatia";
+        meta.appendChild(chan);
+      }
+      // W25-F6b 1:1 dg L3402-3408: znacznik (jawnie) przy wpisach jawnych
+      if ((e.dir === "out" || e.dir === "in") && e.plain) {
+        const mark = doc.createElement("span");
+        mark.className = "msg-plain-mark";
+        mark.textContent = "(jawnie)";
+        meta.appendChild(mark);
+      }
       bub.appendChild(meta);
       // F9 (rp L3192-3197): meta odliczania dla wpisów z terminem
       // wygaśnięcia; meta w www to textContent, więc countdown jako
@@ -1803,31 +2069,10 @@ export function createArkszeptPanel(opts) {
         bub.appendChild(im);
       }
       row.appendChild(bub);
-      // fala W15 (S6, multicast 14): per-noga kasowanie u wybranych
-      // odbiorców (C2) — × na wierszu nogi kasze zdalnie TYLKO tę nogę;
-      // bramki jak mcDeleteLeg (doręczona, nie skasowana, z counterem)
-      if (e.dir === "out" && !e.plain && e.recipients) {
-        const legsRow = doc.createElement("div");
-        legsRow.className = "legs";
-        for (const l of e.recipients) {
-          if (l.status !== "delivered" || l.deleted || l.counter === undefined) continue;
-          const ld = doc.createElement("button");
-          ld.type = "button";
-          ld.className = "leg-del";
-          ld.setAttribute("data-leg", l.name);
-          ld.textContent = "×";
-          // W19 1:1 z dg L3604: jednolity tooltip "Usuń u odbiorcy"
-          // (imie nogi widac obok ikony stanu w rozwinietym wierszu)
-          ld.title = "Usuń u odbiorcy";
-          ld.setAttribute("aria-label", "Usuń u odbiorcy");
-          ld.addEventListener("click", (ev) => {
-            ev.stopPropagation();
-            void logic.mcDeleteLeg(c, e, l);
-          });
-          legsRow.appendChild(ld);
-        }
-        if (legsRow.childNodes.length) row.appendChild(legsRow);
-      }
+      // W25-F3 1:1 dg buildMcStatus L3566-3618: agregat dostaw per noga
+      // + toggle rozwiń/zwiń; × kasowania nogi (C2) tylko w rozwiniętym
+      // wierszu (dostarczona, nieusunięta) — z counterem nogi (C1)
+      if (e.dir === "out" && e.recipients) row.appendChild(buildMcStatus(c, e));
       // C3 (rp renderReactionsRow L7231-7248): wiersz agregatu reakcji;
       // wpis grupowy = suma reakcji z nóg (counter+fp per noga z C1)
       let reactItems = e.reactions || [];
@@ -2093,6 +2338,33 @@ export function createArkszeptPanel(opts) {
             }
             renderAll();
           }));
+        // W25-F7 1:1 dg renderBanner L3952-3966: sparowany + aktywna
+        // sesja + niezweryfikowany + encryptOut = banner z CTA Zweryfikuj
+        if (m.session.active && !m.verified && c.encryptOut) {
+          const banner = doc.createElement("div");
+          banner.className = "pair-banner";
+          const text = doc.createElement("span");
+          text.textContent = "Kod bezpieczeństwa do sprawdzenia — porównaj go z rozmówcą poza grą.";
+          text.title = text.textContent;
+          banner.appendChild(text);
+          const cta = doc.createElement("button");
+          cta.type = "button";
+          cta.className = "pbtn primary";
+          cta.textContent = "Zweryfikuj";
+          cta.title = "Otwiera widok kodu bezpieczeństwa";
+          cta.addEventListener("click", () => {
+            settingsOpen = false;
+            sasOpen = true;
+            ttlOpen = false;
+            menuOpen = false;
+            menuList.style.display = "none";
+            editOpen = false;
+            editForm.style.display = "none";
+            renderAll();
+          });
+          banner.appendChild(cta);
+          pairzone.appendChild(banner);
+        }
       } else {
         // W19 1:1 z dg renderBanner L3906: pełna notka desync zamiast skrótu
         const ok = doc.createElement("span");
@@ -2780,6 +3052,13 @@ export function createArkszeptPanel(opts) {
     ev.preventDefault();
     const c = activeContact();
     if (!c) return;
+    // W25-D5 1:1 dg voiceBindStart L2196-2198: bramka disabled — status
+    // z tytulu mic (powod niedostepnosci: brak parowania/cooldown) z
+    // fallbackiem
+    if (micBtn.disabled) {
+      setStatus(micBtn.title || "Nagrywanie niedostępne", "error");
+      return;
+    }
     // W3e: PTT = keydown start (keyup konczy); przelacznik = toggle
     if (logic.voicePtt()) {
       if (!logic.voiceState().recording) {
@@ -2815,6 +3094,17 @@ export function createArkszeptPanel(opts) {
   if (doc.addEventListener) {
     doc.addEventListener("keydown", onDocKeydown, true);
     doc.addEventListener("keyup", onDocKeyup, true);
+  }
+
+  // W25-F1 1:1 dg onWindowBlur L6203 + listener L7943: utrata fokusu
+  // okna konczy nagrywanie glosowki (PTT puszczony poza oknem nie
+  // zostaje wisiec na zawsze)
+  function onWinBlur() {
+    if (!isOpen) return;
+    if (logic.voiceState().recording) void logic.finishVoice().then(() => renderAll());
+  }
+  if (doc.addEventListener && doc.defaultView && doc.defaultView.addEventListener) {
+    doc.defaultView.addEventListener("blur", onWinBlur);
   }
 
   // --- picker odbiorcow (W4-krok 5, port rp 4.0.2 U3) ---
@@ -3041,6 +3331,7 @@ export function createArkszeptPanel(opts) {
     const text = textarea.value;
     if (!c || !text.trim()) return;
     textarea.value = "";
+    autoGrowTextarea(); // W25-F8 1:1 dg: reset wysokosci po wyslaniu
     // U3 (UI-v3 pkt 7.2): jawny wybor "Wybrani" przy nosniku szept =
     // multicast szeregowy; telepatia zawsze 1:1 (picker zablokowany)
     if (mcMode === "picked" && c.bearer !== "telepatia") {
@@ -3062,8 +3353,26 @@ export function createArkszeptPanel(opts) {
       void sendNow();
     }
   });
-  // fala W15 (S5, telepatia licznik): licznik reaguje na wpisywanie
-  textarea.addEventListener("input", updateLinesCounter);
+  // W25-F8 (port 1:1 dg autoGrowTextarea L5836-5840; utwardzenie www:
+  // wymuszony reflow przed odczytem scrollHeight — Chromium pod
+  // obciążeniem potrafi w tej samej mikrotasce zwrócić scrollHeight
+  // sprzed wyczyszczenia pola (dg/CEF tego nie wykazuje))
+  function autoGrowTextarea() {
+    textarea.style.height = "auto";
+    void textarea.offsetHeight;
+    // W25-F8 KONSTRUKCJA: puste pole -> kasujemy wysokosc inline, rzadzi
+    // rows=1 + CSS. scrollHeight pustej textarea w Chromium liczy zawiniety
+    // PLACEHOLDER (pole ma ~16px szerokosci w waskim panelu www, dg/CEF
+    // tego nie wykazuje) i reset zostawalby kompozer na max-height
+    if (!textarea.value) { textarea.style.height = ""; return; }
+    textarea.style.height = textarea.scrollHeight + "px";
+  }
+  // fala W15 (S5, telepatia licznik): licznik reaguje na wpisywanie;
+  // W25-F8: kompozer rosnie z trescia (obie reakcje na ten sam input)
+  textarea.addEventListener("input", () => {
+    autoGrowTextarea();
+    updateLinesCounter();
+  });
 
   // --- naglowek peer + wybor kontaktu ---
   function selectContact(name) {
@@ -3116,6 +3425,7 @@ export function createArkszeptPanel(opts) {
     renderHistory();
     renderPairZone();
     updateControls();
+    renderShieldFn(); // W25-F4 (dg renderShield w renderPairZone L4018)
     renderNewBelowFn(); // W18 B2 (dg: po kazdym renderze historii)
   }
 
@@ -3128,6 +3438,7 @@ export function createArkszeptPanel(opts) {
       // (np. usunięcie kontaktu przez API chowa chip zamiast zostawiać
       // martwy "Szept ▾")
       renderBearerChipFn(); renderTtlChipFn(); renderBearerMenu();
+      renderShieldFn(); // W25-F4
       return;
     }
     if (name === "status") {
