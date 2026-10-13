@@ -1,0 +1,260 @@
+// Fala W26-5: audyt ścieżka-po-ścieżce dg→www — luki behawioralne.
+// A: bramka głosowa 7+ linii (dg dispatchInner L1389-1398, V1 v1.8)
+// B: checkbox "Enter wysyła" + pref globalny (dg buildContent L7883-7890,
+//    loadEnterSends L2130, keydown L8046-8059)
+// C: title "Potwierdź akcję" na Tak menu wipe (dg renderMenu L4164)
+// E: status multicast "Niedoręczono do X" (dg L6183/6565/7375), www miało
+//    "Niedoręczono: X"
+// dg = prawda (repo/testy/engines/arkadia-dargoth-arkszept/index.ts).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+import { createArkszeptLogic } from "../src/arkadia_arkszept/arkszept_logic.js";
+import { createArkszeptPanel } from "../src/arkadia_arkszept/arkszept_panel.js";
+import { enc2 } from "../src/arkadia_arkszept/wire.js";
+
+const tick = () => new Promise((r) => setTimeout(r, 20));
+
+// --- logika (A/E/B-logika) ------------------------------------------------
+function makeLogic(charName, sharedStorage, opts = {}) {
+  const storage = sharedStorage || new Map();
+  const sent = [];
+  const statuses = [];
+  const logic = createArkszeptLogic({
+    sendCommand: async (cmd) => { sent.push(cmd); },
+    printLine: () => {},
+    storageGet: (k) => (storage.has(k) ? storage.get(k) : null),
+    storageSet: (k, v) => { storage.set(k, String(v)); return true; },
+    storageRemove: (k) => { storage.delete(k); },
+    currentChar: () => charName,
+    setTimeoutFn: (cb, ms) => ({ cb, ms, dead: false }),
+    clearTimeoutFn: (t) => { if (t) t.dead = true; },
+    randomBytes: (n) => globalThis.crypto.getRandomValues(new Uint8Array(n)),
+    cryptoSubtle: globalThis.crypto.subtle,
+    onEvent: (name, payload) => { if (name === "status") statuses.push(payload); },
+    ...opts,
+  });
+  logic.init();
+  return { logic, storage, sent, statuses };
+}
+const lastStatus = (s) => (s.length ? s[s.length - 1].text : "");
+const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
+
+// czekaj na realny wzrost listy komend (nie na zegar) — seal async
+async function waitSent(sent, before, tries = 100) {
+  for (let i = 0; i < tries; i++) {
+    if (sent.length > before) return;
+    await tick();
+  }
+  throw new Error("wysyłka nie wyemitowała komendy na drut w czasie (seal?)");
+}
+
+// fake deps.audio — wzorowane na voice_send.test.mjs (stop() zwraca
+// {pcm, sampleRate, webm}; encodeCodec2 o realnych rozmiarach C2)
+function makeFakeAudio(opts = {}) {
+  const bpf = { 0: 8, 1: 6, 2: 7, 3: 4 };
+  return {
+    started: 0,
+    stopped: 0,
+    encoded: [],
+    silence: false,
+    durationMs: opts.durationMs ?? 1500,
+    async start() { this.started += 1; },
+    async stop() {
+      this.stopped += 1;
+      const sr = 8000;
+      const n = Math.round((this.durationMs * sr) / 1000);
+      const pcm = new Int16Array(n);
+      if (!this.silence) {
+        for (let i = 0; i < n; i++) pcm[i] = Math.round(8000 * Math.sin((2 * Math.PI * 440 * i) / sr));
+      }
+      return { pcm, sampleRate: sr, webm: null };
+    },
+    async encodeCodec2(pcm, codecId) {
+      const frame = codecId === 2 ? 320 : 160;
+      const frames = Math.floor(pcm.length / frame);
+      const out = new Uint8Array(frames * bpf[codecId]);
+      for (let i = 0; i < out.length; i++) out[i] = (i * 7 + codecId) & 0xff;
+      this.encoded.push({ codecId, len: out.length });
+      return out;
+    },
+    async decodeCodec2(bits, codecId) {
+      const frame = codecId === 2 ? 320 : 160;
+      return new Int16Array(frame * Math.floor(bits.length / bpf[codecId]));
+    },
+    async playPcm() {},
+    async playWebm() {},
+    async encodeOpusWebm() { throw new Error("brak opus w fake"); },
+    async decodeAudioFile() { throw new Error("nie uzywane w tym tescie"); },
+  };
+}
+
+// parowanie A<->Boria i A<->Celia (jak voice_send.setupThree)
+async function setupThree(optsA = {}) {
+  const audioA = optsA.audio || makeFakeAudio();
+  const A = makeLogic("adal", null, { audio: audioA });
+  const B = makeLogic("boria");
+  const C = makeLogic("celia");
+  await tick();
+  A.logic.addContact("Boria", "borii", "borii");
+  B.logic.addContact("Adal", "adala", "adalowi");
+  A.logic.addContact("Celia", "celii", "celii");
+  C.logic.addContact("Adal", "adala", "adalowi");
+  const pairOne = async (peer, other, gen) => {
+    await A.logic.pair(peer);
+    const offer = payloadOf(A.sent[A.sent.length - 1]);
+    await A.logic.onLine("Szepczesz do " + peer + ": " + offer);
+    await other.logic.onLine("Adal szepcze do ciebie: " + offer);
+    await tick();
+    await other.logic.accept("Adal");
+    const acc = payloadOf(other.sent[other.sent.length - 1]);
+    await other.logic.onLine("Szepczesz do Adal: " + acc);
+    await A.logic.onLine(gen + " szepcze do ciebie: " + acc);
+    await tick();
+  };
+  await pairOne("Boria", B, "Boria");
+  await pairOne("Celia", C, "Celia");
+  return { A, B, C, audioA };
+}
+
+// --- A: bramka głosowa 7+ linii ------------------------------------------
+test("W26-5 A: głos na 7+ linii = wpis błędu, zero renderu (dg L1389-1398)", async () => {
+  const { A, B } = await setupThree();
+  await A.logic.startVoice("Boria", ["Boria"]);
+  await A.logic.finishVoice();
+  const sentBefore = A.sent.length;
+  const p = A.logic.sendVoice("Boria", ["Boria"]);
+  await waitSent(A.sent, sentBefore);
+  const wire = payloadOf(A.sent[A.sent.length - 1]);
+  await A.logic.onLine("Szepczesz do Boria: " + wire);
+  await p;
+  // re-chunk tej samej ramki na 7 linii (nagłówek v2 13 B, te same bajty)
+  const hdr = wire.slice(0, 6);
+  const msgId = wire.slice(6, 9);
+  const frag = wire.slice(13);
+  const step = Math.ceil(frag.length / 7);
+  for (let i = 1; i <= 7; i++) {
+    const piece = frag.slice((i - 1) * step, i * step);
+    B.logic.onLine("Adal szepcze do ciebie: " + hdr + msgId + enc2(i) + enc2(7) + piece);
+  }
+  await tick();
+  const e = B.logic.getContact("Adal").history.at(-1);
+  assert.equal(e.dir, "info", "RED na starym kodzie: brak bramki -> wpis glosowy");
+  assert.equal(e.kind, "error");
+  assert.match(e.text, /Wiadomość głosowa nie dotarła poprawnie — poproś o ponowne wysłanie/);
+  assert.equal(
+    B.logic.getContact("Adal").history.filter((x) => x.voice).length,
+    0, "zero wpisów głosowych (port 1:1 bramki obrazu I1)"
+  );
+});
+
+// --- E: status multicast "Niedoręczono do X" ------------------------------
+test("W26-5 E: multicast z nogą failed -> status 'Niedoręczono do Celia' (dg L6183)", async () => {
+  const { A } = await setupThree();
+  A.logic.getContact("Celia").dative = ""; // noga failed 'zła forma'
+  await A.logic.startVoice("Boria", ["Boria", "Celia"]);
+  await A.logic.finishVoice();
+  const sentBefore = A.sent.length;
+  const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
+  await waitSent(A.sent, sentBefore);
+  await A.logic.onLine("Szepczesz do Boria: " + payloadOf(A.sent[A.sent.length - 1]));
+  await p;
+  assert.match(lastStatus(A.statuses), /Niedoręczono do Celia/,
+    "RED na starym kodzie: www dawało 'Niedoręczono: Celia' (dwukropek)");
+  assert.doesNotMatch(lastStatus(A.statuses), /Niedoręczono: /,
+    "zero odchylenia dwukropka (1:1 dg 'do')");
+});
+
+// --- B: enterSends pref (logika) ------------------------------------------
+test("W26-5 B: enterSends domyślnie true, setEnterSends persistuje (globalnie)", async () => {
+  const shared = new Map();
+  const A = makeLogic("adal", shared);
+  assert.equal(A.logic.enterSends(), true, "dg ENTER_SENDS_DEFAULT = true");
+  A.logic.setEnterSends(false);
+  assert.equal(A.logic.enterSends(), false);
+  // ten sam storage = globalny pref (bez charPrefix), nowa instancja czyta
+  const A2 = makeLogic("adal", shared);
+  assert.equal(A2.logic.enterSends(), false, "persist globalny odtworzony po restarcie");
+});
+
+// --- panel (B-panel, C) ---------------------------------------------------
+function makeDom() {
+  return new JSDOM("<!doctype html><html><body></body></html>", { url: "https://arkadia.local/" });
+}
+const $ = (root, sel) => root.querySelector(sel);
+
+function makePanelPlain() {
+  const dom = makeDom();
+  const { logic, sent } = makeLogic("adal");
+  logic.addContact("Boria", "borii", "borii");
+  logic.setEncryptOut("Boria", false);
+  const panel = createArkszeptPanel({ logic, doc: dom.window.document });
+  panel.open();
+  panel.selectContact("Boria");
+  return { dom, logic, panel, sent, root: panel._root };
+}
+
+function pressEnter(textarea, init) {
+  const win = textarea.ownerDocument.defaultView;
+  textarea.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, ...init }));
+}
+
+test("W26-5 B: checkbox 'Enter wysyła' obok 'Szyfruj szepty', bramkuje Enter", async () => {
+  const { logic, panel, sent, root } = makePanelPlain();
+  const enterCheck = $(root, ".enter-check");
+  assert.ok(enterCheck, "checkbox istnieje (dg buildContent L7883-7890)");
+  assert.equal(enterCheck.checked, true, "domyślnie zaznaczony (dg ENTER_SENDS_DEFAULT)");
+  const enterLabel = enterCheck.closest("label");
+  assert.match(enterLabel.textContent, /Enter wysyła/, "etykieta 1:1 dg");
+
+  const ta = $(root, ".composer textarea");
+  // domyślnie Enter wysyła
+  let before = sent.length;
+  ta.value = "aaa";
+  pressEnter(ta, {});
+  await tick();
+  assert.equal(sent.length, before + 1, "Enter wysyła (def true)");
+
+  // odznacz -> sam Enter NIE wysyła
+  enterCheck.checked = false;
+  enterCheck.dispatchEvent(new (ta.ownerDocument.defaultView.Event)("change", { bubbles: true }));
+  await tick();
+  assert.equal(logic.enterSends(), false, "pref zapisany");
+  before = sent.length;
+  ta.value = "bbb";
+  pressEnter(ta, {});
+  await tick();
+  assert.equal(sent.length, before, "sam Enter = nowa linia (enterSends=false)");
+  assert.equal(ta.value, "bbb", "tekst zostaje w kompozerze");
+
+  // Ctrl+Enter ZAWSZE wysyła (dg L8047-8051)
+  ta.value = "ccc";
+  pressEnter(ta, { ctrlKey: true });
+  await tick();
+  assert.equal(sent.length, before + 1, "Ctrl+Enter zawsze wysyła 1:1 dg");
+  assert.equal(ta.value, "", "kompozer wyczyszczony po Ctrl+Enter");
+
+  // Shift+Enter = nowa linia (bez wysyłki)
+  before = sent.length;
+  ta.value = "ddd";
+  pressEnter(ta, { shiftKey: true });
+  await tick();
+  assert.equal(sent.length, before, "Shift+Enter = nowa linia, zero wysyłki 1:1 dg");
+  panel.close();
+});
+
+test("W26-5 C: przycisk Tak w potwierdzeniu wipe ma title 'Potwierdź akcję'", async () => {
+  const { dom, panel, root } = makePanelPlain();
+  const menuBtn = $(root, ".menu-btn");
+  menuBtn.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await tick();
+  const wipeItem = [...root.querySelectorAll("[data-action]")].find((b) => b.dataset.action === "wipe");
+  assert.ok(wipeItem, "pozycja WIPE w menu");
+  wipeItem.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await tick();
+  const yes = [...root.querySelectorAll("[data-action]")].find((b) => b.dataset.action === "wipe-yes");
+  assert.ok(yes, "przycisk Tak w potwierdzeniu");
+  assert.equal(yes.title, "Potwierdź akcję", "RED na starym kodzie: brak title (dg L4164)");
+  assert.equal(yes.textContent, "Tak");
+  panel.close();
+});

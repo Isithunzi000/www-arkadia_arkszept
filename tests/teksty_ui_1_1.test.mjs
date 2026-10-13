@@ -140,6 +140,25 @@ const POPRAWKI = [
   {id: "P33", forbidden: '"Pominięto: " + plan.skipped.map((s) => s.name + " (" + s.reason + ")"', required: "humanizeSealReason"},
   // P35: status anulowania obrazu (dg L7300)
   {id: "P35", forbidden: null, required: '"Obraz anulowany"'},
+  // --- W26-5: audyt ścieżka-po-ścieżce (luki z inwentarza stringów) ---
+  // A: bramka głosowa 7+ linii (dg dispatchInner L1389-1398, V1 v1.8) —
+  //    port bramki obrazu I1 na głos; dotąd www renderował głos 7+ linii
+  {id: "W26A", forbidden: null,
+    required: '"Wiadomość głosowa nie dotarła poprawnie — poproś o ponowne wysłanie"'},
+  // B: checkbox "Enter wysyła" (dg buildContent L7883-7890) + pref globalny
+  //    (dg L89/104/2130); www miało Enter=wysyłka na sztywno, bez wyboru
+  {id: "W26B", forbidden: null,
+    required: 'doc.createTextNode(" Enter wysyła")'},
+  // C: title "Potwierdź akcję" na Tak menu wipe (dg renderMenu L4164)
+  {id: "W26C", forbidden: null, required: 'yes.title = "Potwierdź akcję"'},
+  // E: status multicast "Niedoręczono do X" (dg L6183/6565/7375); www miało
+  //    odchylenie "Niedoręczono: X" (dwukropek zamiast "do")
+  {id: "W26E", forbidden: '"Niedoręczono: "',
+    required: 'parts.push("Niedoręczono do " + failed.map'},
+  // F: sukces multicast = czysty pasek statusu (dg L6183-6184), potwierdzenie
+  //    = mcStatus "✓ dostarczono:" w historii (dg L3575); www dopisywał
+  //    własny "Wysłano do: ..." — odchylenie wyrównane
+  {id: "W26F", forbidden: '"Wysłano do: " + targets.map', required: null},
 ];
 
 // ---------------------------------------------------------------------------

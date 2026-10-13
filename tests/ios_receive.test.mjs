@@ -58,6 +58,16 @@ function makeLogic(charName, sharedStorage, opts = {}) {
 
 const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
 
+// W26-4: czekaj na realny wzrost listy komend (nie na zegar) — seal sesji
+// (AES-GCM) jest async i pod obciążeniem nie mieści się w 1 ticku
+async function waitSent(sent, before, tries = 100) {
+  for (let i = 0; i < tries; i++) {
+    if (sent.length > before) return;
+    await tick();
+  }
+  throw new Error("wysyłka nie wyemitowała komendy na drut w czasie (seal?)");
+}
+
 async function setupPair(optsA = {}) {
   const iosA = optsA.ios || makeFakeIos();
   const A = makeLogic("adal", null, { ios: iosA });
@@ -92,8 +102,13 @@ async function sendImageWire(A, caption) {
   const r = await A.logic.imageProcessFile("Boria", new Uint8Array([1, 2, 3]), "f.png");
   assert.equal(r.ok, true, "imageProcessFile: " + JSON.stringify(r));
   if (caption) A.logic.setImageCaption(caption);
+  // W26-4: deterministyczny odbiór komendy z drutu — seal (AES-GCM) jest
+  // async i pod pełnym obciążeniem suite'u potrafi przekroczyć 1 tick (20ms);
+  // stary `await tick()` czytał A.sent zanim komenda wylądowała -> zły wire.
+  // Czekamy na realny wzrost A.sent, nie na zegar.
+  const sentBefore = A.sent.length;
   const p = A.logic.sendImage("Boria");
-  await tick();
+  await waitSent(A.sent, sentBefore);
   const wire = payloadOf(A.sent[A.sent.length - 1]);
   await A.logic.onLine("Szepczesz do Boria: " + wire);
   const pres = await p;
@@ -104,7 +119,7 @@ async function sendImageWire(A, caption) {
 test("W6.2: odbiór — pełny wpis image{format,width,height,caption,bytes}, lazy URL jeden na wpis", async () => {
   const { A, B } = await setupPair();
   const wire = await sendImageWire(A, "zachodnia brama");
-  const verdict = B.logic.onLine("Adal szepcze do ciebie: " + wire);
+  const verdict = await B.logic.onLine("Adal szepcze do ciebie: " + wire);
   assert.equal(verdict.action, "mask");
   await tick();
   const e = B.logic.getContact("Adal").history.at(-1);
@@ -128,7 +143,7 @@ test("W6.2: TTL z ramki (U5) — ttlSec na wpisie, expiresAt dopiero po odsłoni
   const { A, B } = await setupPair();
   A.logic.setDisappearing("Boria", 30);
   const wire = await sendImageWire(A);
-  B.logic.onLine("Adal szepcze do ciebie: " + wire);
+  await B.logic.onLine("Adal szepcze do ciebie: " + wire);
   await tick();
   const e = B.logic.getContact("Adal").history.at(-1);
   assert.equal(e.ttlSec, 30, "ttlSec z ramki");
@@ -150,7 +165,7 @@ test("W6.2: obraz ponad 6 linii (I1) — wpis błędu, zero renderu", async () =
   const step = Math.ceil(frag.length / 7);
   for (let i = 1; i <= 7; i++) {
     const piece = frag.slice((i - 1) * step, i * step);
-    B.logic.onLine("Adal szepcze do ciebie: " + hdr + msgId + enc2(i) + enc2(7) + piece);
+    await B.logic.onLine("Adal szepcze do ciebie: " + hdr + msgId + enc2(i) + enc2(7) + piece);
   }
   await tick();
   const e = B.logic.getContact("Adal").history.at(-1);
@@ -183,7 +198,7 @@ test("W6.2: ewiccja z HISTORY_CAP zwalnia blob URL wpisu (F-4c)", async () => {
 test("W6.2: sweep TTL zwalnia blob URL wygasłego wpisu", async () => {
   const { A, B } = await setupPair();
   const wire = await sendImageWire(A);
-  B.logic.onLine("Adal szepcze do ciebie: " + wire);
+  await B.logic.onLine("Adal szepcze do ciebie: " + wire);
   await tick();
   const e = B.logic.getContact("Adal").history.at(-1);
   const url = B.logic.imageUrlFor(e);
@@ -199,7 +214,7 @@ test("W6.2: sweep TTL zwalnia blob URL wygasłego wpisu", async () => {
 test("W6.2: wipe lokalny zwalnia blob URL wpisów kontaktu (teardown A5)", async () => {
   const { A, B } = await setupPair();
   const wire = await sendImageWire(A);
-  B.logic.onLine("Adal szepcze do ciebie: " + wire);
+  await B.logic.onLine("Adal szepcze do ciebie: " + wire);
   await tick();
   const e = B.logic.getContact("Adal").history.at(-1);
   const url = B.logic.imageUrlFor(e);
@@ -212,7 +227,7 @@ test("W6.2: wipe lokalny zwalnia blob URL wpisów kontaktu (teardown A5)", async
 test("W6.2: destroy zwalnia blob URL-e wszystkich wpisów", async () => {
   const { A, B } = await setupPair();
   const wire = await sendImageWire(A);
-  B.logic.onLine("Adal szepcze do ciebie: " + wire);
+  await B.logic.onLine("Adal szepcze do ciebie: " + wire);
   await tick();
   const e = B.logic.getContact("Adal").history.at(-1);
   const url = B.logic.imageUrlFor(e);

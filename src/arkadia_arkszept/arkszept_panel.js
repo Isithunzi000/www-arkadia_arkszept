@@ -274,6 +274,7 @@ export function createArkszeptPanel(opts) {
       padding: 4px 8px; border-top: 1px solid #2c313c; font: 11px monospace;
       color: #9aa2b1; position: relative; }
     .enc-label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+    .enter-label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
     .menu-list { position: absolute; right: 8px; bottom: 100%;
       background: #1a1d24; border: 1px solid #2c313c; border-radius: 5px;
       display: flex; flex-direction: column; min-width: 160px; z-index: 5;
@@ -576,6 +577,22 @@ export function createArkszeptPanel(opts) {
   encLabel.appendChild(encCheck);
   encLabel.appendChild(doc.createTextNode(" Szyfruj szepty"));
   kontrolki.appendChild(encLabel);
+
+  // W26-5 1:1 dg buildContent L7883-7890: checkbox "Enter wysyła" obok
+  // "Szyfruj szepty" (checkRow); globalny pref (logic.enterSends), def. true
+  const enterLabel = doc.createElement("label");
+  enterLabel.className = "enter-label";
+  const enterCheck = doc.createElement("input");
+  enterCheck.type = "checkbox";
+  enterCheck.className = "enter-check";
+  enterCheck.checked = logic.enterSends();
+  enterLabel.appendChild(enterCheck);
+  enterLabel.appendChild(doc.createTextNode(" Enter wysyła"));
+  kontrolki.appendChild(enterLabel);
+  enterCheck.addEventListener("change", () => {
+    // 1:1 dg L8080-8085: tylko zapis, bez komunikatu statusu
+    logic.setEnterSends(enterCheck.checked);
+  });
 
   const ttlBtn = doc.createElement("button");
   ttlBtn.type = "button";
@@ -916,6 +933,8 @@ export function createArkszeptPanel(opts) {
         yes.className = "menu-item menu-danger";
         yes.setAttribute("data-action", "wipe-yes");
         yes.textContent = "Tak";
+        // W26-5 1:1 dg renderMenu L4164: title "Potwierdź akcję" na Tak
+        yes.title = "Potwierdź akcję";
         yes.addEventListener("click", () => {
           wipeConfirm = false;
           menuOpen = false;
@@ -3384,7 +3403,16 @@ export function createArkszeptPanel(opts) {
 
   sendBtn.addEventListener("click", () => { void sendNow(); });
   textarea.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter" && !ev.shiftKey) {
+    // W26-5 1:1 dg L8046-8059: Ctrl+Enter zawsze wysyła; Shift+Enter zawsze
+    // nowa linia; sam Enter wysyła tylko gdy logic.enterSends() (def. true)
+    if (ev.key !== "Enter") return;
+    if (ev.ctrlKey) {
+      ev.preventDefault();
+      void sendNow();
+      return;
+    }
+    if (ev.shiftKey) return;
+    if (logic.enterSends()) {
       ev.preventDefault();
       void sendNow();
     }

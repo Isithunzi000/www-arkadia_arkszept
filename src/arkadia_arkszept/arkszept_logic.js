@@ -24,6 +24,7 @@ import {
   MARKER2,
   Reassembler,
   TtlSet,
+  VOICE_TIER_MAX_LINES,
   armorPayload,
   base32Decode,
   bufferKey,
@@ -87,6 +88,10 @@ const VOS_COOLDOWN_SRC_KEY = "arkszept.v3.vos.cooldown.src";
 const LS_VOICE_PTT_KEY = "arkszept.voice_ptt"; // per postac (rp: charPrefix + key)
 const LS_VOICE_BIND_KEY = "arkszept.voice_bind"; // globalny (rp 1:1)
 const LS_VOICE_AUTOPLAY_KEY = "arkszept.voice_autoplay";
+// W26-5 (dg L89/104): globalny (bez charPrefix, jak voice_autoplay);
+// domyslnie true (Enter wysyła)
+const LS_ENTER_SENDS_KEY = "arkszept.enter_sends";
+const ENTER_SENDS_DEFAULT = true;
 // U4b (pkt. 16.7 pkt 4): kolejka odtwarzania sekwencyjna, cap 4 (anty-spam)
 const VOS_QUEUE_CAP = 4;
 const OUR_CAPS = 0x37;
@@ -746,6 +751,19 @@ export function createArkszeptLogic(deps) {
   function dispatchInner(contact, inner, sender, counter, bearer, lineCount) {
     const r = contact.machine.applyInner(inner);
     if (r.kind === "voice") {
+      // V1 (pkt. 16.3, v1.8; dg dispatchInner L1389-1398): VOICE 1..6
+      // linii (tiery 1->6 ... >=4->1); ramka na 7+ linii = blad protokolu
+      // (wpis bledu, zero renderu glosu, zero odpowiedzi na drut) — port
+      // 1:1 bramki obrazu (I1) na glos (dopiero W26-5, audit stringow)
+      if (lineCount > VOICE_TIER_MAX_LINES) {
+        appendHistory(contact, {
+          ts: now(),
+          dir: "info",
+          kind: "error",
+          text: "Wiadomość głosowa nie dotarła poprawnie — poproś o ponowne wysłanie",
+        });
+        return;
+      }
       // U4b: pelny wpis głosowy + kolejka autoplay (port rp L1335-1348)
       const cap = new TextDecoder().decode(r.voice.caption);
       const entry = {
@@ -1792,8 +1810,12 @@ export function createArkszeptLogic(deps) {
     if (skipped.length)
       parts.push("Pominięto: " + skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
     if (failed.length)
-      parts.push("Niedoręczono: " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
-    setStatus(parts.join(" · ") || "Wysłano do: " + targets.map((t) => t.name).join(", "), parts.length ? "error" : "info");
+      parts.push("Niedoręczono do " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+    // W26-5 1:1 dg sendMulticast L6183-6184: przy pełnym sukcesie parts=[]
+    // -> setStatus("") czyści pasek (bez dopisku "Wysłano do: ..."; potwier-
+    // dzenie = linia mcStatus wpisu "✓ dostarczono: A, B" w historii, dg
+    // L3575). Stary www dopisywał własny komunikat — odchylenie wyrównane.
+    setStatus(parts.join(" · "), parts.length ? "error" : "info");
     return { ok: failed.length === 0, skipped, failed };
   }
 
@@ -1894,6 +1916,18 @@ export function createArkszeptLogic(deps) {
 
   function saveVoiceAutoplay(v) {
     storageSet(LS_VOICE_AUTOPLAY_KEY, v ? "1" : "0");
+  }
+
+  // W26-5 (dg loadEnterSends L2130-2141 / saveEnterSends L2142-2148):
+  // globalny pref Enter=wysyłka; domyslnie true. Panel rejestruje checkbox
+  // 1:1 dg buildContent L7883-7890 i bramkuje keydown kompozera (dg L8046)
+  function loadEnterSends() {
+    const raw = storageGet(LS_ENTER_SENDS_KEY);
+    return raw === null ? ENTER_SENDS_DEFAULT : raw === "1";
+  }
+
+  function saveEnterSends(v) {
+    storageSet(LS_ENTER_SENDS_KEY, v ? "1" : "0");
   }
 
   // --- odtwarzanie odebranych (U4b, port rp L6490-6544) ---
@@ -2275,7 +2309,7 @@ export function createArkszeptLogic(deps) {
     if (plan.skipped.length)
       parts.push("Pominięto: " + plan.skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
     if (failed.length)
-      parts.push("Niedoręczono: " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+      parts.push("Niedoręczono do " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
     setStatus(parts.join(" · "), parts.length ? "error" : "info");
     return { ok: failed.length === 0, skipped: plan.skipped, failed };
   }
@@ -2521,7 +2555,7 @@ export function createArkszeptLogic(deps) {
     entry.status = leg.status;
     if (leg.status !== "failed") iosCooldownStart(); // F-7
     if (leg.status === "failed") {
-      setStatus("Niedoręczono: " + c.name + " (" + humanizeSealReason(leg.reason) + ")", "error");
+      setStatus("Niedoręczono do " + c.name + " (" + humanizeSealReason(leg.reason) + ")", "error");
       return { ok: false, failed: [{ name: c.name, reason: leg.reason || "niedoręczono" }] };
     }
     return { ok: true, failed: [] };
@@ -3007,6 +3041,9 @@ export function createArkszeptLogic(deps) {
     setVoiceMuted: setVoiceMuted,
     voiceAutoplay: () => loadVoiceAutoplay(),
     setVoiceAutoplay: saveVoiceAutoplay,
+    // W26-5 (dg L912/L4588/L8051): pref Enter=wysyłka (globalny, def. true)
+    enterSends: loadEnterSends,
+    setEnterSends: saveEnterSends,
     // panel (W5-krok 3): stan/abort/preferencje
     voiceState: voiceState,
     voiceAbort: voiceAbort,
