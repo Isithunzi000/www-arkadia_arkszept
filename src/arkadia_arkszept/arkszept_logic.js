@@ -2920,6 +2920,9 @@ export function createArkszeptLogic(deps) {
     // B4/SAS (rp doVerifyClick): reczne potwierdzenie zgodnosci kodu
     // bezpieczenstwa — flage verified trzyma maszyna (snapshot 1:1)
     verify: verify,
+    // W19/P33: panel uzywa do "Pominięto: ..." w podgladzie VOS
+    // (1:1 dg humanizeSealReason L2941-2944)
+    humanizeSealReason: humanizeSealReason,
     addContact: addContact,
     editContact: editContact,
     findContactCi: findContactCi,

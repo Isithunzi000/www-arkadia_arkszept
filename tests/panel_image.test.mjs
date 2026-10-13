@@ -133,7 +133,8 @@ test("W6.3: gate 🖼 — sparowany enabled; brak caps bit2 i szyfrowanie OFF bl
   const ctx = await setupPaired();
   const imgA = $(rootA(ctx), ".img-btn");
   assert.equal(imgA.disabled, false, "sparowany + caps 0x37 -> obraz aktywny");
-  assert.equal(imgA.title, "Obraz — wyślij");
+  // W19 1:1 dg L7055 (renderIosButton): title "Wyślij obraz"
+  assert.equal(imgA.title, "Wyślij obraz");
   ctx.A.logic.getContact("Boria").machine.peerCaps = 0x33; // 0x37 & ~0x04
   ctx.panelA.handleEvent("contacts", {});
   assert.equal(imgA.disabled, true);
@@ -269,10 +270,9 @@ test("W6.3: zoom overlay z KLONEM blob URL — klon żyje po revoke oryginału, 
   // audyt W9: revoke oryginału (sweep/wipe po stronie logiki) NIE niszczy zoomu
   ctx.B.logic.revokeImageUrl(entry);
   assert.equal(zimg.src.startsWith("blob:panel-"), true, "klon wciąż ustawiony po revoke oryginału");
-  // Zamknij zwalnia klon
-  const closeB = $$(ov, ".pbtn").find((b) => b.textContent === "Zamknij");
-  assert.ok(closeB);
-  closeB.click();
+  // W19 1:1 dg iosOpenOverlay L7393-7413: klik w dowolne miejsce zamyka
+  // (bez przycisku "Zamknij"); klik zwalnia klon
+  ov.click();
   await tick();
   assert.equal($(ctx.panelB._root, ".img-zoom"), null, "overlay zamknięty");
   assert.ok(

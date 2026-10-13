@@ -526,11 +526,15 @@ export function createArkszeptPanel(opts) {
   const doBtn = doc.createElement("button");
   doBtn.type = "button";
   doBtn.className = "pbtn do-btn";
+  // 1:1 dg L7847 (utworzenie doBtn): title tylko przy tworzeniu
+  doBtn.title = "Odbiorcy — kliknij, aby zmienić";
   doBtn.textContent = "Odbiorcy: — ▾";
   kontrolki.appendChild(doBtn);
 
   const encLabel = doc.createElement("label");
   encLabel.className = "enc-label";
+  // W19 1:1 z dg L7871: tooltip przełącznika szyfrowania
+  encLabel.title = "Wyłącza tylko szyfrowanie wychodzące; ustawienie chwilowe (po restarcie klienta zawsze włączone)";
   const encCheck = doc.createElement("input");
   encCheck.type = "checkbox";
   encCheck.className = "enc-check";
@@ -798,13 +802,16 @@ export function createArkszeptPanel(opts) {
       if (wipeConfirm) {
         const q = doc.createElement("div");
         q.className = "remove-confirm";
-        q.textContent = "Wyczyścić rozmowę u obu stron?";
+        // W19 1:1 z dg renderMenu L4163: jednolite "Na pewno?" dla wipe/unpair
+        q.textContent = "Na pewno?";
         menuList.appendChild(q);
         const back = doc.createElement("button");
         back.type = "button";
         back.className = "menu-item";
         back.setAttribute("data-action", "wipe-cancel");
-        back.textContent = "Anuluj";
+        // W19 1:1 z dg L4165: przycisk "Nie" (title "Anuluj")
+        back.textContent = "Nie";
+        back.title = "Anuluj";
         back.addEventListener("click", () => {
           wipeConfirm = false;
           menuOpen = false;
@@ -824,7 +831,8 @@ export function createArkszeptPanel(opts) {
         });
         menuList.appendChild(yes);
       } else {
-        mk("wipe", "Wyczyść u obu stron",
+        // W19 1:1 z dg L4204: pozycja menu "Wyczyść rozmowę"
+        mk("wipe", "Wyczyść rozmowę",
           encOn ? "Czyści historię rozmowy u Ciebie i u rozmówcy"
             : "Wymaga włączonego szyfrowania — włącz „Szyfruj szepty”",
           !encOn, () => {
@@ -1217,7 +1225,8 @@ export function createArkszeptPanel(opts) {
     const c = activeContact();
     if (!c) return;
     logic.setEncryptOut(c.name, encCheck.checked);
-    setStatus(encCheck.checked ? "Szyfrowanie włączone: " + c.name
+    // W19 1:1 z dg MSG_CRYPTO_ON L2948/L8064: stała bez imienia
+    setStatus(encCheck.checked ? "Szyfrowanie szeptów włączone"
       : "Szyfrowanie wyłączone — szepty wychodzą jawnie", encCheck.checked ? "success" : "info");
     renderAll();
   });
@@ -1671,13 +1680,11 @@ export function createArkszeptPanel(opts) {
       }
       const meta = doc.createElement("div");
       meta.className = "meta";
+      // W19 1:1 z dg renderHistory L3381-3414: 1:1 bez znacznika ✓/…;
+      // jedyny marker = "(niedostarczono)" przy failed; odliczanie TTL
+      // renderuje osobny span "zniknie za …" niżej (L1686+)
       let m = formatTs(e.ts || 0);
-      if (e.dir === "out") {
-        if (e.status === "delivered") m += " ✓";
-        else if (e.status === "failed") m += " ✗ niedoręczono";
-        else if (e.status === "pending") m += " …";
-      }
-      if (e.ttlSec != null && e.revealed) m += " ⏳ " + e.ttlSec + "s";
+      if (e.dir === "out" && e.status === "failed") m += " (niedostarczono)";
       meta.textContent = m;
       bub.appendChild(meta);
       // F9 (rp L3192-3197): meta odliczania dla wpisów z terminem
@@ -1792,7 +1799,7 @@ export function createArkszeptPanel(opts) {
         im.className = "img-thumb";
         im.src = logic.imageUrlFor(e);
         im.alt = String(e.text || "obraz");
-        im.title = "Kliknij, aby powiększyć";
+        // 1:1 dg iosOpenOverlay: brak title na miniaturze (P28)
         im.addEventListener("click", () => openZoom(e));
         bub.appendChild(im);
       }
@@ -1810,8 +1817,10 @@ export function createArkszeptPanel(opts) {
           ld.className = "leg-del";
           ld.setAttribute("data-leg", l.name);
           ld.textContent = "×";
-          ld.title = "Usuń u " + l.name;
-          ld.setAttribute("aria-label", "Usuń u " + l.name);
+          // W19 1:1 z dg L3604: jednolity tooltip "Usuń u odbiorcy"
+          // (imie nogi widac obok ikony stanu w rozwinietym wierszu)
+          ld.title = "Usuń u odbiorcy";
+          ld.setAttribute("aria-label", "Usuń u odbiorcy");
           ld.addEventListener("click", (ev) => {
             ev.stopPropagation();
             void logic.mcDeleteLeg(c, e, l);
@@ -1963,6 +1972,11 @@ export function createArkszeptPanel(opts) {
 
     const capRow = doc.createElement("div");
     capRow.className = "vos-caprow";
+    // etykieta 1:1 dg L6701 (renderVosPreview); placeholder zostaje
+    const capLabel = doc.createElement("label");
+    capLabel.className = "vos-caplabel";
+    capLabel.textContent = "Podpis (opcjonalny):";
+    capRow.appendChild(capLabel);
     const capInput = doc.createElement("input");
     capInput.type = "text";
     capInput.className = "vos-caption";
@@ -1998,7 +2012,9 @@ export function createArkszeptPanel(opts) {
     if (plan.skipped.length) {
       const sk = doc.createElement("div");
       sk.className = "vos-skipped";
-      sk.textContent = "Pominięto: " + plan.skipped.map((s) => s.name + " (" + s.reason + ")").join(", ");
+      // 1:1 dg L6746 (renderVosPreview): surowy powód wire.js nigdy
+      // wprost na ekran — humanizeSealReason
+      sk.textContent = "Pominięto: " + plan.skipped.map((s) => s.name + " (" + logic.humanizeSealReason(s.reason) + ")").join(", ");
       view.appendChild(sk);
     }
 
@@ -2063,8 +2079,9 @@ export function createArkszeptPanel(opts) {
       if (!c.desync) {
         // B4 (dg onShieldClick L3855): klik w stan "Sparowano" dziala
         // jak toggle — otwiera/zamyka widok kodu SAS
+        // W19 1:1 z dg L1598: "Sparowano z X — porównaj kod bezpieczeństwa"
         pairzone.appendChild(mkBtn("ok sas-toggle",
-          "✓ Sparowano — porównaj kod bezpieczeństwa",
+          "Sparowano z " + c.name + " — porównaj kod bezpieczeństwa",
           "Pokaż kod bezpieczeństwa (SAS) — porównaj z rozmówcą poza grą", () => {
             sasOpen = !sasOpen;
             if (sasOpen) {
@@ -2078,23 +2095,28 @@ export function createArkszeptPanel(opts) {
             renderAll();
           }));
       } else {
+        // W19 1:1 z dg renderBanner L3906: pełna notka desync zamiast skrótu
         const ok = doc.createElement("span");
         ok.className = "ok";
-        ok.textContent = "⚠ Klucze się rozminęły";
+        ok.textContent = "Nie można odszyfrować wiadomości — klucze obu stron się rozminęły. Kliknij „Napraw szyfrowanie” i sparuj ponownie.";
+        ok.title = ok.textContent;
         pairzone.appendChild(ok);
       }
       if (c.desync) {
-        pairzone.appendChild(mkBtn("primary", "Napraw szyfrowanie", "Wyślij RESET_NOTIFY", () => {
+        // W19 1:1 z dg L3912-3913 (tooltip dg, nie nazwa ramki)
+        pairzone.appendChild(mkBtn("primary", "Napraw szyfrowanie", "Wysyła do rozmówcy sygnał naprawy i kasuje parowanie po Twojej stronie", () => {
           void runBusy(() => logic.repair(c.name));
         }));
       }
-      pairzone.appendChild(mkBtn("danger", "Usuń parowanie", "Rozłącz sesję szyfrowaną", () => {
+      // W19 1:1 z dg L4239: tooltip "Kasuje klucze szyfrowania po obu stronach"
+      pairzone.appendChild(mkBtn("danger", "Usuń parowanie", "Kasuje klucze szyfrowania po obu stronach", () => {
         void runBusy(() => logic.unpair(c.name));
       }));
       return;
     }
     if (canAcceptOffer(c)) {
-      pairzone.appendChild(mkBtn("primary", "Akceptuj", "Zaakceptuj ofertę parowania", () => {
+      // W19 1:1 z dg L3930
+      pairzone.appendChild(mkBtn("primary", "Akceptuj", "Akceptuj otrzymaną ofertę parowania", () => {
         void runBusy(() => logic.accept(c.name));
       }));
       // B6 (rp 4.0.4): jawne odrzucenie — rozmówca dostaje PAIR_REJECT
@@ -2108,18 +2130,40 @@ export function createArkszeptPanel(opts) {
       pairzone.appendChild(note);
       return;
     }
-    if (state === "oczekuje") {
+    if (m.incoming) {
+      // W19 1:1 z dg L3944: skrzyżowane oferty u strony LO — tylko info,
+      // bez CTA (canAcceptOffer powyżej rozstrzygnął LO-priority)
       const note = doc.createElement("span");
-      note.textContent = "Wysłano ofertę — czekam na akceptację…";
+      note.textContent = "Obie strony wysłały ofertę naraz — poczekaj, aż rozmówca zaakceptuje Twoją.";
+      note.title = note.textContent;
       pairzone.appendChild(note);
       return;
     }
-    pairzone.appendChild(mkBtn("primary", "Sparuj", "Ustal szyfrowane połączenie", () => {
+    if (state === "oczekuje") {
+      // 1:1 dg renderBanner: stan oczekuje nie ma banera — cisza oznacza
+      // ofertę w drodze; ponowny Sparuj mógłby wysłać duplikat oferty
+      return;
+    }
+    // W19 1:1 z dg pairTooltip L3990-3996: tooltip adaptacyjny Sparuj
+    pairzone.appendChild(mkBtn("primary", "Sparuj", pairTooltip(c), () => {
       void runBusy(() => logic.pair(c.name));
     }));
+    // W19 1:1 z dg L3975-3976: notka niesparowania (u www w persistent
+    // pairzone zamiast banera w strefie historii — chrome klienta)
     const note = doc.createElement("span");
-    note.textContent = "Brak szyfrowanego połączenia";
+    note.textContent = "Rozmowa niesparowana";
+    note.title = "Ta rozmowa nie jest szyfrowana — sparuj, aby ustalić klucze";
     pairzone.appendChild(note);
+  }
+
+  // W19 1:1 z dg pairTooltip L3990-3996 — tooltip adaptacyjny przycisku
+  // "Sparuj" (formy obowiązkowe, identyczne we wszystkich klientach)
+  function pairTooltip(c) {
+    if (c.desync) return "Wygeneruj nowe klucze i przywróć szyfrowanie";
+    if (c.machine && c.machine.state === "sparowany") {
+      return "Wygeneruj nowe klucze szyfrowania (stare przestaną działać)";
+    }
+    return "Ustal szyfrowane połączenie z tym kontaktem";
   }
 
   // --- kompozer ---
@@ -2289,20 +2333,33 @@ export function createArkszeptPanel(opts) {
     const capsOk = !!(c && (c.machine.peerCaps & 4) !== 0);
     const encOn = c ? c.encryptOut !== false : true;
     const enabled = paired && capsOk && encOn && !busy;
-    const reason = !paired
-      ? "Obraz — sparuj najpierw"
-      : !capsOk
-        ? "Rozmówca ma starszą wersję pluginu bez obrazów — sparujcie się ponownie po aktualizacji"
-        : !encOn
-          ? "Obrazy wymagają szyfrowania — włącz „Szyfruj szepty”"
-          : "";
     const left = logic.imageCooldownLeft();
     const cdTxt = (v) => {
       const s = Math.ceil(v / 1000);
       return "Kolejny obraz za " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
     };
-    imgBtn.disabled = !enabled || left > 0;
-    imgBtn.title = !enabled ? reason : left > 0 ? cdTxt(left) : "Obraz — wyślij";
+    // W19 1:1 z dg renderIosButton L7035-7055: gate per stan + gałąź
+    // telepatii (1f: IoS przez telepatię dozwolony, drabinka capuje 2 linie)
+    const tele = !!(c && c.bearer === "telepatia");
+    if (!paired) {
+      imgBtn.disabled = true;
+      imgBtn.title = "Obrazy — sparuj najpierw";
+    } else if (!capsOk) {
+      imgBtn.disabled = true;
+      imgBtn.title = "Rozmówca ma starszą wersję pluginu bez obrazów — sparujcie się ponownie po aktualizacji";
+    } else if (!encOn) {
+      imgBtn.disabled = true;
+      imgBtn.title = "Obrazy wymagają szyfrowania — włącz „Szyfruj szepty”";
+    } else if (tele) {
+      imgBtn.disabled = busy;
+      imgBtn.title = "Przez telepatię: max 2 linie";
+    } else if (left > 0) {
+      imgBtn.disabled = true;
+      imgBtn.title = cdTxt(left);
+    } else {
+      imgBtn.disabled = busy;
+      imgBtn.title = "Wyślij obraz";
+    }
     imgCd.textContent = left > 0
       ? Math.floor(Math.ceil(left / 1000) / 60) + ":" + String(Math.ceil(left / 1000) % 60).padStart(2, "0")
       : "";
@@ -2343,6 +2400,12 @@ export function createArkszeptPanel(opts) {
   // podglad obrazu (mirror renderVosPreview): miniatura z encodowanych
   // bajtow, caption 100 B, toggle grayscale A3 (persist per postac —
   // po stronie logiki), Wyślij/Anuluj
+  // ETA: ~0.65 s na linie (pomiar ToS); podglad pokazuje "N linii, ~X s".
+  // 1:1 dg iosEta L7157-7159
+  function iosEta(lines) {
+    return "~" + Math.max(1, Math.round(lines * 0.65)) + " s";
+  }
+
   function renderImagePreview() {
     const c = activeContact();
     const preview = logic.imagePreview && logic.imagePreview();
@@ -2357,32 +2420,54 @@ export function createArkszeptPanel(opts) {
     const img = doc.createElement("img");
     img.className = "img-pv";
     img.src = pvUrlFor(preview);
-    img.alt = "podgląd obrazu";
+    img.alt = "Podgląd obrazu po kompresji";
     view.appendChild(img);
 
+    // meta 1:1 dg L7227-7231 (renderIosPreview): "N linii, ~X s · fmt
+    // maxDim px qQ · W×H[ · skala szarości]" — iosEta ~0.65 s/linia
+    // (pomiar ToS, dg L7157-7159)
     const info = doc.createElement("div");
     info.className = "img-info";
     const fmtName = preview.format === 3 ? "AVIF" : "WebP";
-    const linesWord = (n) => (n === 1 ? "linia" : n >= 2 && n <= 4 ? "linie" : "linii");
-    info.textContent = preview.width + "×" + preview.height + " · " + fmtName +
-      " · jakość " + preview.quality + " · " + preview.lines + " " + linesWord(preview.lines) +
-      (preview.sourceName ? " · " + preview.sourceName : "");
+    info.textContent =
+      preview.lines + " linii, " + iosEta(preview.lines) + " · " +
+      fmtName + " " + preview.maxDim + " px q" + preview.quality +
+      " · " + preview.width + "×" + preview.height +
+      (preview.gray ? " · skala szarości" : "");
     view.appendChild(info);
 
-    // fala W15 (S8, image-onetoone — dg media2 13): IoS zawsze 1:1 —
-    // aktywny picker multicastu jest ignorowany przy wysyłce obrazu
-    const iosNote = doc.createElement("div");
-    iosNote.className = "img-iosnote";
-    iosNote.textContent = "Obraz zawsze leci 1:1 — tylko do bieżącego kontaktu; wybór odbiorców z pickera multicastu jest ignorowany.";
-    view.appendChild(iosNote);
+    // A3: grayscale = tanie rungi drabinki; persist per postac w logice.
+    // Tekst 1:1 dg L7245 (renderIosPreview)
+    const grayRow = doc.createElement("label");
+    grayRow.className = "img-gray-row";
+    const gray = doc.createElement("input");
+    gray.type = "checkbox";
+    gray.className = "img-gray";
+    gray.checked = logic.iosGray();
+    gray.addEventListener("change", () => {
+      logic.setIosGray(gray.checked);
+      const last = imgLast;
+      if (last) {
+        void logic.imageProcessFile(c.name, last.bytes, last.name).then(() => renderAll());
+      } else {
+        renderAll();
+      }
+    });
+    grayRow.appendChild(gray);
+    grayRow.appendChild(doc.createTextNode(" Wyślij w skali szarości (mniej linii)"));
+    view.appendChild(grayRow);
 
     const capRow = doc.createElement("div");
     capRow.className = "img-caprow";
+    // etykieta 1:1 dg L7248-7250 (renderIosPreview): "Podpis (opcjonalny):"
+    const capLabel = doc.createElement("label");
+    capLabel.className = "img-caplabel";
+    capLabel.textContent = "Podpis (opcjonalny):";
+    capRow.appendChild(capLabel);
     const capInput = doc.createElement("input");
     capInput.type = "text";
     capInput.className = "img-caption";
     capInput.value = preview.caption;
-    capInput.placeholder = "podpis obrazu (opcjonalny)";
     const capCount = doc.createElement("span");
     capCount.className = "img-capcount";
     const updateCap = () => {
@@ -2401,32 +2486,24 @@ export function createArkszeptPanel(opts) {
     capRow.appendChild(capCount);
     view.appendChild(capRow);
 
-    // A3: grayscale = tanie rungi drabinki; persist per postac w logice
-    const grayRow = doc.createElement("label");
-    grayRow.className = "img-gray-row";
-    const gray = doc.createElement("input");
-    gray.type = "checkbox";
-    gray.className = "img-gray";
-    gray.checked = logic.iosGray();
-    gray.addEventListener("change", () => {
-      logic.setIosGray(gray.checked);
-      const last = imgLast;
-      if (last) {
-        void logic.imageProcessFile(c.name, last.bytes, last.name).then(() => renderAll());
-      } else {
-        renderAll();
-      }
-    });
-    const grayTxt = doc.createElement("span");
-    grayTxt.textContent = "Skala szarości — mniejszy rozmiar";
-    grayRow.appendChild(gray);
-    grayRow.appendChild(grayTxt);
-    view.appendChild(grayRow);
+    // odbiorcy 1:1 dg L7274-7277 (renderIosPreview): "Do: <kontakt>"
+    const rec = doc.createElement("div");
+    rec.className = "img-recips";
+    rec.textContent = "Do: " + c.name;
+    view.appendChild(rec);
+    // IoS wylacznie 1-do-1 (15.1): aktywny picker multicastu ignorowany;
+    // nota tylko gdy picker ma wybranych odbiorcow (dg L7280-7285)
+    if (mcMode === "picked") {
+      const iosNote = doc.createElement("div");
+      iosNote.className = "img-iosnote";
+      iosNote.textContent = "Obrazy wysyłasz zawsze do jednej osoby — do bieżącego kontaktu";
+      view.appendChild(iosNote);
+    }
 
     const row = doc.createElement("div");
     row.className = "img-row";
     const capBytes = new TextEncoder().encode(preview.caption).length;
-    const sendB = mkBtn("primary", "Wyślij", "Wyślij obraz do " + c.name, () => {
+    const sendB = mkBtn("primary", "Wyślij", "Wyślij obraz do rozmówcy", () => {
       void runBusy(() => logic.sendImage(c.name));
     });
     sendB.disabled = capBytes > 100;
@@ -2434,6 +2511,7 @@ export function createArkszeptPanel(opts) {
     row.appendChild(mkBtn("", "Anuluj", "Porzuć obraz", () => {
       logic.imageAbort();
       imgLast = null;
+      setStatus("Obraz anulowany", "info");
       renderAll();
     }));
     view.appendChild(row);
@@ -2457,13 +2535,9 @@ export function createArkszeptPanel(opts) {
     zimg.src = zoomUrl;
     zimg.alt = String(e.text || "obraz");
     ov.appendChild(zimg);
-    if (e.image.caption) {
-      const cap = doc.createElement("div");
-      cap.className = "img-zoom-cap";
-      cap.textContent = e.image.caption;
-      ov.appendChild(cap);
-    }
-    ov.appendChild(mkBtn("", "Zamknij", "Zamknij powiększenie", () => closeZoom()));
+    // 1:1 dg iosOpenOverlay L7393-7413: klik w dowolne miejsce zamyka
+    // podglad; bez przycisku i bez podpisu
+    ov.addEventListener("click", () => closeZoom());
     root.appendChild(ov);
   }
   function closeZoom() {
@@ -2550,9 +2624,13 @@ export function createArkszeptPanel(opts) {
     apLabel.appendChild(apCheck);
     apLabel.appendChild(doc.createTextNode(" Automatyczne odtwarzanie"));
     settingsView.appendChild(apLabel);
-    // U6b: bind nagrywania — wlasny key-capture (NIE slot functional bind)
+    // U6b: bind nagrywania — wlasny key-capture (NIE slot functional bind).
+    // Naglowek + podpis 1:1 dg L5138-5145 (renderSettingsView)
+    const bindHead = doc.createElement("h4");
+    bindHead.textContent = "Bind nagrywania";
+    settingsView.appendChild(bindHead);
     const sub = doc.createElement("p");
-    sub.textContent = "Bind nagrywania — klawisz szybkiego nagrywania wiadomości głosowej";
+    sub.textContent = "Klawisz szybkiego nagrywania wiadomości głosowej";
     settingsView.appendChild(sub);
     const bindRow = doc.createElement("div");
     bindRow.className = "vos-row";
@@ -2799,7 +2877,8 @@ export function createArkszeptPanel(opts) {
     const c = activeContact();
     doBtn.textContent = "Odbiorcy: " + mcLabel() + " ▾";
     doBtn.disabled = !c;
-    doBtn.title = "Wybierz odbiorców wiadomości";
+    // 1:1 dg L4821-4826 (renderDoBtn): title zostaje z utworzenia —
+    // brak nadpisania
   }
 
   function togglePicker() {

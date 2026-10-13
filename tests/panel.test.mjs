@@ -161,7 +161,9 @@ test("panel: Sparuj — klik = logic.pair, strefa pokazuje oczekiwanie", async (
   pairBtn.click();
   await tick();
   assert.equal(logic.getContact("Boria").machine.state, "oczekuje", "oferta wyslana");
-  assert.ok($ (root, ".pairzone").textContent.includes("czekam na akceptację"), "notka oczekiwania");
+  // W19 1:1 dg renderBanner: stan oczekuje = cisza (brak banera/strefy);
+  // stara notka "czekam na akceptację" wyparta
+  assert.equal($ (root, ".pairzone").textContent.trim(), "", "strefa pusta w stanie oczekuje (1:1 dg)");
   assert.equal($$(root, ".pairzone").filter((b) => b.textContent === "Sparuj").length, 0, "przycisk zniknal");
 });
 

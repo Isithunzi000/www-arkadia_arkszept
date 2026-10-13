@@ -1,0 +1,111 @@
+// teksty_ui_1_1.test.mjs — fala W19: strażnik tekstów UI 1:1 z dargoth.
+// dg = prawda źródłowa (repo/testy/engines/arkadia-dargoth-arkszept/index.ts).
+// Guard statyczny źródła panelu: każdy wpis tabeli decyzyjnej ma
+//   FORBIDDEN (stary tekst www, musi zniknąć) i REQUIRED (tekst dg, musi być).
+// Wyjątki-TECH (klient www) są w ALLOWLIST — muszą ISTNIEĆ (stróż obu stron:
+// pilnuje też, by poprawka ich nie zniszczyła).
+// Decyzje zweryfikowane ręcznie względem dg (numery linii dg w komentarzach).
+// Uruchamianie z katalogu www-plugin: node --test tests/teksty_ui_1_1.test.mjs
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import {fileURLToPath} from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SRC = path.join(HERE, "..", "src", "arkadia_arkszept", "arkszept_panel.js");
+const src = fs.readFileSync(SRC, "utf8");
+
+// ---------------------------------------------------------------------------
+// TABELA DECYZYJNA W19 — POPRAWKI (www zbiega do dg)
+// forbidden: string unikalny dla starej wersji www (pusta = brak)
+// required: fragment źródła, który MUSI wystąpić (tekst dg, kompozycja lub
+//           wywołanie funkcji — po implementacji)
+// ---------------------------------------------------------------------------
+const POPRAWKI = [
+  // P1-P3: menu WIPE 1:1 z dg renderMenu (L4163-4165, L4203-4207)
+  {id: "P1", forbidden: '"Wyczyść u obu stron"', required: '"Wyczyść rozmowę"'},
+  {id: "P2", forbidden: '"Wyczyścić rozmowę u obu stron?"', required: '"Na pewno?"'},
+  {id: "P3", forbidden: 'back.setAttribute("data-action", "wipe-cancel");\n        back.textContent = "Anuluj"', required: 'back.textContent = "Nie"'},
+  // P4-P6: meta wiersza historii (dg renderHistory L3388-3414)
+  {id: "P4", forbidden: '" ✗ niedoręczono"', required: '"(niedostarczono)"'},
+  {id: "P5", forbidden: 'm += " ✓"', required: 'del.title = "Usuń wiadomość"'},
+  {id: "P6", forbidden: '" ⏳ " + e.ttlSec + "s"', required: '"zniknie za "'},
+  // P7: kasowanie per noga (dg L3604)
+  {id: "P7", forbidden: '"Usuń u " + l.name', required: '"Usuń u odbiorcy"'},
+  // P8-P15: strefa parowania (dg renderBanner/renderShield L3903-3996)
+  {id: "P8", forbidden: '"✓ Sparowano — porównaj kod bezpieczeństwa"', required: '"Sparowano z " + c.name + " — porównaj kod bezpieczeństwa"'},
+  {id: "P9", forbidden: '"⚠ Klucze się rozminęły"', required: '"Nie można odszyfrować wiadomości — klucze obu stron się rozminęły. Kliknij „Napraw szyfrowanie” i sparuj ponownie."'},
+  {id: "P10", forbidden: '"Wyślij RESET_NOTIFY"', required: '"Wysyła do rozmówcy sygnał naprawy i kasuje parowanie po Twojej stronie"'},
+  {id: "P11", forbidden: '"Rozłącz sesję szyfrowaną"', required: '"Kasuje klucze szyfrowania po obu stronach"'},
+  {id: "P12", forbidden: '"Zaakceptuj ofertę parowania"', required: '"Akceptuj otrzymaną ofertę parowania"'},
+  {id: "P13a", forbidden: '"Wysłano ofertę — czekam na akceptację…"', required: '"Obie strony wysłały ofertę naraz — poczekaj, aż rozmówca zaakceptuje Twoją."'},
+  {id: "P14", forbidden: '"Brak szyfrowanego połączenia"', required: '"Rozmowa niesparowana"'},
+  {id: "P15", forbidden: '"Ustal szyfrowane połączenie"', required: '"Ustal szyfrowane połączenie z tym kontaktem"'},
+  // P16: status przełącznika szyfrowania (dg L2948/L8064)
+  {id: "P16", forbidden: '"Szyfrowanie włączone: " + c.name', required: '"Szyfrowanie szeptów włączone"'},
+  // P17-P19: gate obrazu (dg renderIosButton L7035-7055)
+  {id: "P17", forbidden: '"Obraz — sparuj najpierw"', required: '"Obrazy — sparuj najpierw"'},
+  {id: "P18", forbidden: '"Obraz — wyślij"', required: '"Wyślij obraz"'},
+  // P19a: tekst www już był zgodny (audyt) — tylko required (dg L7044)
+  {id: "P19a", forbidden: null, required: '"Obrazy wymagają szyfrowania — włącz „Szyfruj szepty”"'},
+  // P19b: nowa gałąź tele w gate obrazu (dg L7048)
+  {id: "P19b", forbidden: null, required: '"Przez telepatię: max 2 linie"'},
+  // P20-P26: podgląd obrazu (dg renderIosPreview L7212-7300)
+  {id: "P20", forbidden: 'img.alt = "podgląd obrazu"', required: 'img.alt = "Podgląd obrazu po kompresji"'},
+  {id: "P21", forbidden: '" · jakość " + preview.quality', required: '" linii, " + iosEta'},
+  {id: "P22", forbidden: '"Skala szarości — mniejszy rozmiar"', required: 'Wyślij w skali szarości (mniej linii)'},
+  {id: "P23a", forbidden: 'capInput.placeholder = "podpis obrazu (opcjonalny)"', required: '"Podpis (opcjonalny):"'},
+  // P23b: VOS zachowuje placeholder (dg L6704); wymagana etykieta VOS
+  {id: "P23b", forbidden: null, required: 'className = "vos-caplabel"'},
+  {id: "P24", forbidden: null, required: 'rec.textContent = "Do: " + c.name'},
+  {id: "P25", forbidden: '"Obraz zawsze leci 1:1 — tylko do bieżącego kontaktu; wybór odbiorców z pickera multicastu jest ignorowany."', required: '"Obrazy wysyłasz zawsze do jednej osoby — do bieżącego kontaktu"'},
+  {id: "P26", forbidden: '"Wyślij obraz do " + c.name', required: '"Wyślij obraz do rozmówcy"'},
+  // P27-P28: zoom (dg iosOpenOverlay L7393-7413)
+  {id: "P27", forbidden: '"Zamknij powiększenie"', required: 'ov.addEventListener("click"'},
+  {id: "P28", forbidden: '"Kliknij, aby powiększyć"', required: null},
+  // P29-P31: ustawienia (dg renderSettingsView L5109-5144, L7871)
+  {id: "P29", forbidden: 'sub.textContent = "Bind nagrywania — klawisz szybkiego nagrywania wiadomości głosowej"', required: 'bindHead.textContent = "Bind nagrywania"'},
+  {id: "P30", forbidden: null, required: 'apLabel.title = "Automatyczne odtwarzanie przychodzących wiadomości głosowych"'},
+  {id: "P31", forbidden: null, required: '"Wyłącza tylko szyfrowanie wychodzące; ustawienie chwilowe'},
+  // P32: przycisk Odbiorcy (dg L7847)
+  {id: "P32", forbidden: '"Wybierz odbiorców wiadomości"', required: '"Odbiorcy — kliknij, aby zmienić"'},
+  // P33: humanizacja powodów Pominięto (dg L2932-2944, L6746)
+  {id: "P33", forbidden: '"Pominięto: " + plan.skipped.map((s) => s.name + " (" + s.reason + ")"', required: "humanizeSealReason"},
+  // P35: status anulowania obrazu (dg L7300)
+  {id: "P35", forbidden: null, required: '"Obraz anulowany"'},
+];
+
+// ---------------------------------------------------------------------------
+// ALLOWLIST — wyjątki świadome (klient www / rodzaj klienta / ikony zamiast
+// SVG swIcon). Każdy wpis MUSI wystąpić w źródle (pilnuje też przed
+// przypadkową utratą przy poprawkach).
+// ---------------------------------------------------------------------------
+const ALLOWLIST = [
+  {id: "T1", why: "kompozer www: Enter wysyła (dg używa bindów klienta)", must: '"Szepcz… (Enter = wyślij)"'},
+  {id: "T2", why: "busy notice www — dargoth dostanie go w W20", must: '"Poczekaj na zakończenie operacji…"'},
+  {id: "T3", why: "chrome panelu www (dg popup nie ma nagłówka)", must: 'closeBtn.title = "Zamknij"'},
+  {id: "T4", why: "pusty stan listy www (brak aktywnej rozmowy)", must: '"Wybierz kontakt z listy — albo dodaj: /arkszept w grze."'},
+  {id: "T5", why: "strzałka tekstowa zamiast ikony SVG swIcon(arrow-back)", must: '"← Wróć"'},
+  {id: "T6", why: "zegar-emoji zamiast SVG swIcon(clock); treść po ikonie 1:1", must: '"🕐 Znikająca wiadomość — kliknij, aby odczytać"'},
+  {id: "T7", why: "węzeł tekstowy zamiast span+gap CSS (dg L7876)", must: 'createTextNode(" Szyfruj szepty")'},
+  {id: "T8", why: "węzeł tekstowy zamiast span+gap CSS (dg L5119)", must: 'createTextNode(" Automatyczne odtwarzanie")'},
+  {id: "T9", why: "picker emoji: dg nie ma etykiet sekcji w nagłówku widoku — www ma (decyzja W18)", must: '"Szukaj emoji…"'},
+];
+
+test("W19: żaden stary tekst www nie przetrwał (forbidden)", () => {
+  const stale = POPRAWKI.filter((p) => p.forbidden && src.includes(p.forbidden));
+  assert.deepEqual(stale.map((p) => p.id + ": " + JSON.stringify(p.forbidden.slice(0, 60))), [],
+    "stare teksty www nadal obecne: " + stale.map((p) => p.id).join(", "));
+});
+
+test("W19: wszystkie teksty dg obecne (required)", () => {
+  const missing = POPRAWKI.filter((p) => p.required && !src.includes(p.required));
+  assert.deepEqual(missing.map((p) => p.id), [], "brakujące teksty dg: " + missing.map((p) => p.id).join(", "));
+});
+
+test("W19: allowlist wyjątków-TECH nietknięta", () => {
+  const gone = ALLOWLIST.filter((a) => !src.includes(a.must));
+  assert.deepEqual(gone.map((a) => a.id + " (" + a.why + ")"), [],
+    "wyjątki nadpisane poprawkami: " + gone.map((a) => a.id).join(", "));
+});

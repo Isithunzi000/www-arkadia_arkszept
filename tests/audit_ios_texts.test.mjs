@@ -31,9 +31,10 @@ test('A1: bramka IoS — komplet powodów odmowy 1:1 z rp + cooldown M:SS', () =
   // rp renderImgGate: te same cztery powody + odliczanie na ikonie.
   // www pinezkuje brzmienia z renderImgGate (panel L1041+)
   for (const s of [
-    'Obraz — sparuj najpierw',
+    'Obrazy — sparuj najpierw',
     'Rozmówca ma starszą wersję pluginu bez obrazów — sparujcie się ponownie po aktualizacji',
     'Obrazy wymagają szyfrowania — włącz „Szyfruj szepty”',
+    'Przez telepatię: max 2 linie',
     'Kolejny obraz za ',
   ]) {
     assert.ok(panel.includes(s), `brak powodu bramki IoS w panelu: ${s}`);
@@ -69,32 +70,49 @@ test('A3: limit wiadomości (I1) — jedno brzmienie błędu w obu ścieżkach',
 });
 
 test('A4: podgląd obrazu — nagłówek i anuluj 1:1 z rp; rozjazdy odnotowane', () => {
-  // rp L6931/L7013 — nagłówek i tooltip anulowania identyczne
+  // rp L7212/L7297 — nagłówek i tooltip anulowania identyczne
   assert.ok(panel.includes('Obraz — podgląd'), 'nagłówek podglądu IoS');
   assert.ok(panel.includes('Porzuć obraz'), 'tooltip anulowania podglądu IoS');
   assert.ok(panel.includes('/100 B'), 'licznik bajtów podpisu jak w rp');
-  // ROZJAZD 1 (odnotowany): rp meta niesie estymatę czasu iosEta
-  // ("N linii, M:SS · AVIF 480 px q20 · W×H") — www pokazuje wymiary,
-  // format, jakość i liczbę linii bez estymaty (iosEta nieportowane,
-  // świadome: klient www nie pokazuje prognozy czasu dostarczenia).
-  assert.ok(panel.includes(' jakość '), 'meta www: jakość zamiast estymaty czasu');
-  // ROZJAZD 2 (odnotowany): rp label "Podpis (opcjonalny):" — www
-  // niesie to samo brzmienie w placeholderze inputa
+  // W19: rozjazdy 1-4 wyrównane — podgląd IoS 1:1 z rp renderIosPreview
+  // (L7205-7307): meta z estymatą iosEta, label podpisu, gray, alt,
+  // odbiorcy, nota multicast, title wysyłki, status anulowania
   assert.ok(
-    panel.includes('podpis obrazu (opcjonalny)'),
-    'caption w placeholderze (rozjazd z rp: label vs placeholder, odnotowany)'
+    panel.includes('preview.lines + " linii, " + iosEta(preview.lines)'),
+    'meta IoS 1:1 rp: "N linii, ~X s · AVIF 480 px q20 · W×H"'
   );
-  // ROZJAZD 3 (odnotowany): rp gray "Wyślij w skali szarości (mniej
-  // linii)" — www "Skala szarości — mniejszy rozmiar" (inna wartość
-  // sprzedażowa: rozmiar zamiast linii; persist per postać po stronie
-  // logiki, jak A3 w rp)
   assert.ok(
-    panel.includes('Skala szarości — mniejszy rozmiar'),
-    'toggle gray www (rozjazd brzmienia z rp, odnotowany)'
+    panel.includes('function iosEta(lines)'),
+    'iosEta portowane 1:1 rp L7157-7159 (~0.65 s/linia)'
   );
-  // ROZJAZD 4 (odnotowany): rp img.alt "Podgląd obrazu po kompresji" —
-  // www krótszy alt (klon blob URL zyje w shadow root)
-  assert.ok(panel.includes('podgląd obrazu'), 'alt podglądu IoS');
+  assert.ok(
+    panel.includes('capLabel.textContent = "Podpis (opcjonalny):"'),
+    'label podpisu 1:1 rp L7248-7250 (nie placeholder)'
+  );
+  assert.ok(
+    panel.includes('Wyślij w skali szarości (mniej linii)'),
+    'toggle gray 1:1 rp L7245'
+  );
+  assert.ok(
+    panel.includes('img.alt = "Podgląd obrazu po kompresji"'),
+    'alt podglądu 1:1 rp L7221'
+  );
+  assert.ok(
+    panel.includes('rec.textContent = "Do: " + c.name'),
+    'odbiorcy 1:1 rp L7277'
+  );
+  assert.ok(
+    panel.includes('Obrazy wysyłasz zawsze do jednej osoby — do bieżącego kontaktu'),
+    'nota multicast 1:1 rp L7283 (tylko mcMode picked)'
+  );
+  assert.ok(
+    panel.includes('"Wyślij obraz do rozmówcy"'),
+    'title wysyłki 1:1 rp L7289'
+  );
+  assert.ok(
+    panel.includes('setStatus("Obraz anulowany", "info")'),
+    'anulowanie = status 1:1 rp L7300'
+  );
 });
 
 test('A5: aria-label przycisku obrazu (U7c) — korekta zaległości z W6.3', () => {
