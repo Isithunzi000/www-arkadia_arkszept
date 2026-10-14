@@ -188,6 +188,26 @@ test("W28 1-panel: Ustawienia z menu ⋮ otwierają widok rozmowy; zamknięcie w
   assert.ok(!$(root, ".side").classList.contains("hidden"), "po zamknięciu ustawień powrót do listy");
 });
 
+test("W28 1-panel: usunięcie aktywnego kontaktu przez logikę wraca do widoku listy", async () => {
+  // RED W28-luka: zdarzenie 'contacts' ustawiało singlePaneView='list' (via
+  // renderEmptyState 1:1 dg L5256), ale NIE wołało renderPaneVisibility —
+  // klasy .hidden zostawały na .side/.main z poprzedniego widoku rozmowy.
+  // Wykryte e2e (views: remove-all + reseed → wiersz niewidoczny mimo
+  // pustej listy). 1:1 dg: pusta lista = widok listy, natychmiast.
+  const { logic, panel, root } = fixture(500);
+  panel.selectContact("Boria");
+  await tick();
+  assert.ok($(root, ".side").classList.contains("hidden"), "rozmowa po wyborze kontaktu");
+  logic.removeContact("Boria");
+  logic.removeContact("Caria");
+  // w tym harnessie zdarzenia dostarcza main.js — tu ręcznie (jak test
+  // badge'a powyżej): logika już emitowała, panel ma dostać 'contacts'
+  panel.handleEvent("contacts");
+  await tick();
+  assert.ok(!$(root, ".side").classList.contains("hidden"), "usunięcie aktywnego = powrót do listy");
+  assert.ok($(root, ".main").classList.contains("hidden"), "main schowane po powrocie do listy");
+});
+
 test("W28 1-panel: przejście RO przez próg 640 px przełącza layout na żywo", async () => {
   const { dom, panel, root } = fixture(800);
   assert.equal(root.host.dataset.layout, "two");

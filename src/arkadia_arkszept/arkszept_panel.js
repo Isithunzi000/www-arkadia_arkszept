@@ -3717,6 +3717,11 @@ export function createArkszeptPanel(opts) {
       renderBearerChipFn(); renderTtlChipFn(); renderBearerMenu();
       renderShieldFn(); // W25-F4
       renderBackBadge(); // W28: unseen mogła zmienić sumę na strzale
+      // W28: renderEmptyState wyżej może przestawić singlePaneView (pusta
+      // lista = widok listy, dg L5256) — bez renderPaneVisibility klasy
+      // .hidden zostawały ze starego widoku (luka wykryta e2e: remove-all
+      // + reseed zostawiało .side schowane mimo widoku listy)
+      renderPaneVisibility();
       return;
     }
     if (name === "status") {
