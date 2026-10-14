@@ -34,10 +34,11 @@ test('A1: tooltip mikrofonu — sparuj najpierw / nagrywanie / peer bez głosu',
 
 test('A2: wyciszenie per kontakt — ikona (U7b) i tooltip autoplay 1:1 z rp', () => {
   // rp test_muted_section: sekcja ustawień wyparta przez ikonę w wierszu;
-  // www używa emoji 🔇/🔊 zamiast SVG speaker-off — rozjazd nazewniczy
-  // odnotowany, brzmienie tooltipu identyczne
+  // W28: rozjazd wyparty — www używa swIcon(speaker/speaker-off) 1:1 z rp,
+  // brzmienie tooltipu identyczne
   assert.ok(panel.includes('mute-toggle'), 'brak ikony wyciszenia w wierszu kontaktu');
-  assert.ok(panel.includes('🔇') && panel.includes('🔊'), 'www: emoji zamiast speaker-off (rozjazd z rp odnotowany)');
+  assert.ok(panel.includes('speaker-off') && panel.includes('speaker'), 'www: SVG speaker-off/speaker 1:1 z rp (W28)');
+  assert.ok(!panel.includes('🔇') && !panel.includes('🔊'), 'zero emoji-głośnika po porcie W28');
   assert.ok(
     panel.includes('Automatyczne odtwarzanie wiadomości głosowych od '),
     'brak tooltipu autoplay per kontakt'

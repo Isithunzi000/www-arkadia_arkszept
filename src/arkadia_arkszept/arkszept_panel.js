@@ -55,6 +55,62 @@ export function createArkszeptPanel(opts) {
   let activeName = null;
   let busy = false;
   let listSearch = "";
+
+  // W28 1:1 z dg (index.ts L158/L731-732): tryb 1-panel dla wąskiego
+  // okna (www na telefonie). Próg 640 px identyczny z dargoth; domyślnie
+  // twoPane do pierwszego pomiaru RO, jak dg.
+  const TWO_PANE_MIN_PX = 640;
+  let twoPane = true;
+  let singlePaneView = "list"; // "list" | "conversation"
+
+  // W28 1:1 z dg ARKSZEPT_ICON_PATHS (L2507-2545): ścieżki SVG
+  // (stroke = currentColor) — wspólny zasobnik ikon zamiast emoji
+  const ARKSZEPT_ICON_PATHS = {
+    "lock-open":
+      '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.8-1.3"/>',
+    "lock-closed":
+      '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    "lock-slashed":
+      '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.9"/><path d="M4 4l16 16"/>',
+    "shield-exclaim":
+      '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M12 8v5"/><path d="M12 16h.01"/>',
+    "shield-check":
+      '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
+    "plus": '<path d="M12 5v14"/><path d="M5 12h14"/>',
+    "dots": '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
+    "help": '<circle cx="12" cy="12" r="9"/><path d="M9.2 9a2.8 2.8 0 0 1 5.5.7c0 1.8-2.7 2.3-2.7 3.8"/><path d="M12 17h.01"/>',
+    "arrow-back": '<path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/>',
+    "check": '<path d="M4 12l5 5L20 6"/>',
+    "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>',
+    "telepathy":
+      '<circle cx="12" cy="14" r="4.2"/><path d="M12 5.5V3"/><path d="M6.5 7.5L5 5"/><path d="M17.5 7.5L19 5"/>',
+    "star": '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z"/>',
+    "mic": '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>',
+    "file": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
+    "speaker": '<path d="M11 6 7 9.5H4v5h3l4 3.5z"/><path d="M15 9.5a4 4 0 0 1 0 5"/>',
+    "speaker-off": '<path d="M11 6 7 9.5H4v5h3l4 3.5z"/><path d="m15.5 9.5 5 5"/><path d="m20.5 9.5-5 5"/>',
+    "smile": '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01"/><path d="M15 9.5h.01"/>',
+    "image":
+      '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4.5 17l4.5-4.5 3.5 3.5 3-3 4 4"/>',
+    "gear":
+      '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6"/><path d="M12 18.6v2.6"/><path d="M2.8 12h2.6"/><path d="M18.6 12h2.6"/><path d="M5.5 5.5l1.8 1.8"/><path d="M16.7 16.7l1.8 1.8"/><path d="M18.5 5.5l-1.8 1.8"/><path d="M7.3 16.7l-1.8 1.8"/>',
+  };
+  // W28 1:1 z dg swIcon (L2547-2554): ikona = <svg class="arkszept-ic">
+  // ze ścieżkami; www buduje DOM (shadow root) zamiast szablonu stringa
+  function swIcon(name, cls) {
+    const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.8");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("class", "arkszept-ic" + (cls ? " " + cls : ""));
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = ARKSZEPT_ICON_PATHS[name] || "";
+    return svg;
+  }
+
   let emojiPanel = null; // fala W15 (S4): warstwa pickera emoji (jak .picker TTL)
 
   // --- host + shadow ---
@@ -372,6 +428,38 @@ export function createArkszeptPanel(opts) {
     .settings select { background: #0e1015; border: 1px solid #2c313c; border-radius: 4px;
       color: #d7dae0; font: 11px monospace; padding: 2px 4px; }
     .mic-cd { font-size: 9px; color: #e0a03c; }
+    /* W28 1:1 z dg: widoczność paneli w trybie 1-panel (dg
+       arkszept-two-pane L2601-2602 + renderPaneVisibility L4729-4743) */
+    .hidden { display: none !important; }
+    /* W28 1:1 z dg .arkszept-back-btn (L7685-7699): strzałka powrotna
+       z badge'm nieprzeczytanych — widoczna tylko w 1-panel */
+    .back-btn { position: relative; background: none; border: none;
+      color: #8d94a3; cursor: pointer; padding: 2px 4px;
+      display: inline-flex; align-items: center; }
+    .back-btn:hover { color: #fff; }
+    .back-badge { position: absolute; top: -4px; right: -6px;
+      min-width: 14px; height: 14px; border-radius: 999px;
+      background: #7c5cff; color: #14161c; font-size: 9px; font-weight: 700;
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 0 3px; }
+    /* W28 1:1 z dg .arkszept-ic (L2810) + rozmiary kontekstowe
+       (mini L2620, shield L2814, menu-btn L2836, msg-chan L2781,
+       empty-icon L2858, msg-timed-body L2867, banner L2831) */
+    .arkszept-ic { width: 16px; height: 16px; display: inline-block;
+      vertical-align: text-bottom; }
+    .shield-btn .arkszept-ic { width: 20px; height: 20px; }
+    .shield-dim { color: #8d94a3; }
+    .shield-warn { color: #7c5cff; }
+    .shield-ok { color: #4b8a5c; }
+    .menu-btn .arkszept-ic { width: 20px; height: 20px; }
+    .msg-chan .arkszept-ic { width: 13px; height: 13px; }
+    .mute-toggle .arkszept-ic, .ico-ttl .arkszept-ic { width: 12px; height: 12px; }
+    .empty-icon { color: #8d94a3; opacity: .6; }
+    .empty-icon .arkszept-ic { width: 28px; height: 28px; }
+    .msg-timed .bubble .arkszept-ic { width: 14px; height: 14px;
+      flex: 0 0 auto; margin-right: 4px; }
+    .pair-banner .arkszept-ic { width: 16px; height: 16px; color: #7c5cff;
+      flex: 0 0 auto; }
   `;
   root.appendChild(style);
 
@@ -455,12 +543,16 @@ export function createArkszeptPanel(opts) {
   const gearBtn = doc.createElement("button");
   gearBtn.type = "button";
   gearBtn.className = "gear-btn";
-  gearBtn.textContent = "⚙";
+  // W28 1:1 dg swIcon(gear): SVG zamiast emoji
+  gearBtn.appendChild(swIcon("gear"));
   gearBtn.title = "Ustawienia";
   gearBtn.setAttribute("aria-label", "Ustawienia");
   gearBtn.addEventListener("click", () => {
     if (settingsOpen) {
       settingsOpen = false;
+      // W28 1:1 dg closeSettingsView (L5226-5230): w 1-panel zamknięcie
+      // ustawień wraca do listy rozmów
+      if (!twoPane) singlePaneView = "list";
       renderAll();
     } else {
       openSettings();
@@ -477,6 +569,20 @@ export function createArkszeptPanel(opts) {
 
   const peer = doc.createElement("div");
   peer.className = "peer";
+  // W28 1:1 dg L7685-7699: strzałka powrotna do listy — widoczna tylko
+  // w trybie 1-panel (renderPaneVisibility); badge = suma nieprzeczytanych
+  // spoza aktywnej rozmowy (renderBackBadge L3631-3641)
+  const backBtn = doc.createElement("button");
+  backBtn.type = "button";
+  backBtn.className = "back-btn hidden";
+  backBtn.title = "Wróć do listy rozmów";
+  backBtn.setAttribute("aria-label", "Wróć do listy rozmów");
+  backBtn.appendChild(swIcon("arrow-back"));
+  const backBadge = doc.createElement("span");
+  backBadge.className = "back-badge hidden";
+  backBtn.appendChild(backBadge);
+  backBtn.addEventListener("click", () => { goBackToList(); });
+  peer.appendChild(backBtn);
   const peerName = doc.createElement("b");
   peerName.textContent = "";
   peer.appendChild(peerName);
@@ -497,11 +603,14 @@ export function createArkszeptPanel(opts) {
   ttlChip.title = "Znikające wiadomości — kliknij, aby zmienić";
   peer.appendChild(ttlChip);
   // W25-F4 1:1 dg L7723: tarcza stanu szyfrowania w naglowku rozmowy;
-  // emoji zamiast swIcon (text-only DOM): 🔒❌ / 🔓 / 🛡⚠️ / 🛡✅
+  // W28: 4 stany = SVG swIcon (lock-slashed/lock-open/shield-exclaim/
+  // shield-check) + klasy kolorów, jak dg renderShield L3808-3849
   const shieldBtn = doc.createElement("button");
   shieldBtn.type = "button";
-  shieldBtn.className = "shield-btn";
-  shieldBtn.textContent = "🔓";
+  shieldBtn.className = "shield-btn shield-dim";
+  // W28 1:1 dg renderShield (L3808-3840): SVG zamiast emoji — stan
+  // początkowy nadpisuje renderShieldFn
+  shieldBtn.appendChild(swIcon("lock-open"));
   shieldBtn.title = "Stan szyfrowania";
   shieldBtn.setAttribute("aria-label", "Stan szyfrowania");
   shieldBtn.addEventListener("click", onShieldClick);
@@ -597,9 +706,10 @@ export function createArkszeptPanel(opts) {
   const ttlBtn = doc.createElement("button");
   ttlBtn.type = "button";
   ttlBtn.className = "pbtn ttl-btn";
-  // W17 1:1 z dargoth L7594-7596: ikona ⏱ w pasku narzędzi otwiera widok
-  // presetów (chip z etykietą żyje w nagłówku — renderTtlChip)
-  ttlBtn.textContent = "⏱";
+  // W17 1:1 z dargoth L7594-7596: ikona clock w pasku narzędzi otwiera
+  // widok presetów (chip z etykietą żyje w nagłówku — renderTtlChip);
+  // W28 1:1 dg: SVG zamiast emoji
+  ttlBtn.appendChild(swIcon("clock"));
   ttlBtn.title = "Znikające wiadomości — wybierz czas";
   ttlBtn.setAttribute("aria-label", "Znikające wiadomości");
   kontrolki.appendChild(ttlBtn);
@@ -615,8 +725,8 @@ export function createArkszeptPanel(opts) {
   const menuBtn = doc.createElement("button");
   menuBtn.type = "button";
   menuBtn.className = "pbtn menu-btn";
-  menuBtn.textContent = "⋮";
-  // W25-D2 1:1 dg L7725
+  // W28 1:1 dg swIcon(dots): SVG zamiast emoji (W25-D2 1:1 dg L7725)
+  menuBtn.appendChild(swIcon("dots"));
   menuBtn.setAttribute("aria-label", "Menu akcji");
   kontrolki.appendChild(menuBtn);
 
@@ -702,7 +812,8 @@ export function createArkszeptPanel(opts) {
     const back = doc.createElement("button");
     back.type = "button";
     back.className = "ttl-back";
-    back.textContent = "←";
+    // W28 1:1 dg swIcon(arrow-back): SVG zamiast "←" (L4265)
+    back.appendChild(swIcon("arrow-back"));
     back.title = "Wróć do rozmowy";
     back.setAttribute("aria-label", "Wróć do rozmowy");
     back.addEventListener("click", () => {
@@ -748,7 +859,8 @@ export function createArkszeptPanel(opts) {
     const back = doc.createElement("button");
     back.type = "button";
     back.className = "help-back";
-    back.textContent = "←";
+    // W28 1:1 dg swIcon(arrow-back): SVG zamiast "←" (L4321)
+    back.appendChild(swIcon("arrow-back"));
     back.title = "Wróć do rozmowy";
     back.setAttribute("aria-label", "Wróć do rozmowy");
     back.addEventListener("click", () => {
@@ -775,28 +887,35 @@ export function createArkszeptPanel(opts) {
   // W17 1:1 z dargoth renderBearerChip (L4763-4775): chip chowany przy
   // braku kontaktu (nie martwy disabled)
   // W25-F4 (port 1:1 dg renderShield L3808-3840): 4 stany tarczy;
-  // emoji zamiast SVG swIcon (KONSTRUKCJA text-only DOM)
+  // W28: SVG swIcon + klasy kolorów 1:1 dg (shield-dim/warn/ok,
+  // L2815-2817) zamiast emoji
   function renderShieldFn() {
     const c = activeContact();
     shieldBtn.style.display = c ? "" : "none";
     if (!c) return;
     const m = c.machine;
     const paired = m.state === "sparowany" && m.session.active;
-    let icon, tip;
+    let icon, cls, tip;
     if (paired && !c.encryptOut) {
-      icon = "🔒❌";
+      icon = "lock-slashed";
+      cls = "shield-warn";
       tip = "Szyfrowanie wyłączone — wiadomości wychodzą jawnie";
     } else if (!paired) {
-      icon = "🔓";
+      icon = "lock-open";
+      cls = "shield-dim";
       tip = "Rozmowa nie jest szyfrowana";
     } else if (!m.verified) {
-      icon = "🛡⚠️";
+      icon = "shield-exclaim";
+      cls = "shield-warn";
       tip = "Sparowano — zweryfikuj kod bezpieczeństwa";
     } else {
-      icon = "🛡✅";
+      icon = "shield-check";
+      cls = "shield-ok";
       tip = "Połączenie zweryfikowane";
     }
-    shieldBtn.textContent = icon;
+    shieldBtn.className = "shield-btn " + cls;
+    shieldBtn.textContent = "";
+    shieldBtn.appendChild(swIcon(icon));
     shieldBtn.title = tip;
     shieldBtn.setAttribute("aria-label", tip);
   }
@@ -1188,7 +1307,11 @@ export function createArkszeptPanel(opts) {
     closeEditForm();
     removeFormGuard();
     addOpen = true;
+    // W28 1:1 dg L7653-7658: forma dodawania otwiera się w kolumnie
+    // rozmowy — w 1-panel przełączamy na nią
+    if (!twoPane) singlePaneView = "conversation";
     renderAddForm();
+    renderPaneVisibility();
   }
 
   function renderAddForm() {
@@ -1421,8 +1544,8 @@ export function createArkszeptPanel(opts) {
   const micBtn = doc.createElement("button");
   micBtn.type = "button";
   micBtn.className = "tool-btn mic-btn";
-  micBtn.textContent = "🎤";
-  // W25-D2 1:1 dg L7571
+  // W28 1:1 dg swIcon(mic): SVG zamiast emoji (W25-D2 1:1 dg L7571)
+  micBtn.appendChild(swIcon("mic"));
   micBtn.setAttribute("aria-label", "Nagraj wiadomość głosową");
   const micCd = doc.createElement("span");
   micCd.className = "mic-cd";
@@ -1430,7 +1553,10 @@ export function createArkszeptPanel(opts) {
   const fileBtn = doc.createElement("button");
   fileBtn.type = "button";
   fileBtn.className = "tool-btn file-btn";
-  fileBtn.textContent = "🎵";
+  // W28 1:1 dg swIcon(file): SVG zamiast emoji (U4c — głosówka z pliku);
+  // aria-label 1:1 dg L7610 (www nie miało — luka aria wyrównana)
+  fileBtn.appendChild(swIcon("file"));
+  fileBtn.setAttribute("aria-label", "Wiadomość głosowa z pliku");
   const audioInput = doc.createElement("input");
   audioInput.type = "file";
   audioInput.accept = "audio/*";
@@ -1446,7 +1572,8 @@ export function createArkszeptPanel(opts) {
   const imgBtn = doc.createElement("button");
   imgBtn.type = "button";
   imgBtn.className = "tool-btn img-btn";
-  imgBtn.textContent = "🖼";
+  // W28 1:1 dg swIcon(image): SVG zamiast emoji
+  imgBtn.appendChild(swIcon("image"));
   // W6.7 (rp L7299, U7c): aria-label dla czytników ekranu — przycisk
   // to ikona bez tekstu. W22 1:1 z dg L7581: "Wyślij obraz"; kolizję
   // getByRole z panelClick('Wyślij') (S4) rozwiązuje exact w adapterze
@@ -1465,7 +1592,8 @@ export function createArkszeptPanel(opts) {
   const emojiBtn = doc.createElement("button");
   emojiBtn.type = "button";
   emojiBtn.className = "tool-btn emoji-btn";
-  emojiBtn.textContent = "😊";
+  // W28 1:1 dg swIcon(smile): SVG zamiast emoji (U7c — picker w kompozerze)
+  emojiBtn.appendChild(swIcon("smile"));
   emojiBtn.setAttribute("aria-label", "Wstaw emoji");
   composer.appendChild(emojiBtn);
   composer.appendChild(sendBtn);
@@ -1724,7 +1852,9 @@ export function createArkszeptPanel(opts) {
         mt.title = c.voiceMuted
           ? "Automatyczne odtwarzanie wiadomości głosowych od " + c.name + " wyciszone — kliknij, aby włączyć"
           : "Automatyczne odtwarzanie wiadomości głosowych od " + c.name + " — kliknij, aby wyciszyć";
-        mt.textContent = c.voiceMuted ? "🔇" : "🔊";
+        // W28 1:1 dg swIcon(speaker/speaker-off): SVG zamiast emoji
+        mt.textContent = "";
+        mt.appendChild(swIcon(c.voiceMuted ? "speaker-off" : "speaker"));
         mt.addEventListener("click", (ev) => {
           ev.stopPropagation();
           logic.setVoiceMuted(c.name, !c.voiceMuted);
@@ -1732,12 +1862,12 @@ export function createArkszeptPanel(opts) {
         });
         row.appendChild(mt);
         // W25-F5 1:1 dg L3119-3122: zegarek tylko przy wlaczonym
-        // szyfrowaniu — jawne wiadomosci nie znikaja (🕐 zamiast
-        // ikony clock, text-only DOM)
+        // szyfrowaniu — jawne wiadomosci nie znikaja (W28: SVG clock)
         if (c.encryptOut && logic.ttlSec(c.name) !== null) {
           const i = doc.createElement("span");
           i.className = "ico-ttl";
-          i.textContent = "🕐";
+          // W28 1:1 dg swIcon(clock): SVG zamiast emoji
+          i.appendChild(swIcon("clock"));
           i.title = "Znikające wiadomości włączone";
           row.appendChild(i);
         }
@@ -1894,13 +2024,14 @@ export function createArkszeptPanel(opts) {
     }
     // W25-F2 1:1 dg renderEmptyOnboarding L3243-3268: niesparowany z
     // pustą historią = onboarding (tekst + CTA Sparuj + caption);
-    // 🔓 zamiast ikony lock-open (text-only DOM)
+    // W28: lock-open jako SVG swIcon, jak dg L3250
     if (c.machine && c.machine.state === "niesparowany" && c.history.length === 0) {
       const empty = doc.createElement("div");
       empty.className = "empty-onboarding";
       const icon = doc.createElement("div");
       icon.className = "empty-icon";
-      icon.textContent = "🔓";
+      // W28 1:1 dg swIcon(lock-open): SVG zamiast emoji (L3250)
+      icon.appendChild(swIcon("lock-open"));
       empty.appendChild(icon);
       const text = doc.createElement("div");
       text.className = "empty-text";
@@ -1943,7 +2074,10 @@ export function createArkszeptPanel(opts) {
       if (timedHidden) {
         row.classList.add("msg-timed");
         row.title = "Kliknij, aby odczytać";
-        bub.textContent = "🕐 Znikająca wiadomość — kliknij, aby odczytać";
+        // W28 1:1 dg swIcon(clock): SVG zamiast emoji (L3468)
+        bub.textContent = "";
+        bub.appendChild(swIcon("clock"));
+        bub.appendChild(doc.createTextNode(" Znikająca wiadomość — kliknij, aby odczytać"));
         row.addEventListener("click", () => { logic.revealTimed(c.name, e); });
       } else {
         bub.textContent = String(e.text || "");
@@ -1951,26 +2085,28 @@ export function createArkszeptPanel(opts) {
       const meta = doc.createElement("div");
       meta.className = "meta";
       // W19/W26 1:1 z dg renderHistory L3355-3414: meta = czas, ikony
-      // kanalu (🔒/🔮), znacznik kierunku (Ty/imie), markery; odliczanie
-      // TTL renderuje osobny span "zniknie za …" niżej (L1686+). Spany
-      // doklejane BEZ wezlow tekstu — textContent "10:54🔒Ty" jak dg
+      // kanalu (W28: lock-closed/telepathy jako SVG swIcon), znacznik
+      // kierunku (Ty/imie), markery; odliczanie TTL renderuje osobny
+      // span "zniknie za …" niżej (L1686+). Spany doklejane BEZ wezlow
+      // tekstu — kolejnosc 1:1 dg (kanal -> kierunek -> marker)
       meta.textContent = formatTs(e.ts || 0);
       // W25-F6 1:1 dg L3360-3408: znacznik kanalu — klodka = szyfrowana;
       // jawna = brak ikony + znacznik (jawnie) — nigdy sam kolor
       if ((e.dir === "out" || e.dir === "in") && !e.plain) {
         const chan = doc.createElement("span");
         chan.className = "msg-chan";
-        // panel www text-only (zero SVG): 🔒 zamiast ikony lock-closed
-        chan.textContent = "🔒";
+        // W28 1:1 dg swIcon(lock-closed): SVG zamiast emoji (L3365)
+        chan.appendChild(swIcon("lock-closed"));
         chan.title = "Wiadomość szyfrowana";
         meta.appendChild(chan);
       }
-      // W25-F6 1:1 dg L3370-3376: wpis niesiony telepatia; 🔮 zamiast
-      // ikony telepathy (text-only DOM)
+      // W25-F6 1:1 dg L3370-3376: wpis niesiony telepatia; W28: SVG
+      // swIcon(telepathy), jak dg
       if ((e.dir === "out" || e.dir === "in") && e.bearer === "telepatia") {
         const chan = doc.createElement("span");
         chan.className = "msg-chan";
-        chan.textContent = "🔮";
+        // W28 1:1 dg swIcon(telepathy): SVG zamiast emoji (L3374)
+        chan.appendChild(swIcon("telepathy"));
         chan.title = "Nośnik: telepatia";
         meta.appendChild(chan);
       }
@@ -2351,10 +2487,18 @@ export function createArkszeptPanel(opts) {
     const view = doc.createElement("div");
     view.className = "sasview";
 
-    view.appendChild(mkBtn("", "← Wróć", "Wróć do rozmowy", () => {
+    // W28 1:1 dg swIcon(arrow-back): SVG zamiast strzałki tekstowej (L3201)
+    const sasBack = doc.createElement("button");
+    sasBack.type = "button";
+    sasBack.className = "pbtn";
+    sasBack.title = "Wróć do rozmowy";
+    sasBack.setAttribute("aria-label", "Wróć do rozmowy");
+    sasBack.appendChild(swIcon("arrow-back"));
+    sasBack.addEventListener("click", () => {
       sasOpen = false;
       renderAll();
-    }));
+    });
+    view.appendChild(sasBack);
 
     const code = doc.createElement("div");
     code.className = "sas-code";
@@ -2398,6 +2542,8 @@ export function createArkszeptPanel(opts) {
         if (m.session.active && !m.verified && c.encryptOut) {
           const banner = doc.createElement("div");
           banner.className = "pair-banner";
+          // W28 1:1 dg swIcon(shield-exclaim): ikona baneru (L3974)
+          banner.appendChild(swIcon("shield-exclaim"));
           const text = doc.createElement("span");
           text.textContent = "Kod bezpieczeństwa do sprawdzenia — porównaj go z rozmówcą poza grą.";
           text.title = text.textContent;
@@ -2930,6 +3076,9 @@ export function createArkszeptPanel(opts) {
     logic.imageAbort(); // U5: i podglad obrazu
     settingsOpen = true;
     bindCapturing = false;
+    // W28 1:1 dg openSettingsView (L5220): w 1-panel ustawienia otwierają
+    // widok rozmowy (kolumna z ustawieniami żyje w main)
+    if (!twoPane) singlePaneView = "conversation";
     renderPicker();
     renderAll();
   }
@@ -3473,6 +3622,8 @@ export function createArkszeptPanel(opts) {
     const c = logic.getContact(name);
     if (c) { c.unseenCount = 0; }
     peerName.textContent = escName(name || "");
+    // W28 1:1 dg switchTo (L4683): wybór kontaktu w 1-panel = widok rozmowy
+    if (!twoPane) singlePaneView = "conversation";
     renderAll();
   }
 
@@ -3480,8 +3631,68 @@ export function createArkszeptPanel(opts) {
   // pierwszego kontaktu (przycisk "+ Dodaj kontakt" w stopce listy).
   function renderEmptyState() {
     if (logic.listContacts().length === 0) {
+      // W28 1:1 dg renderEmptyState (L5256): pusta lista = widok listy
+      if (!twoPane) singlePaneView = "list";
       setStatus("Brak kontaktów — dodaj pierwszy przyciskiem „+ Dodaj kontakt”", "info");
     }
+  }
+
+  // W28 1:1 dg applyLayout (L4718-4727): przełączanie layoutu wg
+  // szerokości hosta (próg 640 px); dataset na hoście jak dg root
+  function applyLayout(width) {
+    twoPane = width >= TWO_PANE_MIN_PX;
+    host.dataset.layout = twoPane ? "two" : "single";
+    renderPaneVisibility();
+  }
+
+  // W28 1:1 dg renderPaneVisibility (L4729-4743): w 1-panel pokazujemy
+  // listę LUB rozmowę; strzałka widoczna tylko w widoku rozmowy
+  function renderPaneVisibility() {
+    if (twoPane) {
+      side.classList.remove("hidden");
+      main.classList.remove("hidden");
+      backBtn.classList.add("hidden");
+      renderBackBadge();
+      return;
+    }
+    const showList = singlePaneView === "list";
+    side.classList.toggle("hidden", !showList);
+    main.classList.toggle("hidden", showList);
+    backBtn.classList.toggle("hidden", showList);
+    renderBackBadge();
+  }
+
+  // W28 1:1 dg renderBackBadge (L3631-3641): suma nieprzeczytanych
+  // spoza aktywnej rozmowy; badge widoczny tylko przy n > 0
+  function renderBackBadge() {
+    let n = 0;
+    // listContacts() zwraca IMIONA (jak w renderList) — obiekt dopiero
+    // z getContact (dg renderBackBadge L3631-3641 sumuje unseenCount
+    // kontaktów poza aktywną rozmową)
+    for (const name of logic.listContacts()) {
+      if (name === activeName) continue;
+      const c = logic.getContact(name);
+      n += (c && c.unseenCount) || 0;
+    }
+    backBadge.textContent = String(n);
+    backBadge.classList.toggle("hidden", n === 0);
+  }
+
+  // W28 1:1 dg goBackToList (L4705-4716): powrót do listy z guardem
+  // brudnej formy (jak przy zmianie rozmowy) i porzuceniem nagrań
+  function goBackToList() {
+    if ((addOpen && addIsDirty()) || (editOpen && editIsDirty())) {
+      showFormGuard(() => {});
+      return;
+    }
+    logic.voiceAbort();
+    logic.imageAbort();
+    closeZoom();
+    closeEmoji();
+    revokePvUrl();
+    imgLast = null;
+    singlePaneView = "list";
+    renderAll();
   }
 
   function renderAll() {
@@ -3491,6 +3702,8 @@ export function createArkszeptPanel(opts) {
     updateControls();
     renderShieldFn(); // W25-F4 (dg renderShield w renderPairZone L4018)
     renderNewBelowFn(); // W18 B2 (dg: po kazdym renderze historii)
+    // W28 1:1 dg: widoczność paneli + badge strzały po każdym renderze
+    renderPaneVisibility();
   }
 
   // --- zdarzenia z logiki (deps.onEvent -> main.js -> tu) ---
@@ -3503,6 +3716,7 @@ export function createArkszeptPanel(opts) {
       // martwy "Szept ▾")
       renderBearerChipFn(); renderTtlChipFn(); renderBearerMenu();
       renderShieldFn(); // W25-F4
+      renderBackBadge(); // W28: unseen mogła zmienić sumę na strzale
       return;
     }
     if (name === "status") {
@@ -3531,6 +3745,7 @@ export function createArkszeptPanel(opts) {
       renderMicGate();
       renderImgGate();
       renderNewBelowFn(); // W18 B2 (dg appendHistory -> renderNewBelow)
+      renderBackBadge(); // W28: nowa wiadomość poza rozmową = badge na strzale
     }
   }
 
@@ -3570,6 +3785,18 @@ export function createArkszeptPanel(opts) {
   });
   hd.addEventListener("pointerup", () => { drag = null; });
   closeBtn.addEventListener("click", close);
+
+  // W28 1:1 dg L7953-7965: ResizeObserver mierzy hosta i przełącza
+  // layout wg progu 640 px; bez RO (jsdom/stara przeglądarka) zostaje
+  // domyślny two-pane, jak dg. Instalacja na końcu budowy — callback
+  // mocka RO w testach odpala się synchronicznie przy observe().
+  if (doc.defaultView && typeof doc.defaultView.ResizeObserver !== "undefined") {
+    const paneRo = new doc.defaultView.ResizeObserver(() => {
+      const r = host.getBoundingClientRect();
+      applyLayout(Math.round(r.width));
+    });
+    paneRo.observe(host);
+  }
 
   return {
     open: open,

@@ -28,10 +28,10 @@ test('A1: F9 placeholder — brzmienie 1:1 z rp, tytuł klikalny', () => {
     'placeholder zamiast treści przed odsłonięciem');
   assert.ok(panel.includes('Kliknij, aby odczytać'),
     'title dymku placeholdera');
-  // rozjazd: rp pinezkuje swIcon("clock") (index.ts ma rezerwę ikon);
-  // www nie ma swIcon — glif zegara w tekście (odnotowane, bez rozbudowy)
-  assert.ok(!panel.includes('swIcon('), 'www świadomie bez swIcon');
-  assert.ok(panel.includes('🕐 Znikająca wiadomość'), 'glif zegara przy placeholderze');
+  // W28: rozjazd wyparty — www dostało swIcon 1:1 z dg (index.ts ma
+  // rezerwę ikon); zegar placeholdera = swIcon("clock") + tekst po ikonie
+  assert.ok(panel.includes('swIcon("clock")'), 'zegar placeholdera = swIcon(clock) 1:1 dg L3468');
+  assert.ok(!panel.includes('🕐'), 'zero emoji-zegara po porcie W28');
 });
 
 test('A2: F9 countdown — „zniknie za M:SS" z zerem wiodącym (rp L3440)', () => {

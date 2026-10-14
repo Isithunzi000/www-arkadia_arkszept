@@ -239,12 +239,13 @@ test("W5.3: mute w wierszu kontaktu — tylko sparowany, klik wycisza (persist),
   const mt = $(row, ".mute-toggle");
   assert.ok(mt, "ikona mute przy sparowanym");
   assert.equal(mt.getAttribute("aria-pressed"), "true");
-  assert.equal(mt.textContent, "🔊");
+  // W28 1:1 dg: SVG speaker/speaker-off zamiast emoji 🔊/🔇
+  assert.ok(mt.querySelector("svg.arkszept-ic"), "mute = SVG (W28)");
   mt.click();
   await tick();
   const mt2 = $(B.panel._root, ".crow .mute-toggle");
   assert.equal(mt2.getAttribute("aria-pressed"), "false");
-  assert.equal(mt2.textContent, "🔇");
+  assert.ok(mt2.querySelector("svg.arkszept-ic"), "mute = SVG po przełączeniu (W28)");
   assert.match(mt2.title, /wyciszone — kliknij, aby włączyć/);
   const raw = JSON.parse(B.storage.get("arkszept.contacts"));
   assert.equal(raw[0].voiceMuted, true, "persist w zapisie kontaktów");

@@ -2543,8 +2543,10 @@ export function createArkszeptLogic(deps) {
     iosPreview = null;
     // IoS 1-do-1: jedna noga; bearer z kontaktu (telepatia dozwolona, 1f)
     const leg = { name: c.name, status: "pending" };
-    // bramka form PRZED wysyłką (jak sendVoice): gate w sendMulticastLeg
-    // zwraca bez echa, więc noga musi paść tutaj, nie w nim
+    // W28 1:1 dg sendIosPreview: bramka form PRZED wysyłką (jak sendVoice
+    // i multicast) — bez niej gra dostaje pusty celownik ("szepnij  <ramka>")
+    // i noga pada dopiero po 5 s timeoutie echa. Luka dg wyrównana w W28;
+    // www miał ją od początku.
     if (!gateForms(c, bearerOf(c), "wysyłka obrazu")) {
       leg.status = "failed";
       leg.reason = "zła forma";

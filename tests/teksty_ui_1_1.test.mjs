@@ -170,6 +170,45 @@ const POPRAWKI = [
   // I: bramka form wysyłki tekstu — label aktywności 1:1 dg L5851; www miało
   //    skrót "(wysyłka)." (status widoczny dla użytkownika)
   {id: "W26I", forbidden: '"wysyłka")', required: '"wysyłka wiadomości")'},
+  // --- W28: port ikon SVG 1:1 z dg (ARKSZEPT_ICON_PATHS L2507-2545 +
+  //    swIcon L2547-2554) — emoji wyparte ze wszystkich miejsc panelu;
+  //    tips/aria/bezwzgledna kolejnosc bez zmian (podmiana samego glifu)
+  // W28a: SAS — strzałka tekstowa -> swIcon(arrow-back) (dg L3201)
+  {id: "W28a", forbidden: '"← Wróć"', required: 'swIcon("arrow-back")'},
+  // W28b: placeholder znikającej bańki — 🕐 -> swIcon(clock) (dg L3468)
+  {id: "W28b", forbidden: '"🕐 Znikająca wiadomość — kliknij, aby odczytać"',
+    required: 'bub.appendChild(swIcon("clock"))'},
+  // W28c: wyciszenie głosu w wierszu — 🔇/🔊 -> speaker-off/speaker (dg L3109)
+  {id: "W28c", forbidden: 'mt.textContent = c.voiceMuted ? "🔇" : "🔊"',
+    required: 'swIcon(c.voiceMuted ? "speaker-off" : "speaker")'},
+  // W28d: znacznik kanału — 🔒 -> lock-closed (dg L3365)
+  {id: "W28d", forbidden: 'chan.textContent = "🔒"', required: 'swIcon("lock-closed")'},
+  // W28e: nośnik telepatia — 🔮 -> telepathy (dg L3374)
+  {id: "W28e", forbidden: 'chan.textContent = "🔮"', required: 'swIcon("telepathy")'},
+  // W28f: tarcza — emoji 4 stanów -> lock-slashed/lock-open/shield-exclaim/
+  //       shield-check + klasy kolorów (dg L3813-3835)
+  {id: "W28f", forbidden: 'icon = "🛡⚠️"', required: 'swIcon("shield-exclaim")'},
+  // W28g: gear — ⚙ -> swIcon(gear) (dg L7648)
+  {id: "W28g", forbidden: 'gearBtn.textContent = "⚙"', required: 'swIcon("gear")'},
+  // W28h: menu ⋮ -> swIcon(dots) (dg L7730)
+  {id: "W28h", forbidden: 'menuBtn.textContent = "⋮"', required: 'swIcon("dots")'},
+  // W28i: zegarek TTL w wierszu kontaktu — 🕐 -> swIcon(clock) (dg L3123)
+  {id: "W28i", forbidden: 'i.textContent = "🕐"', required: 'i.appendChild(swIcon("clock"))'},
+  // W28j: onboarding niesparowanego — 🔓 -> lock-open (dg L3250)
+  {id: "W28j", forbidden: 'icon.textContent = "🔓"', required: 'icon.appendChild(swIcon("lock-open"))'},
+  // W28k: toolbar kompozera — 🎤/🎵/🖼/😊 -> mic/file/image/smile
+  //       (dg L7570-7587); ttl-btn ⏱ -> clock (dg L7595)
+  {id: "W28k1", forbidden: 'micBtn.textContent = "🎤"', required: 'micBtn.appendChild(swIcon("mic"))'},
+  {id: "W28k2", forbidden: 'fileBtn.textContent = "🎵"', required: 'fileBtn.appendChild(swIcon("file"))'},
+  {id: "W28k3", forbidden: 'imgBtn.textContent = "🖼"', required: 'imgBtn.appendChild(swIcon("image"))'},
+  {id: "W28k4", forbidden: 'emojiBtn.textContent = "😊"', required: 'emojiBtn.appendChild(swIcon("smile"))'},
+  {id: "W28k5", forbidden: 'ttlBtn.textContent = "⏱"', required: 'ttlBtn.appendChild(swIcon("clock"))'},
+  // W28l: tarcza — init 🔓 -> lock-open + klasa dim (dg L3816-3818)
+  {id: "W28l", forbidden: 'shieldBtn.textContent = "🔓"', required: 'swIcon("lock-open")'},
+  // W28m: podwidoki TTL/Pomoc — "←" -> swIcon(arrow-back) (dg L4265/4321)
+  {id: "W28m", forbidden: 'back.textContent = "←"', required: 'back.appendChild(swIcon("arrow-back"))'},
+  // W28n: baner weryfikacji — shield-exclaim jako SVG (dg L3974)
+  {id: "W28n", forbidden: null, required: 'banner.appendChild(swIcon("shield-exclaim"))'},
 ];
 
 // ---------------------------------------------------------------------------
@@ -185,8 +224,8 @@ const ALLOWLIST = [
   {id: "T3", why: "KONSTRUKCJA: własny × zamiast chrome popupu klienta dg (wzorzec w dg nie istnieje)", must: 'closeBtn.title = "Zamknij"'},
   // T4 W22: wyparte — hint wynalazkiem; dg nie renderuje nic przy braku
   // kontaktu (wpis przeniesiony do forbidden W22g)
-  {id: "T5", why: "KONSTRUKCJA: panel www text-only (zero SVG) — strzałka tekstowa zamiast ikony swIcon(arrow-back); title 1:1 z dg L3200", must: '"← Wróć"'},
-  {id: "T6", why: "KONSTRUKCJA: panel www text-only (zero SVG) — 🕐 zamiast ikony swIcon(clock); treść po ikonie 1:1 z dg L3468", must: '"🕐 Znikająca wiadomość — kliknij, aby odczytać"'},
+  // T5/T6 W28: WYPARTE — port ikon SVG 1:1 z dg (swIcon); wpisy
+  // przeniesione do forbidden (W28a/W28b)
   {id: "T7", why: "węzeł tekstowy zamiast span+gap CSS (dg L7876)", must: 'createTextNode(" Szyfruj szepty")'},
   {id: "T8", why: "węzeł tekstowy zamiast span+gap CSS (dg L5119)", must: 'createTextNode(" Automatyczne odtwarzanie")'},
   {id: "T9", why: "picker emoji: dg nie ma etykiet sekcji w nagłówku widoku — www ma (decyzja W18)", must: '"Szukaj emoji…"'},

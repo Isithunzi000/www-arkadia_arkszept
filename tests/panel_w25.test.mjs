@@ -214,22 +214,26 @@ test("F4: tarcza — 4 stany z tooltipami 1:1 dg", async () => {
   const shield = $(root, ".shield-btn");
   assert.ok(shield, "przycisk tarczy w naglowku (dg L7723)");
 
+  const shieldIc = () => !!shield.querySelector("svg.arkszept-ic");
   c.machine.verified = false; c.encryptOut = true;
   panel.selectContact("Boria");
   assert.equal(shield.title, "Sparowano — zweryfikuj kod bezpieczeństwa",
     "stan niezweryfikowany (dg L3822)");
-  assert.equal(shield.textContent, "🛡⚠️");
+  assert.ok(shieldIc(), "tarcza = SVG (W28 1:1 dg renderShield)");
+  assert.ok(shield.className.includes("shield-warn"), "klasa koloru warn 1:1 dg L3829");
 
   c.machine.verified = true;
   panel.selectContact("Boria");
   assert.equal(shield.title, "Połączenie zweryfikowane", "stan zweryfikowany (dg L3824)");
-  assert.equal(shield.textContent, "🛡✅");
+  assert.ok(shieldIc(), "tarcza = SVG (zweryfikowany)");
+  assert.ok(shield.className.includes("shield-ok"), "klasa koloru ok 1:1 dg L3833");
 
   c.encryptOut = false;
   panel.selectContact("Boria");
   assert.equal(shield.title, "Szyfrowanie wyłączone — wiadomości wychodzą jawnie",
     "stan szyfrowanie OFF (dg L3813)");
-  assert.equal(shield.textContent, "🔒❌");
+  assert.ok(shieldIc(), "tarcza = SVG (szyfrowanie OFF)");
+  assert.ok(shield.className.includes("shield-warn"), "klasa koloru warn 1:1 dg L3821");
 
   A.logic.unpair("Boria");
   panel.selectContact("Boria");
@@ -237,7 +241,8 @@ test("F4: tarcza — 4 stany z tooltipami 1:1 dg", async () => {
   c2.machine.state = "niesparowany";
   panel.selectContact("Boria");
   assert.equal(shield.title, "Rozmowa nie jest szyfrowana", "stan niesparowany (dg L3816)");
-  assert.equal(shield.textContent, "🔓");
+  assert.ok(shieldIc(), "tarcza = SVG (niesparowany)");
+  assert.ok(shield.className.includes("shield-dim"), "klasa koloru dim 1:1 dg L3825");
 });
 
 test("F4: klik tarczy — SAS toggle / statusy informacyjne 1:1 onShieldClick", async () => {
@@ -364,7 +369,8 @@ test("F6: szyfrowany wpis = klodka 'Wiadomość szyfrowana', telepatia = 'Nośni
   const root = panel._root;
   let chan = $(root, ".row .msg-chan");
   assert.ok(chan, "znacznik kanalu przy szyfrowanym wpisie (dg L3362-3368)");
-  assert.equal(chan.textContent, "🔒");
+  // W28 1:1 dg: lock-closed = SVG zamiast emoji 🔒
+  assert.ok(chan.querySelector("svg.arkszept-ic"), "klodka = SVG (W28)");
   assert.equal(chan.title, "Wiadomość szyfrowana", "tooltip 1:1 dg L3366");
 
   // jawny wpis (szyfrowanie OFF) — brak klodki, ZA TO znacznik (jawnie)
@@ -386,7 +392,8 @@ test("F6: szyfrowany wpis = klodka 'Wiadomość szyfrowana', telepatia = 'Nośni
   const teleRow = $$(root, ".row").find((r) => r.textContent.includes("tele-w25"));
   const tele = teleRow.querySelector('.msg-chan[title="Nośnik: telepatia"]');
   assert.ok(tele, "znacznik telepatii (dg L3370-3376)");
-  assert.equal(tele.textContent, "🔮");
+  // W28 1:1 dg: telepathy = SVG zamiast emoji 🔮
+  assert.ok(tele.querySelector("svg.arkszept-ic"), "telepatia = SVG (W28)");
 });
 
 // --- F7: galaz niezweryfikowanego parowania (dg renderBanner L3952-3966) ---
