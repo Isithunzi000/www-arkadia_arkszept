@@ -14,7 +14,11 @@ import path from "node:path";
 import {fileURLToPath} from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const DG_SRC = path.join(HERE, "..", "..", "testy", "engines", "arkadia-dargoth-arkszept", "index.ts");
+const DG_SRC = [
+  path.join(HERE, "..", "..", "testy", "engines", "arkadia-dargoth-arkszept", "index.ts"),
+  path.join(HERE, "..", "testy", "engines", "arkadia-dargoth-arkszept", "index.ts"),
+].find(fs.existsSync);
+if (!DG_SRC) throw new Error("brak testy/engines/arkadia-dargoth-arkszept/index.ts (sibling ani pod repo)");
 const DG = fs.readFileSync(DG_SRC, "utf8");
 // www ma podzial na moduly (panel/logic/wire/...) — literal dg moze zyc w
 // kazdym z nich; guard skanuje CALY katalog zrodlowy www.
