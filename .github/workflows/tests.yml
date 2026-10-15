@@ -15,6 +15,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/checkout@v4
+        with:
+          repository: Isithunzi000/arkadia-dargoth-testy
+          path: testy
+          ref: main
+
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
