@@ -1700,6 +1700,10 @@ export function createArkszeptPanel(opts) {
     const bytes = new TextEncoder().encode(textarea.value).length;
     const n = logic.estimateMsgLines(bytes, logic.ttlSec(c.name) !== null);
     linesCounter.textContent = "linie: " + n + "/2";
+    // W29 1:1 dg L4853-4856: tooltip licznika (telepatia)
+    linesCounter.title = n > 2
+      ? "Za długie na telepatię — skróć albo przełącz nośnik na szept"
+      : "Szacunkowa liczba linii przekazu telepatycznego";
     linesCounter.className = "lines-counter " +
       (n > 2 ? "danger" : n === 2 ? "accent" : "dim");
     if (!linesCounter.isConnected) main.appendChild(linesCounter);

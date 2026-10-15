@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "arkadia_arkszept",
   "version": "1.1.0",
-  "description": "Szyfrowane szepty dla oficjalnego klienta arkadia.rpg.pl",
+  "description": "Prywatne, szyfrowane szepty między graczami — serwer gry nie widzi treści",
   "content_scripts": [
     {
       "matches": [
