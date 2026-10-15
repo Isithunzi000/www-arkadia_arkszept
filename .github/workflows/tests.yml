@@ -20,6 +20,7 @@ jobs:
           repository: Isithunzi000/arkadia-dargoth-testy
           path: testy
           ref: main
+          token: ${{ secrets.TESTY_PAT }}
 
       - uses: actions/setup-node@v4
         with:
