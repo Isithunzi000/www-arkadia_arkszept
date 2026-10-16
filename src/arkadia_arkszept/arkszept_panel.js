@@ -1021,9 +1021,14 @@ export function createArkszeptPanel(opts) {
     };
     if (c) {
       // W3e: wyciszenie glosu NIE wchodzi do menu (ikona w wierszu kontaktu);
-      // Ustawienia (autoplay/bind/PTT) — zawsze dostepne
+      // Ustawienia (autoplay/bind/PTT). www 1.3.0 = port dg 4.0.11:
+      // pozycja nieaktywna na czas nagrywania (jedyna druga droga do
+      // openSettings obok gearBtn — bez tej blokady gate dziurawy)
       // W22 1:1 z dg L7662 (title przycisku Ustawienia)
-      mk("settings", "Ustawienia", "Ustawienia", false,
+      const recMenu = logic.voiceState().recording;
+      mk("settings", "Ustawienia",
+        recMenu ? "Ustawienia — dostępne po zakończeniu nagrywania" : "Ustawienia",
+        recMenu,
         () => { openSettings(); });
       // W26-5 1:1 dg renderMenu L4190-4240: sekcja SPAROWANA — "Zweryfikuj"
       // (widok SAS) + "Wyczyść rozmowę"; niesparowany nie widzi ani jednej
@@ -2666,14 +2671,24 @@ export function createArkszeptPanel(opts) {
     // kontrolki (W4-krok 3): stan z kontaktu, jak updateControlsEnabled rp
     encCheck.checked = encOn;
     encCheck.disabled = !c || busy;
-    ttlBtn.disabled = !c || !encOn || busy;
+    // www 1.3.0 = port dg 4.0.11: TTL i Ustawienia zablokowane na czas
+    // nagrywania z powodem w tooltipie (wczesniej otwarcie kasowalo
+    // nagrywanie po cichu przez voiceAbort w openTtlView/openSettings)
+    const recNow = logic.voiceState().recording;
+    ttlBtn.disabled = !c || !encOn || busy || recNow;
     updateLinesCounter(); // fala W15 (S5): nośnik/kontakt zmienia widoczność licznika
     // U7a interlock (rp L2790-2795): TTL to metadane ramki szyfrowanej;
     // przy encryptOut OFF kontrolka wyłączona z powodem (jawne
     // wiadomości nie znikają — toggle byłby mylący)
-    ttlBtn.title = c && !encOn
-      ? "Znikające wiadomości wymagają szyfrowania — włącz „Szyfruj szepty”"
-      : "Znikające wiadomości — wybierz czas";
+    ttlBtn.title = recNow
+      ? "Znikające wiadomości — dostępne po zakończeniu nagrywania"
+      : c && !encOn
+        ? "Znikające wiadomości wymagają szyfrowania — włącz „Szyfruj szepty”"
+        : "Znikające wiadomości — wybierz czas";
+    gearBtn.disabled = recNow;
+    gearBtn.title = recNow
+      ? "Ustawienia — dostępne po zakończeniu nagrywania"
+      : "Ustawienia";
     menuBtn.disabled = !c || busy;
     renderMicGate();
     renderImgGate();
@@ -2766,7 +2781,16 @@ export function createArkszeptPanel(opts) {
     const st = logic.voiceState();
     if (st.recording) { void logic.finishVoice().then(() => renderAll()); return; }
     void logic.startVoice(c.name, currentVoiceTargets()).then((r) => {
-      if (r && r.ok) recStartedAt = Date.now();
+      if (r && r.ok) {
+        recStartedAt = Date.now();
+        // www 1.3.0 = port dg 4.0.11 (startVosRecording): start zamyka
+        // otwarte widoki przełączników — bramki recNow sa absolutne,
+        // nie zaleza od tego, co user zdazyl otworzyc przed kliknięciem 🎤
+        ttlOpen = false;
+        settingsOpen = false;
+        sasOpen = false;
+        helpOpen = false;
+      }
       renderAll();
     });
   });
@@ -2821,8 +2845,15 @@ export function createArkszeptPanel(opts) {
     };
     // W19 1:1 z dg renderIosButton L7035-7055: gate per stan + gałąź
     // telepatii (1f: IoS przez telepatię dozwolony, drabinka capuje 2 linie)
+    // www 1.3.0 = port dg 4.0.11: obraz zablokowany na czas nagrywania
+    // (tekst 1:1 z dg renderImgGate; wczesniej K2 w imageProcessFile
+    // przerywal nagrywanie bez slowa)
     const tele = !!(c && c.bearer === "telepatia");
-    if (!paired) {
+    const recOn = logic.voiceState().recording;
+    if (recOn) {
+      imgBtn.disabled = true;
+      imgBtn.title = "Obrazy — dostępne po zakończeniu nagrywania";
+    } else if (!paired) {
       imgBtn.disabled = true;
       imgBtn.title = "Obrazy — sparuj najpierw";
     } else if (!capsOk) {

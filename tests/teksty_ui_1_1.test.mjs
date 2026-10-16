@@ -79,7 +79,9 @@ const POPRAWKI = [
   // W22d: etykieta tworzenia doBtn (dg L7847 — ▾ dokłada renderDoBtn)
   {id: "W22d", forbidden: 'doBtn.textContent = "Odbiorcy: — ▾"', required: 'doBtn.textContent = "Odbiorcy: —"'},
   // W22e: tooltip pozycji Ustawienia w menu (dg L7662)
-  {id: "W22e", forbidden: '"Automatyczne odtwarzanie, bind nagrywania, tryb PTT"', required: 'mk("settings", "Ustawienia", "Ustawienia", false'},
+  // www 1.3.0 (port dg 4.0.11): pozycja Ustawienia w menu zablokowana na
+  // czas nagrywania — guard pilnuje galezi recMenu z tooltip-em blokady
+  {id: "W22e", forbidden: '"Automatyczne odtwarzanie, bind nagrywania, tryb PTT"', required: 'recMenu ? "Ustawienia — dostępne po zakończeniu nagrywania" : "Ustawienia"'},
   // W22f: aria-label imgBtn (dg L7581; kolizję W15 rozwiązuje exact w e2e)
   {id: "W22f", forbidden: 'imgBtn.setAttribute("aria-label", "Dodaj obraz")', required: 'imgBtn.setAttribute("aria-label", "Wyślij obraz")'},
   // W22g: wynalazek hintu pustej historii — dg renderuje nic (brak gałęzi

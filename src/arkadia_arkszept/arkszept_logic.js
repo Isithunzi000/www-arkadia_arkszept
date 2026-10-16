@@ -1899,14 +1899,18 @@ export function createArkszeptLogic(deps) {
   }
 
   // porzucenie nagrywania/podgladu bez wysylki (przelaczenie rozmowy,
-  // otwarcie innego widoku modalnego) — cicho, bez statusu (rp vosAbort)
+  // otwarcie innego widoku modalnego). www 1.3.0 = port dg 4.0.11:
+  // user musi wiedziec, ze nagranie przepadlo — wczesniej (<=1.2.0)
+  // abort byl cichy i nagrywanie znikalo bez slowa.
   function voiceAbort() {
+    const wasRecording = !!vosRecording;
     if (vosRecording) {
       D.clearTimeoutFn(vosRecording.timer);
       vosRecording = null;
       if (vosAudio()) void vosAudio().stop().catch(() => undefined);
     }
     if (vosPreview) vosPreview = null;
+    if (wasRecording) setStatus("Nagrywanie przerwane", "info");
   }
 
   function loadVoiceAutoplay() {
