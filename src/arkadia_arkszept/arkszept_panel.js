@@ -818,6 +818,13 @@ export function createArkszeptPanel(opts) {
   main.appendChild(settingsView);
 
   let ttlOpen = false;
+  // W28-B2: zapamiętany stan ostatniego normalnego renderu historii —
+  // decyzja auto-scrolla po powrocie z widoku modalnego, gdy pomiar na
+  // podmienionej zawartości hist byłby zafałszowany (krótki modal zawsze
+  // "przy dole")
+  let histModalShown = false;
+  let histSavedScroll = 0;
+  let histSavedAtBottom = true;
   // W17 1:1 z dargoth: widok Pomocy w strefie historii (helpOpen) i menu
   // nośnika z chipa (bearerMenuOpen)
   let helpOpen = false;
@@ -2057,12 +2064,20 @@ export function createArkszeptPanel(opts) {
   }
 
   function renderHistory() {
+    // W28-B2: powrót z widoku modalnego (TTL/Pomoc/SAS) — pomiar na
+    // podmienionej, krótkiej zawartości hist kłamałby "przy dole"
+    // (dg L3737-3746: po zamknięciu modala pill ma wrócić, a historia
+    // zachować pozycję). Decyzję bierzemy z zapamiętanego stanu
+    // ostatniego NORMALNEGO renderu.
+    const fromModal = histModalShown;
+    histModalShown = false;
     // decyzja PRZEZ czyszczeniem DOM: scrollHeight po replaceChildren
     // sklejalby sie do clientHeight i pozycja zawsze wygladalaby jak dol
-    const stickToBottom = hist.scrollHeight - hist.scrollTop - hist.clientHeight <= 48;
+    const stickToBottom = fromModal ? histSavedAtBottom
+      : hist.scrollHeight - hist.scrollTop - hist.clientHeight <= 48;
     // W18 B2 (dg appendHistory L3705-3716): render poza dolem NIE moze
     // zabrac recznie ustawionej pozycji scrollu
-    const prevScroll = hist.scrollTop;
+    const prevScroll = fromModal ? histSavedScroll : hist.scrollTop;
     hist.replaceChildren();
     const c = activeContact();
     // W22: dg renderHistory nie ma gałęzi !c — renderuje nic; www ma już
@@ -2073,6 +2088,7 @@ export function createArkszeptPanel(opts) {
     if (helpOpen) {
       renderHelpView();
       hist.scrollTop = 0;
+      histModalShown = true; // W28-B2: następny normalny render bierze zapisany stan
       return;
     }
     // W17 1:1 z dargoth (L3315-3323): widok presetow TTL przed SAS.
@@ -2085,6 +2101,7 @@ export function createArkszeptPanel(opts) {
     if (ttlOpen && !pvPending) {
       renderTtlView(c);
       hist.scrollTop = 0; // podwidok czytany od gory: naglowek + "Wyłączone"
+      histModalShown = true; // W28-B2
       return;
     }
     // B4/SAS (dg renderHistory L3325-3332): otwarty widok SAS zastepuje
@@ -2097,6 +2114,7 @@ export function createArkszeptPanel(opts) {
       c.machine.fp8
     ) {
       renderSasView(c);
+      histModalShown = true; // W28-B2
       return;
     }
     // W25-F2 1:1 dg renderEmptyOnboarding L3243-3268: niesparowany z
@@ -2130,6 +2148,9 @@ export function createArkszeptPanel(opts) {
       hist.appendChild(empty);
       if (stickToBottom) hist.scrollTop = hist.scrollHeight;
       else hist.scrollTop = prevScroll;
+      // W28-B2: stan normalnego renderu (gałąź onboarding/pusta historia)
+      histSavedScroll = hist.scrollTop;
+      histSavedAtBottom = atBottomFn(hist);
       return;
     }
     for (const e of c.history) {
@@ -2386,6 +2407,9 @@ export function createArkszeptPanel(opts) {
     // zabrac recznie ustawionej pozycji scrollu
     if (stickToBottom) hist.scrollTop = hist.scrollHeight;
     else hist.scrollTop = prevScroll; // W18 B2: poza dolem — pozycja zostaje
+    // W28-B2: stan normalnego renderu do decyzji stick po powrocie z modala
+    histSavedScroll = hist.scrollTop;
+    histSavedAtBottom = atBottomFn(hist);
   }
 
   // --- W18 B2: pill "nowe poniżej" (port dg L3617-3761 + L8032-8036) ---
