@@ -2749,7 +2749,7 @@ export function createArkszeptPanel(opts) {
     // przy encryptOut OFF kontrolka wyłączona z powodem (jawne
     // wiadomości nie znikają — toggle byłby mylący)
     ttlBtn.title = recNow
-      ? "Znikające wiadomości — dostępne po zakończeniu nagrywania"
+      ? "Dostępne po zakończeniu nagrywania"
       : c && !encOn
         ? "Znikające wiadomości wymagają szyfrowania — włącz „Szyfruj szepty”"
         : "Znikające wiadomości — wybierz czas";

@@ -133,7 +133,7 @@ test("1.3.0: ⏱⚙🖳 zablokowane podczas nagrywania, z powodem w tooltipie", 
   await tick();
   assert.equal(A.logic.voiceState().recording, true, "nagrywanie ruszyło");
   assert.equal(ttl.disabled, true, "TTL zablokowane w trakcie nagrywania");
-  assert.match(ttl.title, /dostępne po zakończeniu nagrywania/);
+  assert.equal(ttl.title, "Dostępne po zakończeniu nagrywania");
   assert.equal(img.disabled, true, "obrazy zablokowane w trakcie nagrywania");
   assert.equal(img.title, "Obrazy — dostępne po zakończeniu nagrywania");
   assert.equal(gear.disabled, true, "ustawienia zablokowane w trakcie nagrywania");
