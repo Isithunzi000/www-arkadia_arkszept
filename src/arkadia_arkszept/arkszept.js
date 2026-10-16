@@ -295,7 +295,10 @@
     stripAnsi: stripAnsi,
     sendQuiet: sendQuiet,
     getTeamMembers: teamMembers,
-    getObjectsOnLocation: objectsOnLocation
+    getObjectsOnLocation: objectsOnLocation,
+    // W30: wersja/dla stopki panelu (main.js -> createArkszeptPanel)
+    version: function () { return EXT_VERSION; },
+    buildDate: function () { return EXT_DATE; }
   };
 
   // =========================================================================

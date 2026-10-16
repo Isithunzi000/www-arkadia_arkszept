@@ -353,7 +353,7 @@ test("F5: CSS pigulek 1:1 dg + podloga cmeta (KONSTRUKCJA, nazwa zawsze widoczna
   const css = panel._root.querySelector("style").textContent;
   assert.match(css, /\.pill\s*\{[^}]*font-size:\s*9\.5px/, "port .arkszept-pill dg L2623 (9.5px)");
   assert.match(css, /\.pill-plain\s*\{[^}]*cursor|\.pill-sparuj,\s*\.pill-plain\s*\{[^}]*cursor/, "klikalne jak dg L2624");
-  assert.match(css, /\.pill-plain\s*\{[^}]*border-color:\s*#d95f76/, "danger www jak dg --danger");
+  assert.match(css, /\.pill-plain\s*\{[^}]*border-color:\s*var\(--arkszept-danger\)/, "danger www jak dg --danger"); // W30: token zamiast surowego heksa
   assert.match(css, /\.cmeta\s*\{[^}]*min-width:\s*1\.5em/, "podloga nazwy — KONSTRUKCJA (128px vs 216px dg)");
 });
 

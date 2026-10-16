@@ -97,7 +97,29 @@ const deps = depsForPage((name, payload) => {
 deps.audio = vosAdapter;
 deps.ios = iosAdapter;
 const logic = createArkszeptLogic(deps);
-const panel = createArkszeptPanel({ logic, doc: document });
+
+// W30: wersja do stopki panelu 1:1 dg ("vX.Y.Z | DD-MM-RRRR", dg L7959).
+// Zrodlo: shim (MAIN world, arkszept.js trzyma EXT_VERSION/EXT_DATE);
+// fallback dla swiata izolowanego: manifest rozszerzenia (wersja; data
+// tylko z shima). Tryb inject (e2e firefox/webkit) nie ma ani jednego —
+// panel wtedy buduje sie bez stopki.
+function extVersionInfo() {
+  let v = null, d = null;
+  try {
+    const s = window.__arkszept_shim;
+    if (s && typeof s.version === "function") v = s.version();
+    if (s && typeof s.buildDate === "function") d = s.buildDate();
+  } catch (e) { /* ignore */ }
+  if (!v) {
+    try {
+      if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getManifest) {
+        v = chrome.runtime.getManifest().version || null;
+      }
+    } catch (e) { /* ignore */ }
+  }
+  return { version: v, buildDate: d };
+}
+const panel = createArkszeptPanel({ logic, doc: document, ...extVersionInfo() });
 panelRef = panel;
 logic.init();
 // warmup WASM AVIF (pin planu W6.0): pre-instantiation przy starcie —
