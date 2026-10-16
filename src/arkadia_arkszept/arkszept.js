@@ -1,4 +1,4 @@
-// arkadia_arkszept v1.2.0 | 13-10-2026
+// arkadia_arkszept v1.3.0 | 16-10-2026
 (function () {
   'use strict';
 
@@ -7,8 +7,8 @@
 
   if (typeof Input === 'undefined') return;
 
-  var EXT_VERSION  = '1.2.0';
-  var EXT_DATE     = '13-10-2026';
+  var EXT_VERSION  = '1.3.0';
+  var EXT_DATE     = '16-10-2026';
   var UPDATE_URL   = 'https://isithunzi000.github.io/www-arkadia_arkszept/index.json';
 
   var Z_UPDATE = 99999;
