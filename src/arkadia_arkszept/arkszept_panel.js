@@ -129,7 +129,16 @@ export function createArkszeptPanel(opts) {
       background: #14161c; color: #d7dae0; border: 1px solid #2c313c;
       border-radius: 10px; font: 13px/1.45 monospace; overflow: hidden;
       box-shadow: 0 10px 40px rgba(0,0,0,.7);
+      position: relative;
     }
+    /* W29: grip zmiany rozmiaru w prawym dolnym rogu (www nie ma chrome
+       klienta — dg ma resize wbudowany w registerPersistentPopup) */
+    .resize-grip { position: absolute; right: 0; bottom: 0; width: 18px;
+      height: 18px; cursor: nwse-resize; z-index: 5; touch-action: none;
+      background: linear-gradient(135deg, transparent 0 55%, #3a4150 55% 65%,
+        transparent 65% 75%, #3a4150 75% 85%, transparent 85%); }
+    .resize-grip:hover { background: linear-gradient(135deg, transparent 0 55%, #4a5262 55% 65%,
+        transparent 65% 75%, #4a5262 75% 85%, transparent 85%); }
     .hd { display: flex; align-items: center; gap: 8px; padding: 8px 10px;
       background: #1b1f27; border-bottom: 1px solid #2c313c; cursor: move;
       user-select: none; }
@@ -463,8 +472,49 @@ export function createArkszeptPanel(opts) {
   `;
   root.appendChild(style);
 
+  // --- W29: geometria okna (resize grip + persist) ---
+  // Klucz wg konwencji arkszept.* (jak arkszept.emoji_recent). Clamp min
+  // 280x250 — mechanika okna dg. Restore w buildzie, PRZED instalacja RO
+  // na koncu, zeby pierwszy applyLayout liczyl na docelowej szerokosci.
+  const WIN_GEOM_KEY = "arkszept.win_geom";
+  const WIN_MIN_W = 280, WIN_MIN_H = 250;
+  const WIN_DEFAULT_W = 340, WIN_DEFAULT_H = 480;
+
+  function loadWinGeom() {
+    try {
+      const g = JSON.parse(localStorage.getItem(WIN_GEOM_KEY) || "null");
+      if (!g || typeof g.w !== "number" || typeof g.h !== "number") return null;
+      return {
+        w: Math.max(WIN_MIN_W, Math.round(g.w)),
+        h: Math.max(WIN_MIN_H, Math.round(g.h)),
+        left: Math.max(0, Math.round(g.left || 0)),
+        top: Math.max(0, Math.round(g.top || 0)),
+      };
+    } catch (err) { return null; }
+  }
+  function saveWinGeom() {
+    try {
+      localStorage.setItem(WIN_GEOM_KEY, JSON.stringify({
+        w: parseInt(wrap.style.width, 10) || WIN_DEFAULT_W,
+        h: parseInt(wrap.style.height, 10) || WIN_DEFAULT_H,
+        left: Math.round(host.offsetLeft || 0),
+        top: Math.round(host.offsetTop || 0),
+      }));
+    } catch (err) {}
+  }
+
   const wrap = doc.createElement("div");
   wrap.className = "wrap";
+  // W29: rozmiar inline zawsze (CSS .wrap = fallback); restore zapisanej
+  // geometrii jesli jest.
+  const savedGeom = loadWinGeom();
+  wrap.style.width = (savedGeom ? savedGeom.w : WIN_DEFAULT_W) + "px";
+  wrap.style.height = (savedGeom ? savedGeom.h : WIN_DEFAULT_H) + "px";
+  if (savedGeom) {
+    host.style.left = savedGeom.left + "px";
+    host.style.top = savedGeom.top + "px";
+    host.style.right = "auto";
+  }
   root.appendChild(wrap);
 
   const hd = doc.createElement("div");
@@ -3823,8 +3873,31 @@ export function createArkszeptPanel(opts) {
     host.style.top = Math.max(0, drag.top + ev.clientY - drag.y) + "px";
     host.style.right = "auto";
   });
-  hd.addEventListener("pointerup", () => { drag = null; });
+  hd.addEventListener("pointerup", () => { if (drag) { drag = null; saveWinGeom(); } });
   closeBtn.addEventListener("click", close);
+
+  // --- W29: grip zmiany rozmiaru (pointer events jak drag headera) ---
+  const grip = doc.createElement("div");
+  grip.className = "resize-grip";
+  grip.title = "Zmień rozmiar";
+  grip.setAttribute("aria-label", "Zmień rozmiar okna");
+  let gdrag = null;
+  grip.addEventListener("pointerdown", (ev) => {
+    gdrag = {
+      x: ev.clientX, y: ev.clientY,
+      w: parseInt(wrap.style.width, 10) || WIN_DEFAULT_W,
+      h: parseInt(wrap.style.height, 10) || WIN_DEFAULT_H,
+    };
+    grip.setPointerCapture(ev.pointerId);
+    ev.preventDefault();
+  });
+  grip.addEventListener("pointermove", (ev) => {
+    if (!gdrag) return;
+    wrap.style.width = Math.max(WIN_MIN_W, gdrag.w + ev.clientX - gdrag.x) + "px";
+    wrap.style.height = Math.max(WIN_MIN_H, gdrag.h + ev.clientY - gdrag.y) + "px";
+  });
+  grip.addEventListener("pointerup", () => { if (gdrag) { gdrag = null; saveWinGeom(); } });
+  wrap.appendChild(grip);
 
   // W28 1:1 dg L7953-7965: ResizeObserver mierzy hosta i przełącza
   // layout wg progu 640 px; bez RO (jsdom/stara przeglądarka) zostaje
