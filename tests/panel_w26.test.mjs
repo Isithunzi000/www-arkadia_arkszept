@@ -58,8 +58,10 @@ test("W26: multicast-out = znacznik 'Ty' w meta po ikonach kanalu 1:1 dg L3383-3
   });
   assert.ok(meta, "meta istnieje");
   // W28: glif kanału = SVG (brak tekstu) — textContent to czas+Ty
-  assert.match(meta.textContent, /^\d{2}:\d{2}Ty$/, "czas+Ty, brak spacji (dg: kanal, potem kierunek)");
+  // W31 (D5-B): del × zyje w meta (dg L3440) — textContent konczy sie na ×
+  assert.match(meta.textContent, /^\d{2}:\d{2}Ty×$/, "czas+Ty+del, brak spacji (dg: kanal, kierunek, del w meta)");
   assert.ok(meta.querySelector(".msg-chan svg.arkszept-ic"), "klodka = SVG przed kierunkiem (W28)");
+  assert.ok(meta.querySelector(".msg-del"), "del × w meta 1:1 dg L3440 (W31 D5-B)");
   const dir = meta.querySelector(".dir-out");
   assert.ok(dir, "span .dir-out jak dg arkszept-dir-out");
   assert.equal(dir.textContent, "Ty");
@@ -80,8 +82,9 @@ test("W26: '(niedostarczono)' = osobny span BEZ spacji 1:1 dg L3391-3394", async
   const { meta } = panelWithHistory({
     dir: "out", text: "fail-w26", ts: Date.now(), status: "failed", counter: 5,
   });
-  assert.match(meta.textContent, /^\d{2}:\d{2}\(niedostarczono\)$/,
-    "brak spacji przed markiem (stary www: 'czas (niedostarczono)' z spacja)");
+  // W31 (D5-B): del × zyje w meta (dg L3440) — wpis z counterem ma × na koncu
+  assert.match(meta.textContent, /^\d{2}:\d{2}\(niedostarczono\)×$/,
+    "brak spacji przed markiem + del w meta (stary www: 'czas (niedostarczono)' z spacja)");
   assert.ok(meta.querySelector(".msg-chan svg.arkszept-ic"), "klodka = SVG przed markiem (W28)");
 });
 
@@ -90,8 +93,9 @@ test("W26: multicast-out failed = Ty przed markiem, kolejnosc 1:1 dg", async () 
     dir: "out", text: "mc-fail", ts: Date.now(), status: "failed", counter: 9,
     recipients: [{ name: "Boria", status: "failed", reason: "offline" }],
   });
-  assert.match(meta.textContent, /^\d{2}:\d{2}Ty\(niedostarczono\)$/,
-    "dg: kanal -> Ty -> (niedostarczono)");
+  // W31 (D5-B): del × zyje w meta (dg L3440) — kolejnosc konczy ×
+  assert.match(meta.textContent, /^\d{2}:\d{2}Ty\(niedostarczono\)×$/,
+    "dg: kanal -> Ty -> (niedostarczono) -> del");
   assert.ok(meta.querySelector(".msg-chan svg.arkszept-ic"), "klodka = SVG przed Ty (W28)");
 });
 

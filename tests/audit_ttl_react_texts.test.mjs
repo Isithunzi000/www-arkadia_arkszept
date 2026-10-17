@@ -61,8 +61,10 @@ test('A3: F9 statusy presetów + zakaz żargonu TTL w UI', () => {
 });
 
 test('A4: F9 CSS — placeholder dashed i klikalny (rp test_css_placeholder)', () => {
-  const i = panel.indexOf('.msg-timed .bubble');
-  assert.ok(i >= 0, 'reguła msg-timed w stylach panelu');
+  // W31 (D5-B): ramka timed 1:1 dg na CELEJ karcie (.row.msg-timed, dg
+  // L2866); .msg-timed .bubble = placeholder italic dim (dg timed-body)
+  const i = panel.indexOf('.row.msg-timed');
+  assert.ok(i >= 0, 'reguła msg-timed na karcie w stylach panelu (dg L2866)');
   const rule = panel.slice(i, i + 160);
   assert.ok(/dashed/.test(rule), 'przerywana ramka (odróżnienie od zwykłego)');
   assert.ok(/cursor\s*:\s*pointer/.test(rule), 'placeholder klikalny');
@@ -113,10 +115,12 @@ test('A7: U7a interlock — kontrolka TTL wyłączona bez szyfrowania (korekta W
   assert.ok(/encryptOut/.test(ctx), 'bramka powiązana z encryptOut (jak rp)');
 });
 
-test('A8: rozjazdy odnotowane — countdown span, brak swIcon, menu TTL z W4', () => {
-  // konwencja W5.7/W6.7: rozjazd = odnotowany, nie wymuszana parzystość
-  assert.ok(panel.includes('countdown jako'), 'rozjazd mety textContent → span odnotowany');
-  assert.ok(panel.includes('rozjazd odnotowany'), 'znacznik odnotowania w panelu');
+test('A8: rozjazd countdown NAPRAWIONY (W31 D5-B) — span accent w meta 1:1 dg', () => {
+  // konwencja W5.7/W6.7: rozjazd = odnotowany, nie wymuszana parzystość;
+  // W31 (D5-B): rozjazd countdown (blok pod trescia) zamkniety — odliczanie
+  // to span w meta jak dg L3418-3423
+  assert.ok(panel.includes('rozjazd naprawiony'), 'rozjazd countdown naprawiony i odnotowany');
+  assert.ok(panel.includes('meta.appendChild(cd)'), 'countdown doklejany do meta (dg)');
 });
 
 // --- B. domknięcie fali W7 w PLAN.md + trackerze ---

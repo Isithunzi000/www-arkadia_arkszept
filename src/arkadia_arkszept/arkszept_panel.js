@@ -303,18 +303,35 @@ export function createArkszeptPanel(opts) {
       padding: 3px 10px; font-size: 12px; cursor: pointer; }
     .newbelow-count { background: rgba(0,0,0,0.25); border-radius: 999px;
       padding: 0 6px; font-size: 11px; }
-    .row { display: flex; }
-    .row.out { justify-content: flex-end; }
-    .bubble { max-width: 85%; padding: 5px 8px; border-radius: 8px;
-      white-space: pre-wrap; word-break: break-word; font-size: 12px; }
-    .row.in .bubble { background: var(--arkszept-surface); border: 1px solid var(--arkszept-border); }
-    .row.out .bubble { background: var(--arkszept-surface); border: 1px solid var(--arkszept-accent); }
-    .meta { color: var(--arkszept-text-dim); font-size: 10px; margin-top: 2px; }
-    .meta .fail { color: var(--arkszept-danger); }
-    .meta .pend { color: var(--arkszept-accent); }
-    .info { text-align: center; color: var(--arkszept-text-dim); font-size: 11px; padding: 2px 0; }
-    .info.error { color: var(--arkszept-danger); }
-    .info.success { color: var(--arkszept-ok); }
+    /* W31 (D5-B) 1:1 dg msg (L2773-2778): wpis = karta pelnej szerokosci */
+    /* (NIE dymek lewo/prawo): radius 12px, padding 0.4rem 0.6rem, */
+    /* margin-bottom 0.6rem=10px, border; wlasna=surface (msg-own), */
+    /* przychodzaca=surface-2 (msg-in), info=transparent bez ramki z */
+    /* kolorem kind na tresci (dg c-* L2809-2811) */
+    .row { display: block; margin-bottom: 10px; padding: 6px 10px;
+      border-radius: 12px; border: 1px solid var(--arkszept-border);
+      background: var(--arkszept-surface); }
+    .row.in { background: var(--arkszept-surface-2); }
+    .row.info { background: transparent; border-color: transparent;
+      padding-left: 0; padding-right: 0; color: var(--arkszept-accent); }
+    .row.info.error { color: var(--arkszept-danger); }
+    .row.info.success { color: var(--arkszept-ok); }
+    /* W31 (D5-B) 1:1 dg msg-body (L2786): 13px / 1.45 / pre-wrap / */
+    /* overflow-wrap anywhere — czysta tresc, meta zyje NAD nia */
+    .bubble { white-space: pre-wrap; overflow-wrap: anywhere;
+      font-size: 13px; line-height: 1.45; }
+    /* W31 (D5-B) 1:1 dg msg-meta (L2779-2785): NAD trescia, baseline, */
+    /* gap 0.5rem=8px, wrap, margin-bottom 0.1rem; czas 11px dim, */
+    /* kierunek 12px (Ty=accent / nadawca=dim), chip bledu na tle bg, */
+    /* (jawnie) = c-info accent */
+    .meta { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+      margin-bottom: 2px; }
+    .msg-time { color: var(--arkszept-text-dim); font-size: 11px; }
+    .dir-out { color: var(--arkszept-accent); font-size: 12px; }
+    .dir-in { color: var(--arkszept-text-dim); font-size: 12px; }
+    .msg-failed-mark { color: var(--arkszept-danger); font-size: 12px;
+      background: var(--arkszept-bg); border-radius: 4px; padding: 0 5px; }
+    .msg-plain-mark { color: var(--arkszept-accent); font-size: 12px; }
     /* W31 (D5) 1:1 dg status (L2795): 12px, ellipsis, text-align right; */
     /* mieszka w .bottom-row (grow) — bez paskowego border-top; dg sticky */
     /* bottom (L2797) niepotrzebne — www bottom-row jest ostatnim dzieckiem */
@@ -367,10 +384,18 @@ export function createArkszeptPanel(opts) {
     .lines-counter.accent { color: var(--arkszept-accent); }
     .lines-counter.danger { color: var(--arkszept-danger); }
     /* kasowanie per noga multicastu (fala W15/S6, multicast 14) */
-    .legs { display: flex; gap: 4px; justify-content: flex-end; padding: 1px 4px; }
+    /* W31 (D5-B): martwa regula .legs usunieta (JS jej nie tworzy) */
     .leg-del { background: none; border: none; color: var(--arkszept-text-dim); cursor: pointer;
       font-size: 13px; padding: 0 4px; border-radius: 4px; line-height: 1.2; }
     .leg-del:hover { color: var(--arkszept-danger); background: var(--arkszept-border); }
+    /* W31 (D5-B) 1:1 dg mc-status (L2667-2669): styl ma head agregatu */
+    /* (www wrap .mc-status bez stylu = dg wrap bez klasy), toggle accent */
+    /* min-h 1.25rem=20px, wiersz nogi 11px dim z wcieciem 0.5rem=8px */
+    .mc-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap;
+      font-size: 11px; color: var(--arkszept-text-dim); margin-top: 2px; }
+    .mc-toggle { background: none; border: none; color: var(--arkszept-accent);
+      cursor: pointer; font-size: 11px; padding: 0 3px; min-height: 20px; }
+    .mc-leg { font-size: 11px; color: var(--arkszept-text-dim); padding-left: 8px; }
     /* picker odbiorcow (W4-krok 5, port rp 4.0.2 U3) */
     /* W31 (D5) 1:1 dg do-btn (L2655): tekstowy (bg/border none), dim 11px, */
     /* min-height 1.5rem=24px, padding 0.15rem 0.25rem; mieszka w .meta-row */
@@ -496,29 +521,37 @@ export function createArkszeptPanel(opts) {
     .img-zoom-cap { color: var(--arkszept-text); font-size: 12px; }
     .vos-replay { background: none; border: none; color: var(--arkszept-accent); cursor: pointer;
       font-size: 11px; padding: 0 0 0 6px; }
-    /* W7.2: znikające wiadomości (F9) — placeholder klikalny, przerywana
-       ramka odróżnia od zwykłego dymku; odliczanie w akcencie */
-    .msg-timed .bubble { border-style: dashed; cursor: pointer; }
-    .msg-countdown { display: block; color: var(--arkszept-accent); font-size: 10px;
-      padding-top: 2px; }
-    /* F10: akcja kasowania + inline potwierdzenie */
+    /* W7.2/W31 (D5-B) 1:1 dg msg-timed (L2866-2870): przerywana ramka na
+       CELEJ karcie (dg nie ma dymkow), radius 0.4rem=6px, hover accent;
+       placeholder italic dim z ikona; odliczanie = span accent w META */
+    .row.msg-timed { border-style: dashed; border-radius: 6px; cursor: pointer; }
+    .row.msg-timed:hover { border-color: var(--arkszept-accent); }
+    .msg-timed .bubble { display: flex; align-items: center; gap: 6px;
+      color: var(--arkszept-text-dim); font-style: italic; padding: 2px 3px; }
+    .msg-countdown { color: var(--arkszept-accent); }
+    /* F10/W31 (D5-B) 1:1 dg msg-del (L2883-2884): akcja kasowania w META, */
+    /* odsunieta w prawo (margin-left auto); hover danger na surface-2 */
     .msg-del { background: none; border: none; color: var(--arkszept-text-dim); cursor: pointer;
-      font-size: 13px; line-height: 1; padding: 0 0 0 6px; }
-    .msg-del:hover { color: var(--arkszept-danger); }
+      font-size: 13px; line-height: 1; padding: 2px 5px; margin-left: auto;
+      align-self: center; min-height: 0; border-radius: 3px; }
+    .msg-del:hover { color: var(--arkszept-danger); background: var(--arkszept-surface-2); }
+    /* 1:1 dg msg-confirm (L2885-2886): padding 0.2rem 0, btn 28px/12px */
     .msg-confirm { display: flex; align-items: center; gap: 6px;
-      flex-wrap: wrap; padding: 4px 0; }
-    .msg-confirm .pbtn { min-height: 24px; font-size: 11px; }
-    /* U7c: reakcje — przycisk przy dymku, picker, wiersz agregatu (C3) */
+      flex-wrap: wrap; padding: 3px 0; }
+    .msg-confirm .pbtn { min-height: 28px; font-size: 12px; }
+    /* U7c/W31 (D5-B) 1:1 dg (L2696-2701): react-btn 11px dim w META */
+    /* (min-h 1.25rem=20px, hover text); picker radius 0.4rem min-h 2rem; */
+    /* agregat = pigulki surface-2 radius 0.6rem color text */
     .react-btn { background: none; border: none; color: var(--arkszept-text-dim); cursor: pointer;
-      font-size: 13px; padding: 0 0 0 6px; }
-    .react-btn:hover { color: var(--arkszept-accent); }
-    .react-row { display: flex; gap: 4px; padding: 2px 0; }
-    .react-pick { background: var(--arkszept-surface); border: 1px solid var(--arkszept-border); border-radius: 5px;
-      font-size: 14px; padding: 1px 5px; cursor: pointer; }
+      font-size: 11px; padding: 0 2px; min-height: 20px; }
+    .react-btn:hover { color: var(--arkszept-text); }
+    .react-row { display: flex; gap: 5px; margin-top: 3px; }
+    .react-pick { background: var(--arkszept-surface); border: 1px solid var(--arkszept-surface-2); border-radius: 6px;
+      font-size: 14px; padding: 2px 6px; cursor: pointer; min-height: 32px; }
     .react-pick:hover { background: var(--arkszept-surface-2); }
-    .reactions { display: flex; gap: 6px; flex-wrap: wrap; padding: 2px 0; }
-    .reaction { font-size: 11px; color: var(--arkszept-text-dim); background: var(--arkszept-surface);
-      border-radius: 8px; padding: 1px 7px; }
+    .reactions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; font-size: 11px; }
+    .reaction { color: var(--arkszept-text); background: var(--arkszept-surface-2);
+      border-radius: 10px; padding: 1px 6px; }
     .mute-toggle { background: none; border: none; cursor: pointer; font-size: 12px; padding: 0 2px; }
     /* W31 (D4) 1:1 dg .arkszept-settings (L2815) + settings-head: widok w
        strefie historii z naglowkiem ze strzalka, bez paskowego chrome */
@@ -2402,40 +2435,33 @@ export function createArkszeptPanel(opts) {
       return;
     }
     for (const e of c.history) {
-      if (e.dir === "info") {
-        const d = doc.createElement("div");
-        d.className = "info" + (e.kind === "error" ? " error" : e.kind === "success" ? " success" : "");
-        d.textContent = String(e.text || "");
-        hist.appendChild(d);
-        continue;
-      }
+      // W31 (D5-B) 1:1 dg msg (L3352-3360): kazdy wpis = karta pelnej
+      // szerokosci (own=surface / in=surface-2 / info=transparent) — NIE
+      // dymek lewo/prawo; info tez karta, z meta czasu (dg L3363) i
+      // kolorem kind na tresci (dg c-* L3464-3471)
       const row = doc.createElement("div");
-      row.className = "row " + (e.dir === "out" ? "out" : "in");
+      row.className = "row " + (e.dir === "out" ? "out" : e.dir === "in" ? "in" :
+        "info" + (e.kind === "error" ? " error" : e.kind === "success" ? " success" : ""));
       // F9 (rp L3216): przychodząca znikająca przed odsłonięciem —
       // placeholder; treść ukryta, odliczanie startuje dopiero od
       // odczytania (AFK-safe), placeholder sam nigdy nie wygasa.
       const timedHidden = !!(e.ttlSec && e.dir === "in" && !e.revealed);
-      const bub = doc.createElement("div");
-      bub.className = "bubble";
       if (timedHidden) {
         row.classList.add("msg-timed");
         row.title = "Kliknij, aby odczytać";
-        // W28 1:1 dg swIcon(clock): SVG zamiast emoji (L3468)
-        bub.textContent = "";
-        bub.appendChild(swIcon("clock"));
-        bub.appendChild(doc.createTextNode(" Znikająca wiadomość — kliknij, aby odczytać"));
         row.addEventListener("click", () => { logic.revealTimed(c.name, e); });
-      } else {
-        bub.textContent = String(e.text || "");
       }
+      // W19/W26/W31 (D5-B) 1:1 z dg renderHistory L3355-3414: meta NAD
+      // trescia (dg msg-meta; montaz meta -> body L3463/3493) = czas,
+      // ikony kanalu (W28: lock-closed/telepathy jako SVG swIcon),
+      // znacznik kierunku (Ty/imie), markery, countdown, del, react-btn.
+      // Spany doklejane BEZ wezlow tekstu — kolejnosc 1:1 dg
       const meta = doc.createElement("div");
       meta.className = "meta";
-      // W19/W26 1:1 z dg renderHistory L3355-3414: meta = czas, ikony
-      // kanalu (W28: lock-closed/telepathy jako SVG swIcon), znacznik
-      // kierunku (Ty/imie), markery; odliczanie TTL renderuje osobny
-      // span "zniknie za …" niżej (L1686+). Spany doklejane BEZ wezlow
-      // tekstu — kolejnosc 1:1 dg (kanal -> kierunek -> marker)
-      meta.textContent = formatTs(e.ts || 0);
+      const time = doc.createElement("span");
+      time.className = "msg-time";
+      time.textContent = formatTs(e.ts || 0);
+      meta.appendChild(time);
       // W25-F6 1:1 dg L3360-3408: znacznik kanalu — klodka = szyfrowana;
       // jawna = brak ikony + znacznik (jawnie) — nigdy sam kolor
       if ((e.dir === "out" || e.dir === "in") && !e.plain) {
@@ -2485,15 +2511,13 @@ export function createArkszeptPanel(opts) {
         mark.textContent = "(jawnie)";
         meta.appendChild(mark);
       }
-      bub.appendChild(meta);
-      // F9 (rp L3192-3197): meta odliczania dla wpisów z terminem
-      // wygaśnięcia; meta w www to textContent, więc countdown jako
-      // osobny span obok (rozjazd odnotowany w teście W7.2)
+      // F9 (rp L3192-3197) / W31 (D5-B) 1:1 dg L3418-3423: odliczanie
+      // = span accent w META (nie blok pod trescia — rozjazd naprawiony)
       if (!timedHidden && e.expiresAt !== undefined && e.expiresAt !== null) {
         const cd = doc.createElement("span");
         cd.className = "msg-countdown";
         cd.textContent = "zniknie za " + formatCountdown(e.expiresAt - Date.now());
-        bub.appendChild(cd);
+        meta.appendChild(cd);
       }
       // F10 (rp L3198-3213): akcja kasowania tylko na własnych
       // szyfrowanych dymkach — 1:1 z licznikiem ramki, grupowe z
@@ -2510,7 +2534,7 @@ export function createArkszeptPanel(opts) {
           delConfirmEntry = e;
           renderHistory();
         });
-        bub.appendChild(del);
+        meta.appendChild(del); // W31 (D5-B) 1:1 dg L3440: del w meta
       }
       // U6c (rp L3226-3236): przycisk reakcji przy dymkach z bieżącej
       // epoki sesji (peer musi rozumieć reakcje — caps bit4); po
@@ -2527,15 +2551,41 @@ export function createArkszeptPanel(opts) {
           reactPickerFor = reactPickerFor === e ? null : e;
           renderHistory();
         });
-        bub.appendChild(rb);
+        meta.appendChild(rb); // W31 (D5-B) 1:1 dg L3457: react-btn w meta
       }
-      // F10 (rp L3272-3315): inline potwierdzenie w miejscu akcji
+      // W31 (D5-B) 1:1 dg L3463: meta NAD trescia
+      row.appendChild(meta);
+      // tresc (dg msg-body L3464-3501): placeholder timed / czysty tekst
+      const bub = doc.createElement("div");
+      bub.className = "bubble";
+      if (timedHidden) {
+        // W28 1:1 dg swIcon(clock): SVG zamiast emoji (L3468)
+        bub.appendChild(swIcon("clock"));
+        bub.appendChild(doc.createTextNode(" Znikająca wiadomość — kliknij, aby odczytać"));
+      } else {
+        bub.textContent = String(e.text || "");
+      }
+      // W6-krok 3 / W31 (D5-B) 1:1 dg L3496-3498: miniatura obrazu W
+      // tresci (body.appendChild(img)); klik = zoom (klon URL, W9);
+      // F9: miniatura znikajacej widoczna dopiero po odsłonięciu
+      if (e.image && !timedHidden) {
+        const im = doc.createElement("img");
+        im.className = "img-thumb";
+        im.src = logic.imageUrlFor(e);
+        im.alt = String(e.text || "obraz");
+        // 1:1 dg iosOpenOverlay: brak title na miniaturze (P28)
+        im.addEventListener("click", () => openZoom(e));
+        bub.appendChild(im);
+      }
+      // F10 (rp L3272-3315) / W31 (D5-B) 1:1 dg L3493-3541: inline
+      // potwierdzenie kasowania ZAMIAST tresci (meta zostaje nad)
       if (delConfirmEntry === e) {
         const conf = doc.createElement("div");
         conf.className = "msg-confirm";
         const delLocal = doc.createElement("button");
         delLocal.type = "button";
-        delLocal.className = "pbtn";
+        // W31 (D5-B) 1:1 dg: "Usuń u siebie" = arkszept-btn (accent)
+        delLocal.className = "pbtn primary";
         delLocal.textContent = "Usuń u siebie";
         delLocal.title = "Usuwa wiadomość tylko z Twojej historii";
         delLocal.addEventListener("click", () => {
@@ -2577,32 +2627,9 @@ export function createArkszeptPanel(opts) {
         });
         conf.appendChild(cancel);
         row.appendChild(conf);
+      } else {
+        row.appendChild(bub);
       }
-      // U4b (pkt. 16.7): replay głosówki w ramach sesji; data-vos-codec
-      // dla e2e (asercja wyboru drabinki)
-      // F9: załącznik znikającej ukryty razem z treścią do odsłonięcia
-      if (e.voice && !timedHidden) {
-        const rep = doc.createElement("button");
-        rep.type = "button";
-        rep.className = "vos-replay";
-        rep.textContent = "Odtwórz ponownie";
-        rep.title = "Odtwórz wiadomość głosową jeszcze raz";
-        rep.setAttribute("data-vos-codec", String(e.voice.codecId));
-        rep.addEventListener("click", () => { logic.replayVoice(c.name, e); });
-        bub.appendChild(rep);
-      }
-      // W6-krok 3: miniatura obrazu w dymku; klik = zoom (klon URL, W9);
-      // F9: miniatura znikającej obrazu widoczna dopiero po odsłonięciu
-      if (e.image && !timedHidden) {
-        const im = doc.createElement("img");
-        im.className = "img-thumb";
-        im.src = logic.imageUrlFor(e);
-        im.alt = String(e.text || "obraz");
-        // 1:1 dg iosOpenOverlay: brak title na miniaturze (P28)
-        im.addEventListener("click", () => openZoom(e));
-        bub.appendChild(im);
-      }
-      row.appendChild(bub);
       // W25-F3 1:1 dg buildMcStatus L3566-3618: agregat dostaw per noga
       // + toggle rozwiń/zwiń; × kasowania nogi (C2) tylko w rozwiniętym
       // wierszu (dostarczona, nieusunięta) — z counterem nogi (C1)
@@ -2645,6 +2672,20 @@ export function createArkszeptPanel(opts) {
           prow.appendChild(b);
         }
         row.appendChild(prow);
+      }
+      // U4b (pkt. 16.7): replay głosówki w ramach sesji; data-vos-codec
+      // dla e2e (asercja wyboru drabinki)
+      // F9: załącznik znikającej ukryty razem z treścią do odsłonięcia
+      // W31 (D5-B) 1:1 dg L3558-3565: replay w karcie, PO pickerze reakcji
+      if (e.voice && !timedHidden) {
+        const rep = doc.createElement("button");
+        rep.type = "button";
+        rep.className = "vos-replay";
+        rep.textContent = "Odtwórz ponownie";
+        rep.title = "Odtwórz wiadomość głosową jeszcze raz";
+        rep.setAttribute("data-vos-codec", String(e.voice.codecId));
+        rep.addEventListener("click", () => { logic.replayVoice(c.name, e); });
+        row.appendChild(rep);
       }
       hist.appendChild(row);
     }

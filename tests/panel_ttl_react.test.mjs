@@ -119,7 +119,9 @@ test("W7.2/F9: klik odsłania — revealTimed, countdown 'zniknie za M:SS' (padS
   await tick();
   assert.equal(entry.revealed, true, "klik wywołał revealTimed");
   ui.refresh();
-  const bub = $(ui.root, ".bubble");
+  // W31 (D5-B): wpisy info tez sa kartami z .bubble (dg msg-info) —
+  // selektor zaweżony do karty przychodzacej, zeby nie zlapac info parowania
+  const bub = $(ui.root, ".row.in .bubble");
   assert.ok(bub.textContent.includes("paragon tajny"), "tresc widoczna po odsłonięciu");
   const cd = $(ui.root, ".msg-countdown");
   assert.ok(cd, "odliczanie po odsłonięciu");
