@@ -152,9 +152,13 @@ export function createArkszeptPanel(opts) {
     .hd button { background: none; border: none; color: var(--arkszept-text-dim);
       font-size: 14px; cursor: pointer; padding: 2px 6px; }
     .hd button:hover { color: #fff; }
-    .body { flex: 1; display: flex; min-height: 0; }
+    /* W31.7 (ellipsis): min-width:0 1:1 dg .arkszept-body (L2600) — bez tego
+       dluga nazwa wypycha lancuch side/clist poza szerokosc okna (wiersz sie
+       rozlewa zamiast ciac ellipsis) */
+    .body { flex: 1; display: flex; min-height: 0; min-width: 0; }
+    /* W31.7 (ellipsis): min-width:0 1:1 dg .arkszept-list-pane (L2602) */
     .side { border-right: 1px solid var(--arkszept-border); display: flex;
-      flex-direction: column; min-height: 0; }
+      flex-direction: column; min-height: 0; min-width: 0; }
     /* W31 (D5) 1:1 dg list-pane (L2603-2604): 13.5rem=216px w trybie */
     /* 2-panel (padding-right 0.4rem=6px), rosnaca w 1-panel; rozjazd */
     /* W25-F5 (lista 128px) odwolany — okno 360px (W31 D1) miesci liste dg */
@@ -163,7 +167,9 @@ export function createArkszeptPanel(opts) {
     .search { margin: 6px; padding: 4px 6px; background: var(--arkszept-surface);
       border: 1px solid var(--arkszept-border); border-radius: 5px; color: var(--arkszept-text);
       font-size: 12px; outline: none; }
-    .clist { flex: 1; overflow-y: auto; }
+    /* W31.7 (ellipsis): min-width:0 — .clist to flex-item kolumny .side;
+       bez tego min-width:auto (min-content dlugiej nazwy) wypychalo ja szerzej */
+    .clist { flex: 1; overflow-y: auto; min-width: 0; }
     /* W16 1:1 z dargoth arkszept-list-foot (U2): stopka listy z przyciskiem */
     /* dodawania (poza menu — U1) i wejściem do ustawień */
     .lfoot { display: flex; gap: 4px; padding: 6px; border-top: 1px solid var(--arkszept-border); }
@@ -2334,6 +2340,15 @@ export function createArkszeptPanel(opts) {
     // W18 B2 (dg appendHistory L3705-3716): render poza dolem NIE moze
     // zabrac recznie ustawionej pozycji scrollu
     const prevScroll = fromModal ? histSavedScroll : hist.scrollTop;
+    // W31.7 (scroll-restore): zapamietaj pozycje PRZED wejsciem w widok
+    // modalny (edycja/dodaj/ustawienia/ttl/sas ustawiaja scrollTop=0 i
+    // wracaja wczesniej — bez zapisu powrot z modala bral STARY histSaved*
+    // np. dol po fillHistory, zamiast biezacej pozycji uzytkownika).
+    // 1:1 dg onHistoryScroll L3760-3765 (pozycja przy KAZDYM scrollu, guard
+    // modala L3762). Gdy fromModal — to no-op (prevScroll/stickToBottom juz
+    // pochodza z histSaved*).
+    histSavedScroll = prevScroll;
+    histSavedAtBottom = stickToBottom;
     hist.replaceChildren();
     const c = activeContact();
     // W31 (D4) 1:1 dg renderHistory L3287-3290: widok Ustawien przed
