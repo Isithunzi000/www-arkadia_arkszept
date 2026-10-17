@@ -176,15 +176,17 @@ test("1.3.0: start nagrywania zamyka otwarte widoki TTL i Ustawień", async () =
   cancel.click();
   await tick();
   // ustawienia otwarte -> start nagrywania zamyka
+  // W31 (D4): widok ustawien zyje w strefie historii (.hist .settings),
+  // nie jako osobny pasek ze style.display — asercje na obecnosci widoku
   $(root, ".gear-btn").click();
   await tick();
-  assert.equal($(root, ".settings").style.display, "", "ustawienia otwarte przed startem");
-  assert.ok($(root, ".settings").children.length > 0, "widok ustawień ma treść");
+  assert.ok($(root, ".hist .settings"), "ustawienia otwarte przed startem");
+  assert.ok($(root, ".hist .settings").children.length > 0, "widok ustawień ma treść");
   $(root, ".mic-btn").click();
   await tick();
   await tick();
   assert.equal(A.logic.voiceState().recording, true, "nagrywanie ruszyło z otwartymi ustawieniami");
-  assert.equal($(root, ".settings").style.display, "none", "start nagrywania zamyka ustawienia");
+  assert.equal($(root, ".settings"), null, "start nagrywania zamyka ustawienia");
   // sprzatanie: stop nagrywania (inaczej voiceTick panelu trzyma proces)
   $(root, ".mic-btn").click();
   await tick();

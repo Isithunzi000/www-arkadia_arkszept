@@ -130,7 +130,7 @@ export function createArkszeptPanel(opts) {
     :host { all: initial; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     .wrap {
-      width: 340px; height: 480px; display: flex; flex-direction: column;
+      width: 360px; height: 560px; display: flex; flex-direction: column;
       background: var(--arkszept-bg); color: var(--arkszept-text); border: 1px solid var(--arkszept-border);
       border-radius: 10px; font-size: 13px; line-height: 1.45;
       --arkszept-bg:#14161a;--arkszept-surface:#1d2026;--arkszept-surface-2:#232730;--arkszept-text:#e6e8ec;--arkszept-text-dim:#9aa0ab;--arkszept-accent:#d99a4e;--arkszept-ok:#6fbf73;--arkszept-danger:#d9534f;--arkszept-border:#2c313a; overflow: hidden;
@@ -167,25 +167,37 @@ export function createArkszeptPanel(opts) {
       cursor: pointer; }
     .lfoot button:hover { background: var(--arkszept-surface-2); color: #fff; }
     .lfoot .gear-btn { flex: 0 0 26px; }
-    /* W16 1:1 z dargoth arkszept-add: formularz dodawania/edycji kontaktu */
-    /* (pola + Dodaj/Anuluj lub Zapisz/Anuluj) z komunikatem walidacji */
-    .add-form, .edit-form { display: flex; flex-direction: column; gap: 4px;
-      padding: 6px; border-bottom: 1px solid var(--arkszept-border); }
+    /* W31 (D3) 1:1 dg .arkszept-add (L2805-2808): formularz dodawania/edycji */
+    /* kontaktu to pelny widok w strefie historii; pola rosna na pelna */
+    /* szerokosc (flex 1 1 8rem, min 7rem — placeholder "Dopelniacz (kogo? */
+    /* czego?)" miesci sie w polu), placeholder 10.5px przy foncie pola 13px */
+    /* (dg L2595-2596; rem->px po bazie 16px) */
+    .add-form, .edit-form { display: flex; flex-direction: column; gap: 6px;
+      padding: 4px 2px; }
+    .add-inputs, .edit-inputs { display: flex; flex-wrap: wrap; gap: 6px; }
+    .add-form .add-inputs input { flex: 1 1 8rem; min-width: 7rem; }
+    .edit-form .edit-inputs input { flex: 1 1 8rem; min-width: 7rem; }
     .add-form input, .edit-form input { background: var(--arkszept-surface);
-      border: 1px solid var(--arkszept-border); border-radius: 5px; color: var(--arkszept-text);
-      font-size: 12px; padding: 4px 6px; outline: none; }
-    .add-row { display: flex; gap: 4px; }
+      border: 1px solid var(--arkszept-border); border-radius: 4px; color: var(--arkszept-text);
+      font-size: 13px; padding: 5px 8px; outline: none; }
+    .add-form input::placeholder, .edit-form input::placeholder{font-size: 10.5px; color: var(--arkszept-text-dim); }
+    .add-form input:focus, .edit-form input:focus { border-color: var(--arkszept-accent); }
+    .add-row, .edit-row { display: flex; gap: 6px; }
     .add-row button, .edit-row button { background: var(--arkszept-surface);
       border: 1px solid var(--arkszept-border); border-radius: 5px; color: var(--arkszept-text);
       font-size: 11px; padding: 3px 8px; cursor: pointer; }
     .add-row button:hover, .edit-row button:hover { background: var(--arkszept-surface-2); color: #fff; }
     .add-ok, .edit-save { border-color: var(--arkszept-ok) !important; }
     .add-err, .edit-err { color: var(--arkszept-danger); font-size: 11px; }
-    .edit-title { color: var(--arkszept-text-dim); font-size: 11px; }
-    /* W16 1:1 z dargoth arkszept-inline-guard: pasek pytania o niezapisane */
-    /* zmiany (Zapisz/Odrzuć/Wróć) — doklejany NAD formularzem */
-    .form-guard { display: flex; gap: 4px; align-items: center; flex-wrap: wrap;
-      padding: 4px 6px; background: var(--arkszept-surface); border-bottom: 1px solid var(--arkszept-border); }
+    .edit-title { color: var(--arkszept-text-dim); font-size: 12px; }
+    /* W16/W31 (D3) 1:1 dg .arkszept-inline-guard (L2603): pasek pytania o */
+    /* niezapisane zmiany (Zapisz/Odrzuc/Wroc) — zyje w .inline-guard-host */
+    /* pod naglowkiem rozmowy, NAD strefa historii z widokiem formy */
+    /* (dg contactInlineHost L5313) */
+    .inline-guard-host { flex: none; }
+    .form-guard { display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
+      margin: 4px 8px 0; padding: 5px 8px; background: var(--arkszept-surface-2);
+      border: 1px solid var(--arkszept-accent); border-radius: 4px; }
     .form-guard-text { color: var(--arkszept-text); font-size: 11px; flex: 1; }
     .form-guard button { background: var(--arkszept-surface); border: 1px solid var(--arkszept-border);
       border-radius: 5px; color: var(--arkszept-text); font-size: 11px; padding: 2px 6px;
@@ -355,10 +367,8 @@ export function createArkszeptPanel(opts) {
     .ttl-item:hover:not(:disabled), .menu-item:hover:not(:disabled) { background: var(--arkszept-surface-2); }
     .ttl-item.current { color: var(--arkszept-accent); }
     .ttl-item:disabled, .menu-item:disabled { opacity: .45; cursor: default; }
-    .edit-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
-      width: 100%; padding-top: 4px; }
-    .edit-form input, .edit-form select { background: var(--arkszept-surface); border: 1px solid var(--arkszept-border);
-      border-radius: 4px; color: var(--arkszept-text); font-size: 11px; padding: 3px 6px; }
+    /* W31 (D3): legacy reguly .edit-form z paska kontrolek usuniete — */
+    /* forma jest widokiem w strefie historii (style przy .add-form wyzej) */
     /* glos (W5-krok 3, port rp U4b/U4c/U6b/U7b) */
     .tool-btn { background: var(--arkszept-surface-2); border: 1px solid var(--arkszept-border); color: var(--arkszept-text);
       border-radius: 5px; padding: 0 8px; font-size: 13px; cursor: pointer; }
@@ -435,8 +445,14 @@ export function createArkszeptPanel(opts) {
     .reaction { font-size: 11px; color: var(--arkszept-text-dim); background: var(--arkszept-surface);
       border-radius: 8px; padding: 1px 7px; }
     .mute-toggle { background: none; border: none; cursor: pointer; font-size: 12px; padding: 0 2px; }
-    .settings { padding: 8px 10px; border-top: 1px solid var(--arkszept-border); background: var(--arkszept-surface);
-      display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
+    /* W31 (D4) 1:1 dg .arkszept-settings (L2815) + settings-head: widok w
+       strefie historii z naglowkiem ze strzalka, bez paskowego chrome */
+    .settings { padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
+    .settings-head { display: flex; align-items: center; gap: 8px; }
+    .settings-back { background: var(--arkszept-surface); border: 1px solid var(--arkszept-border);
+      border-radius: 5px; color: var(--arkszept-text); cursor: pointer; padding: 2px 8px;
+      display: inline-flex; align-items: center; }
+    .settings-back:hover { background: var(--arkszept-surface-2); color: #fff; }
     .settings h4 { margin: 0; color: var(--arkszept-text); font-size: 12px; }
     .settings p { color: var(--arkszept-text-dim); font-size: 11px; margin: 0; }
     .settings label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
@@ -488,7 +504,10 @@ export function createArkszeptPanel(opts) {
   // na koncu, zeby pierwszy applyLayout liczyl na docelowej szerokosci.
   const WIN_GEOM_KEY = "arkszept.win_geom";
   const WIN_MIN_W = 280, WIN_MIN_H = 250;
-  const WIN_DEFAULT_W = 340, WIN_DEFAULT_H = 480;
+  // W31 (D1): szerokosc 1:1 z dg (initialWidth 360, useDockablePopup);
+  // wysokosc 560 — dg ma auto-height popupu, www musi miec liczbe
+  // (rozjazd wymuszony klientem www), 480 zostawialo ~150px na historie.
+  const WIN_DEFAULT_W = 360, WIN_DEFAULT_H = 560;
 
   function loadWinGeom() {
     try {
@@ -609,11 +628,9 @@ export function createArkszeptPanel(opts) {
   gearBtn.setAttribute("aria-label", "Ustawienia");
   gearBtn.addEventListener("click", () => {
     if (settingsOpen) {
-      settingsOpen = false;
-      // W28 1:1 dg closeSettingsView (L5226-5230): w 1-panel zamknięcie
-      // ustawień wraca do listy rozmów
-      if (!twoPane) singlePaneView = "list";
-      renderAll();
+      // W31 (D4) 1:1 dg closeSettingsView (L5256-5262): w 1-panel
+      // zamknięcie ustawień wraca do listy rozmów
+      closeSettingsView();
     } else {
       openSettings();
     }
@@ -676,6 +693,13 @@ export function createArkszeptPanel(opts) {
   shieldBtn.addEventListener("click", onShieldClick);
   peer.appendChild(shieldBtn);
   main.appendChild(peer);
+
+  // W31 (D3/D4) 1:1 dg contactInlineHost (L5313): host paska guarda
+  // brudnej formy ("Masz niezapisane zmiany") — pod naglowkiem rozmowy,
+  // NAD strefa historii z widokiem formy
+  const inlineGuardHost = doc.createElement("div");
+  inlineGuardHost.className = "inline-guard-host";
+  main.appendChild(inlineGuardHost);
 
   const pairzone = doc.createElement("div");
   pairzone.className = "pairzone";
@@ -795,27 +819,18 @@ export function createArkszeptPanel(opts) {
   menuList.style.display = "none";
   kontrolki.appendChild(menuList);
 
-  const editForm = doc.createElement("div");
-  editForm.className = "edit-form";
-  editForm.style.display = "none";
-  kontrolki.appendChild(editForm);
-  // W16 1:1 z dargoth buildAddInline: forma dodawania kontaktu — siostrzana
-  // do editForm, w tej samej strefie kontrolek
-  const addForm = doc.createElement("div");
-  addForm.className = "add-form";
-  addForm.style.display = "none";
-  kontrolki.appendChild(addForm);
+  // W31 (D3): formy add/edit NIE zyja juz w kontrolkach — sa pelnym
+  // widokiem w strefie historii (1:1 dg buildAddInline/buildEditInline
+  // renderowane do ui.history, renderHistory L3298-3310)
   main.appendChild(kontrolki);
 
   // widok Ustawienia (W5-krok 3): autoplay globalny + bind nagrywania +
   // tryb PTT (rp settingsOpen; www panel nie mial widoku ustawien)
+  // W31 (D4): widok renderuje sie w strefie historii (jak Pomoc/TTL/SAS,
+  // 1:1 dg renderSettingsView L5124) — nie jako osobny pasek w main
   let settingsOpen = false;
   let bindCapturing = false;
   let recStartedAt = 0;
-  const settingsView = doc.createElement("div");
-  settingsView.className = "settings";
-  settingsView.style.display = "none";
-  main.appendChild(settingsView);
 
   let ttlOpen = false;
   // W28-B2: zapamiętany stan ostatniego normalnego renderu historii —
@@ -838,6 +853,11 @@ export function createArkszeptPanel(opts) {
   // W16: forma dodawania (dg inlineMode "add") — stan i pola jak editRefs
   let addOpen = false;
   let addRefs = null;
+  // W31 (D3): szkice pol formy — renderHistory odbudowuje widok formy
+  // (hist.replaceChildren), wiec wpisane wartosci trzyma sie poza DOM;
+  // bez tego re-render (np. przychodzaca wiadomosc) zerowalby brudna forme
+  let addDraft = null;
+  let editDraft = null;
   // E2/D6 (port dargoth 13): kasowanie kontaktu wymaga potwierdzenia
   // inline w menu — bez niego kontakt ginie z jednym kliknięciem
   let removeConfirm = false;
@@ -1011,8 +1031,7 @@ export function createArkszeptPanel(opts) {
     ttlOpen = false;
     menuOpen = false;
     menuList.style.display = "none";
-    editOpen = false;
-    editForm.style.display = "none";
+    editOpen = false; // W31 (D3): forma to widok historii — wystarczy flaga
     sasOpen = true;
     renderAll();
   }
@@ -1159,7 +1178,7 @@ export function createArkszeptPanel(opts) {
       } // koniec sekcji sparowanej (dg L4240)
       mk("edit", "Edytuj kontakt",
         "Zmień dopełniacz lub celownik (np. po zmianie odmiany imienia przez MG)", false,
-        () => { editOpen = true; renderEditForm(); });
+        () => { openEditForm(); });
       // 1:1 z dargoth 13: najpierw confirm inline (Anuluj/Usuń), kasacja
       // dopiero po potwierdzeniu
       if (removeConfirm) {
@@ -1247,13 +1266,13 @@ export function createArkszeptPanel(opts) {
 
   function removeFormGuard() {
     formGuardAction = null;
-    const bar = kontrolki.querySelector(".form-guard");
+    const bar = inlineGuardHost.querySelector(".form-guard");
     if (bar) bar.remove();
   }
 
   function showFormGuard(afterAction) {
     formGuardAction = afterAction ?? null;
-    if (kontrolki.querySelector(".form-guard")) return; // pasek juz widoczny
+    if (inlineGuardHost.querySelector(".form-guard")) return; // pasek juz widoczny
     const bar = doc.createElement("div");
     bar.className = "form-guard";
     const text = doc.createElement("span");
@@ -1296,20 +1315,31 @@ export function createArkszeptPanel(opts) {
     bar.appendChild(save);
     bar.appendChild(discard);
     bar.appendChild(back);
-    const host = addOpen ? addForm : editForm;
-    host.prepend(bar);
+    // W31 (D3) 1:1 dg showInlineGuard (L5324-5360): pasek ląduje w hoscie
+    // pod naglowkiem rozmowy (nad strefa historii z forma), nie w samej
+    // formie — forma jest odbudowywana przez kazdy renderHistory
+    inlineGuardHost.appendChild(bar);
   }
 
+  // W31 (D3) 1:1 dg cancelInline (L5316-5327): zamkniecie formy czysci
+  // stan + szkic + guard i przerysowuje strefe historii (forma to widok
+  // w hist — sama flaga bez re-renderu zostawialaby stary widok)
   function closeAddForm() {
+    if (!addOpen && !addRefs) return;
     addOpen = false;
     addRefs = null;
-    addForm.style.display = "none";
+    addDraft = null;
+    removeFormGuard();
+    renderHistory();
   }
 
   function closeEditForm() {
+    if (!editOpen && !editRefs) return;
     editOpen = false;
     editRefs = null;
-    editForm.style.display = "none";
+    editDraft = null;
+    removeFormGuard();
+    renderHistory();
   }
 
   // W16 1:1 z dargoth validateFormFields (L5380-5395): wspolna walidacja
@@ -1379,29 +1409,48 @@ export function createArkszeptPanel(opts) {
     closeEditForm();
     removeFormGuard();
     addOpen = true;
+    addDraft = null;
+    // W31 (D3) 1:1 dg enterInline (L5333-5343): forma to pelny widok
+    // w strefie historii — wzajemnie rozlaczna z Ustawieniami/Pomoca
+    settingsOpen = false;
+    helpOpen = false;
     // W28 1:1 dg L7653-7658: forma dodawania otwiera się w kolumnie
     // rozmowy — w 1-panel przełączamy na nią
     if (!twoPane) singlePaneView = "conversation";
-    renderAddForm();
-    renderPaneVisibility();
+    renderAll();
   }
 
+  // W31 (D3) 1:1 dg buildAddInline (L5426-5506): wrap .add-form >
+  // .add-inputs (pola) + .add-row (Dodaj/Anuluj) + .add-err; render do
+  // strefy historii (renderHistory wyczyscil hist). Wpisane wartosci
+  // wracaja z addDraft — re-render (np. przychodzaca wiadomosc) nie
+  // moze zgubic brudnej formy.
   function renderAddForm() {
-    addForm.textContent = "";
-    if (!addOpen) { addForm.style.display = "none"; return; }
-    addForm.style.display = "";
+    if (!addOpen) return;
+    const form = doc.createElement("div");
+    form.className = "add-form";
+    const inputs = doc.createElement("div");
+    inputs.className = "add-inputs";
     const mkInput = (placeholder) => {
       const el = doc.createElement("input");
       el.type = "text";
       el.className = "add-field";
       el.placeholder = placeholder;
       el.autocomplete = "off";
-      addForm.appendChild(el);
+      inputs.appendChild(el);
       return el;
     };
     const n = mkInput("Imię");
     const g = mkInput("Dopełniacz (kogo? czego?)");
     const d = mkInput("Celownik (komu? czemu?)");
+    if (addDraft) {
+      n.value = addDraft.n; g.value = addDraft.g; d.value = addDraft.d;
+    }
+    const syncDraft = () => { addDraft = { n: n.value, g: g.value, d: d.value }; };
+    n.addEventListener("input", syncDraft);
+    g.addEventListener("input", syncDraft);
+    d.addEventListener("input", syncDraft);
+    form.appendChild(inputs);
     const row = doc.createElement("div");
     row.className = "add-row";
     const ok = doc.createElement("button");
@@ -1414,11 +1463,12 @@ export function createArkszeptPanel(opts) {
     cancel.textContent = "Anuluj";
     row.appendChild(ok);
     row.appendChild(cancel);
-    addForm.appendChild(row);
+    form.appendChild(row);
     const err = doc.createElement("div");
     err.className = "add-err";
     err.style.display = "none";
-    addForm.appendChild(err);
+    form.appendChild(err);
+    hist.appendChild(form);
     addRefs = {n: n, g: g, d: d, err: err};
     const onKey = (ev) => {
       if (ev.key === "Enter") {
@@ -1473,19 +1523,40 @@ export function createArkszeptPanel(opts) {
     return true;
   }
 
+  // W31 (D3) 1:1 dg enterInline (L5333-5343): wejscie w forme edycji —
+  // brudna forma najpierw przez guard; czyste wejscie zamyka dodawanie,
+  // forma wzajemnie rozlaczna z Ustawieniami/Pomoca (widok historii)
+  function openEditForm() {
+    if ((addOpen && addIsDirty()) || (editOpen && editIsDirty())) {
+      showFormGuard(() => {});
+      return;
+    }
+    closeAddForm();
+    removeFormGuard();
+    editOpen = true;
+    editDraft = null;
+    settingsOpen = false;
+    helpOpen = false;
+    renderAll();
+  }
+
   // W16 1:1 z dargoth buildEditInline (L5481-5548): tytul z imieniem
   // (read-only), dwa pola form, Zapisz/Anuluj, Enter/Esc jak w dodawaniu.
   // Bez selectu nośnika — nośnik ma osobną kontrolkę w pasku (dg W4, W17).
+  // W31 (D3): render do strefy historii jak dg (ui.history); wartosci pol
+  // wracaja z editDraft po re-renderze (jak addDraft w renderAddForm).
   function renderEditForm() {
-    editForm.textContent = "";
-    if (!editOpen) { editForm.style.display = "none"; return; }
+    if (!editOpen) return;
     const c = activeContact();
     if (!c) { closeEditForm(); return; }
-    editForm.style.display = "";
+    const form = doc.createElement("div");
+    form.className = "edit-form";
     const title = doc.createElement("div");
     title.className = "edit-title";
     title.textContent = "Edycja: " + c.name + " (imię bez zmian)";
-    editForm.appendChild(title);
+    form.appendChild(title);
+    const inputs = doc.createElement("div");
+    inputs.className = "edit-inputs";
     const mkInput = (placeholder, value, field) => {
       const el = doc.createElement("input");
       el.type = "text";
@@ -1494,11 +1565,15 @@ export function createArkszeptPanel(opts) {
       el.autocomplete = "off";
       el.setAttribute("data-field", field);
       el.value = value || "";
-      editForm.appendChild(el);
+      inputs.appendChild(el);
       return el;
     };
-    const g = mkInput("Dopełniacz (kogo? czego?)", c.genitive, "genitive");
-    const d = mkInput("Celownik (komu? czemu?)", c.dative, "dative");
+    const g = mkInput("Dopełniacz (kogo? czego?)", editDraft ? editDraft.g : c.genitive, "genitive");
+    const d = mkInput("Celownik (komu? czemu?)", editDraft ? editDraft.d : c.dative, "dative");
+    const syncDraft = () => { editDraft = { g: g.value, d: d.value }; };
+    g.addEventListener("input", syncDraft);
+    d.addEventListener("input", syncDraft);
+    form.appendChild(inputs);
     const row = doc.createElement("div");
     row.className = "edit-row";
     const save = doc.createElement("button");
@@ -1511,11 +1586,12 @@ export function createArkszeptPanel(opts) {
     cancel.textContent = "Anuluj";
     row.appendChild(save);
     row.appendChild(cancel);
-    editForm.appendChild(row);
+    form.appendChild(row);
     const err = doc.createElement("div");
     err.className = "edit-err";
     err.style.display = "none";
-    editForm.appendChild(err);
+    form.appendChild(err);
+    hist.appendChild(form);
     editRefs = {g: g, d: d, err: err};
     const onKey = (ev) => {
       if (ev.key === "Enter") {
@@ -1581,11 +1657,30 @@ export function createArkszeptPanel(opts) {
     renderAll();
   });
   menuBtn.addEventListener("click", () => {
+    // W31 (D3) 1:1 dg toggleMenu (L4066-4084): brudna forma + klik ⋮ =
+    // najpierw decyzja o zmianach (guard), dopiero potem otwarcie menu
+    if (!menuOpen && ((addOpen && addIsDirty()) || (editOpen && editIsDirty()))) {
+      showFormGuard(() => {
+        menuOpen = true;
+        removeConfirm = false;
+        wipeConfirm = false;
+        menuList.style.display = "";
+        if (pickerOpen) {
+          pickerOpen = false;
+          renderPicker();
+        }
+        renderMenu();
+      });
+      return;
+    }
     menuOpen = !menuOpen;
     removeConfirm = false;
     wipeConfirm = false;
     menuList.style.display = menuOpen ? "" : "none";
     if (menuOpen) {
+      // 1:1 dg L4078: czyste otwarcie menu zamyka formularz (cancelInline)
+      closeAddForm();
+      closeEditForm();
       renderMenu();
       // fala W15 (permutacje T5): warstwy wzajemnie się wykluczają —
       // otwarcie menu zamyka picker odbiorców (symetria: togglePicker
@@ -2080,6 +2175,30 @@ export function createArkszeptPanel(opts) {
     const prevScroll = fromModal ? histSavedScroll : hist.scrollTop;
     hist.replaceChildren();
     const c = activeContact();
+    // W31 (D4) 1:1 dg renderHistory L3287-3290: widok Ustawien przed
+    // Pomoca/TTL/SAS — render w strefie historii, czytany od gory
+    if (settingsOpen) {
+      renderSettingsView();
+      hist.scrollTop = 0;
+      histModalShown = true; // W28-B2
+      return;
+    }
+    // W31 (D3) 1:1 dg renderHistory L3298-3310: formularz dodaj/edytuj
+    // kontakt to pelny widok w strefie historii (zamiast waskiego paska
+    // inline w kontrolkach). Przed bramka !c — pierwszy kontakt dodaje
+    // sie przy pustej liscie (dg nie ma galezi !c w renderHistory).
+    if (addOpen) {
+      renderAddForm();
+      hist.scrollTop = 0;
+      histModalShown = true; // W28-B2
+      return;
+    }
+    if (editOpen) {
+      renderEditForm();
+      hist.scrollTop = 0;
+      histModalShown = true; // W28-B2
+      return;
+    }
     // W22: dg renderHistory nie ma gałęzi !c — renderuje nic; www ma już
     // dg UX zera kontaktów: [+ Dodaj kontakt] (L427) + status (dg L4591)
     if (!c) return;
@@ -2091,6 +2210,7 @@ export function createArkszeptPanel(opts) {
       histModalShown = true; // W28-B2: następny normalny render bierze zapisany stan
       return;
     }
+
     // W17 1:1 z dargoth (L3315-3323): widok presetow TTL przed SAS.
     // UWAGA na priorytet z dg L3304-3316: oczekujacy podglad VoS/IoS
     // WYPRZEDZA widok TTL (tam podglad podmienia strefe historii) —
@@ -2660,8 +2780,7 @@ export function createArkszeptPanel(opts) {
             ttlOpen = false;
             menuOpen = false;
             menuList.style.display = "none";
-            editOpen = false;
-            editForm.style.display = "none";
+            editOpen = false; // W31 (D3): forma to widok historii — flaga
             renderAll();
           });
           banner.appendChild(cta);
@@ -2792,7 +2911,7 @@ export function createArkszeptPanel(opts) {
     // otwarte menu odzwierciedla bieżący stan (rp: renderMenu reaktywnie)
     if (menuOpen) renderMenu();
     renderDoBtn();
-    renderSettings();
+    // W31 (D4): ustawienia renderuje renderHistory (strefa historii)
     // renderPicker zawsze czysci host (rp: replaceChildren przed early
     // return) — zamkniety picker znika z DOM, otwarty re-renderuje sie
     renderPicker();
@@ -3210,13 +3329,35 @@ export function createArkszeptPanel(opts) {
     renderAll();
   }
 
-  function renderSettings() {
-    settingsView.style.display = settingsOpen ? "" : "none";
-    if (!settingsOpen) return;
-    settingsView.replaceChildren();
+  // W31 (D4) 1:1 dg closeSettingsView (L5256-5262): zamkniecie ustawien;
+  // w 1-panel ustawienia otwiera sie z listy/rozmowy — powrot do listy
+  function closeSettingsView() {
+    settingsOpen = false;
+    bindCapturing = false;
+    if (!twoPane) singlePaneView = "list";
+    renderAll();
+  }
+
+  // W31 (D4) 1:1 dg renderSettingsView (L5124-5135): widok w strefie
+  // historii, naglowek ze strzalka wstecz (do W31 jedynymi wyjsciami byly
+  // Esc i ukryty w 1-panel trybik — pulapka przy wejsciu z menu trojkropka)
+  function renderSettingsView() {
+    const view = doc.createElement("div");
+    view.className = "settings";
+    const head = doc.createElement("div");
+    head.className = "settings-head";
+    const back = doc.createElement("button");
+    back.type = "button";
+    back.className = "settings-back";
+    back.appendChild(swIcon("arrow-back"));
+    back.title = "Wróć";
+    back.setAttribute("aria-label", "Wróć");
+    back.addEventListener("click", () => { closeSettingsView(); });
+    head.appendChild(back);
     const h = doc.createElement("h4");
     h.textContent = "Ustawienia";
-    settingsView.appendChild(h);
+    head.appendChild(h);
+    view.appendChild(head);
     // autoplay globalny (U6a); wyciszenie per kontakt = ikona w wierszu
     const apLabel = doc.createElement("label");
     apLabel.title = "Automatyczne odtwarzanie przychodzących wiadomości głosowych";
@@ -3230,15 +3371,15 @@ export function createArkszeptPanel(opts) {
     });
     apLabel.appendChild(apCheck);
     apLabel.appendChild(doc.createTextNode(" Automatyczne odtwarzanie"));
-    settingsView.appendChild(apLabel);
+    view.appendChild(apLabel);
     // U6b: bind nagrywania — wlasny key-capture (NIE slot functional bind).
     // Naglowek + podpis 1:1 dg L5138-5145 (renderSettingsView)
     const bindHead = doc.createElement("h4");
     bindHead.textContent = "Bind nagrywania";
-    settingsView.appendChild(bindHead);
+    view.appendChild(bindHead);
     const sub = doc.createElement("p");
     sub.textContent = "Klawisz szybkiego nagrywania wiadomości głosowej";
-    settingsView.appendChild(sub);
+    view.appendChild(sub);
     const bindRow = doc.createElement("div");
     bindRow.className = "vos-row";
     const bindLabel = doc.createElement("span");
@@ -3249,17 +3390,17 @@ export function createArkszeptPanel(opts) {
     bindRow.appendChild(bindLabel);
     const setBtn = mkBtn("", "Ustaw bind", "Przechwycenie następnej kombinacji klawiszy", () => {
       bindCapturing = true;
-      renderSettings();
+      renderHistory();
     });
     bindRow.appendChild(setBtn);
     if (logic.getVoiceBind()) {
       bindRow.appendChild(mkBtn("", "Wyczyść bind", "Kasuje zapisany bind nagrywania", () => {
         logic.setVoiceBind(null);
         setStatus("Bind nagrywania wyczyszczony", "info");
-        renderSettings();
+        renderHistory();
       }));
     }
-    settingsView.appendChild(bindRow);
+    view.appendChild(bindRow);
     // W3e: tryb przelacznik / PTT; mysz zawsze przelacznik, PTT dotyczy
     // wylacznie bindu klawiszowego
     const pttRow = doc.createElement("label");
@@ -3280,7 +3421,8 @@ export function createArkszeptPanel(opts) {
       setStatus(on ? "Tryb bindu: PTT (przytrzymaj)" : "Tryb bindu: przełącznik", "info");
     });
     pttRow.appendChild(pttSelect);
-    settingsView.appendChild(pttRow);
+    view.appendChild(pttRow);
+    hist.appendChild(view);
   }
 
   // routing klawiszy bindu na dokumencie strony (jak rp: window-level,
@@ -3363,14 +3505,14 @@ export function createArkszeptPanel(opts) {
       ev.stopPropagation();
       if (ev.code === "Escape") {
         bindCapturing = false;
-        renderSettings();
+        renderHistory(); // W31 (D4): ustawienia zyja w strefie historii
         return;
       }
       if (["ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight"].includes(ev.code)) return;
       logic.setVoiceBind({ code: ev.code, ctrl: ev.ctrlKey, alt: ev.altKey, shift: ev.shiftKey });
       bindCapturing = false;
       setStatus("Bind nagrywania: " + formatVoiceBind(logic.getVoiceBind()), "success");
-      renderSettings();
+      renderHistory();
       return;
     }
     const bind = logic.getVoiceBind();
@@ -3514,8 +3656,7 @@ export function createArkszeptPanel(opts) {
       ttlOpen = false;
       menuOpen = false;
       menuList.style.display = "none";
-      editOpen = false;
-      editForm.style.display = "none";
+      editOpen = false; // W31 (D3): forma to widok historii — flaga
     }
     renderPicker();
     renderDoBtn();

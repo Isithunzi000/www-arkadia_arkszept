@@ -223,10 +223,11 @@ test("W13 B3: Esc zamyka ustawienia i menu TTL", async () => {
   assert.ok(ust, "pozycja Ustawienia w menu");
   ust.click();
   await tick();
-  assert.equal($(panelA._root, ".settings").style.display, "", "ustawienia otwarte");
+  // W31 (D4): ustawienia renderuja sie w strefie historii (jak Pomoc/TTL)
+  assert.ok($(panelA._root, ".hist .settings"), "ustawienia otwarte");
   esc(domA);
   await tick();
-  assert.equal($(panelA._root, ".settings").style.display, "none", "Esc zamyka ustawienia");
+  assert.equal($(panelA._root, ".hist .settings"), null, "Esc zamyka ustawienia");
   // TTL (W17): ⏱ otwiera widok presetów w strefie historii; Esc zamyka
   $(panelA._root, ".ttl-btn").click();
   await tick();
