@@ -345,7 +345,9 @@ test("F5: wiersz sparowany = zegarek TTL (gdy TTL) + pigulka telepatii", async (
 
 // W25-F5 red->green: port CSS pigulek (dg L2623-2625) + podloga .cmeta —
 // w waskiej liscie www (128px; dg 216px) pigulki dusily nazwe do 0px
-test("F5: CSS pigulek 1:1 dg + podloga cmeta (KONSTRUKCJA, nazwa zawsze widoczna)", async () => {
+// W31 (D5): lista www = 216px 1:1 dg (L2603) — workaround z podloga 1.5em
+// odwolany, cmeta = pelne 1:1 dg row-main (flex 1 1 auto, min-width 0)
+test("F5: CSS pigulek 1:1 dg + cmeta 1:1 dg row-main (lista 216px, W31 D5)", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
   logic.addContact("Boria", "borii", "borii");
@@ -354,7 +356,8 @@ test("F5: CSS pigulek 1:1 dg + podloga cmeta (KONSTRUKCJA, nazwa zawsze widoczna
   assert.match(css, /\.pill\s*\{[^}]*font-size:\s*9\.5px/, "port .arkszept-pill dg L2623 (9.5px)");
   assert.match(css, /\.pill-plain\s*\{[^}]*cursor|\.pill-sparuj,\s*\.pill-plain\s*\{[^}]*cursor/, "klikalne jak dg L2624");
   assert.match(css, /\.pill-plain\s*\{[^}]*border-color:\s*var\(--arkszept-danger\)/, "danger www jak dg --danger"); // W30: token zamiast surowego heksa
-  assert.match(css, /\.cmeta\s*\{[^}]*min-width:\s*1\.5em/, "podloga nazwy — KONSTRUKCJA (128px vs 216px dg)");
+  assert.match(css, /\.cmeta\s*\{[^}]*min-width:\s*0[^}]*flex:\s*1 1 auto/, "cmeta 1:1 dg row-main (W31 D5: podloga W25-F5 odwolana)");
+  assert.match(css, /\[data-layout="two"\] \.side\s*\{[^}]*flex:\s*0 0 216px/, "lista 216px 1:1 dg L2603 (W31 D5)");
 });
 
 // --- F6: znaczniki kanalu w meta wpisu (dg L3362-3376) ---------------------

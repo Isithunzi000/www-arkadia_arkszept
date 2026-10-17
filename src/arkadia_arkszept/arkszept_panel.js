@@ -153,8 +153,13 @@ export function createArkszeptPanel(opts) {
       font-size: 14px; cursor: pointer; padding: 2px 6px; }
     .hd button:hover { color: #fff; }
     .body { flex: 1; display: flex; min-height: 0; }
-    .side { width: 128px; border-right: 1px solid var(--arkszept-border); display: flex;
+    .side { border-right: 1px solid var(--arkszept-border); display: flex;
       flex-direction: column; min-height: 0; }
+    /* W31 (D5) 1:1 dg list-pane (L2603-2604): 13.5rem=216px w trybie */
+    /* 2-panel (padding-right 0.4rem=6px), rosnaca w 1-panel; rozjazd */
+    /* W25-F5 (lista 128px) odwolany — okno 360px (W31 D1) miesci liste dg */
+    [data-layout="two"] .side { flex: 0 0 216px; padding-right: 6px; }
+    [data-layout="single"] .side { flex: 1 1 auto; }
     .search { margin: 6px; padding: 4px 6px; background: var(--arkszept-surface);
       border: 1px solid var(--arkszept-border); border-radius: 5px; color: var(--arkszept-text);
       font-size: 12px; outline: none; }
@@ -203,21 +208,23 @@ export function createArkszeptPanel(opts) {
       border-radius: 5px; color: var(--arkszept-text); font-size: 11px; padding: 2px 6px;
       cursor: pointer; }
     .form-guard button:hover { background: var(--arkszept-surface-2); color: #fff; }
-    .crow { display: flex; gap: 6px; align-items: center; padding: 6px 8px;
-      cursor: pointer; border-left: 3px solid transparent; }
+    /* W31 (D5) 1:1 dg contact-row (L2612-2616): min-height 32px, radius */
+    /* 4px, padding 0.35rem 0.4rem, gap 0.5rem=8px; aktywny = tlo surface */
+    /* + inset 2px accent (dg row-active, nie border-left); avatar 26px */
+    /* 13px/600 na surface-2 (inline kolor kontaktu nadpisuje tlo) */
+    .crow { display: flex; gap: 8px; align-items: center; padding: 6px 6px;
+      cursor: pointer; border-radius: 4px; min-height: 32px; box-sizing: border-box; }
     .crow:hover { background: var(--arkszept-surface); }
-    .crow.on { background: var(--arkszept-surface-2); border-left-color: var(--arkszept-accent); }
-    .avatar { width: 22px; height: 22px; border-radius: 50%; flex: none;
+    .crow.on { background: var(--arkszept-surface);
+      box-shadow: inset 2px 0 0 var(--arkszept-accent); }
+    .avatar { width: 26px; height: 26px; border-radius: 50%; flex: none;
       display: flex; align-items: center; justify-content: center;
-      color: #fff; font-size: 11px; font-weight: bold; }
-    /* W25-F5: 1:1 dg .arkszept-row-main (flex:1 1 auto; min-width:0) +
-       KONSTRUKCJA: www boczna lista ma 128px (dg 13.5rem=216px), wiec
-       przy pigulkach (sparuj/bez szyfr./telepatia) + mute + ttl nazwa
-       kontaktu byla duszona do 0px (niewidoczna). Podloga 1.5em =
-       gwarantowany czytelny fragment nazwy; w patologicznych kombinacjach
-       pigulki moga wystawac poza wiersz zamiast zjadac nazwe (dg szeroki
-       okno tego nie wymaga, ale tu nie da sie pokazac wszystkiego) */
-    .cmeta { min-width: 1.5em; flex: 1; }
+      background: var(--arkszept-surface-2); color: var(--arkszept-text);
+      font-size: 13px; font-weight: 600; }
+    /* W31 (D5): pelne 1:1 dg .arkszept-row-main (flex:1 1 auto; min-width:0)
+       — lista 216px (wyzej) miesci nazwe i pigulki, podloga 1.5em z W25-F5
+       odwolana */
+    .cmeta { min-width: 0; flex: 1 1 auto; }
     /* W25-F5: port 1:1 dg L2623-2625 (.arkszept-pill) — brakujacy CSS
        pigulek; kolory www wg palety (accent var(--arkszept-accent), danger var(--arkszept-danger)) */
     .pill { display: inline-flex; align-items: center; font-size: 9.5px;
@@ -225,21 +232,33 @@ export function createArkszeptPanel(opts) {
       border: 1px solid var(--arkszept-accent); color: var(--arkszept-accent); white-space: nowrap; }
     .pill-sparuj, .pill-plain { cursor: pointer; }
     .pill-plain { border-color: var(--arkszept-danger); color: var(--arkszept-danger); }
-    .cname { color: var(--arkszept-text); font-size: 12px; }
-    .cprev { color: var(--arkszept-text-dim); font-size: 10px; white-space: nowrap;
+    /* W31 (D5) 1:1 dg contact-name/preview (L2619-2620): 13px / 11px */
+    .cname { color: var(--arkszept-text); font-size: 13px; white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis; }
+    .cprev { color: var(--arkszept-text-dim); font-size: 11px; white-space: nowrap;
       overflow: hidden; text-overflow: ellipsis; }
     .badge { background: var(--arkszept-danger); color: #fff; border-radius: 8px;
       font-size: 10px; padding: 0 5px; flex: none; }
     /* W31 (D2): .main kotwiczy overlay menu (.menu-host) jak dg convPane */
-    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
+    /* W31 (D5) 1:1 dg conv-pane (L2605): gap 0.25rem=4px, dzieci nie rosna */
+    /* (wyjatek: hist-wrap), puste hosty stref chowaja sie (div:empty) — */
+    /* reguly PRZED .hist-wrap, zeby jego flex 1 1 auto wygrywal przy */
+    /* rownej specyficznosci pozycja w arkuszu */
+    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative;
+      gap: 4px; }
+    .main > * { flex: 0 0 auto; }
+    .main > div:empty { display: none; }
     .peer { padding: 6px 10px; border-bottom: 1px solid var(--arkszept-border);
       display: flex; align-items: center; gap: 8px; }
-    .peer b { flex: 1; color: var(--arkszept-text); }
-    /* W17 1:1 z dargoth (L7704-7723): chipy w naglowku — nosnika i TTL */
-    .bearer-chip, .ttl-chip { background: var(--arkszept-surface); border: 1px solid var(--arkszept-border);
-      border-radius: 10px; color: var(--arkszept-text); font-size: 10px;
-      padding: 2px 8px; cursor: pointer; flex: none; }
-    .bearer-chip:hover, .ttl-chip:hover { background: var(--arkszept-surface-2); color: #fff; }
+    /* W31 (D5) 1:1 dg conv-name (L2632): font 600/13px */
+    .peer b { flex: 1; color: var(--arkszept-text); font-weight: 600; font-size: 13px; }
+    /* W17/W31 (D5) 1:1 dg chip (L2637): min-height 24px, radius 999px, */
+    /* 11px, tlo surface-2, padding 0.1rem 0.5rem; hover = border accent */
+    .bearer-chip, .ttl-chip { background: var(--arkszept-surface-2); border: 1px solid var(--arkszept-border);
+      border-radius: 999px; color: var(--arkszept-text); font-size: 11px;
+      min-height: 24px; padding: 2px 8px; box-sizing: border-box; cursor: pointer;
+      flex: none; display: inline-flex; align-items: center; }
+    .bearer-chip:hover, .ttl-chip:hover { border-color: var(--arkszept-accent); color: #fff; }
     /* W17 1:1 z dargoth renderTtlView/renderHelpView: podwidoki w strefie
        historii (naglowek ze strzalka + tytul, tresc czytana od gory) */
     .ttl-view, .help-view { padding: 8px 10px; display: flex;
@@ -272,8 +291,11 @@ export function createArkszeptPanel(opts) {
        scrolla znikal po przesunieciu */
     .hist-wrap { position: relative; flex: 1 1 auto; display: flex;
       flex-direction: column; min-height: 0; }
-    .hist { flex: 1; overflow-y: auto; padding: 8px; display: flex;
-      flex-direction: column; gap: 4px; }
+    /* W31 (D5) 1:1 dg history (L2757): obramowanie + radius 4px + tlo bg, */
+    /* padding 0.4rem=6px */
+    .hist { flex: 1; overflow-y: auto; padding: 6px; display: flex;
+      flex-direction: column; gap: 4px; border: 1px solid var(--arkszept-border);
+      border-radius: 4px; background: var(--arkszept-bg); }
     /* W18 B2 1:1 z dg arkszept-newbelow (L2788-2789) */
     .newbelow { position: absolute; left: 50%; bottom: 6px;
       transform: translateX(-50%); display: inline-flex; align-items: center;
@@ -293,20 +315,32 @@ export function createArkszeptPanel(opts) {
     .info { text-align: center; color: var(--arkszept-text-dim); font-size: 11px; padding: 2px 0; }
     .info.error { color: var(--arkszept-danger); }
     .info.success { color: var(--arkszept-ok); }
-    .status { padding: 3px 10px; color: var(--arkszept-text-dim); font-size: 11px;
-      border-top: 1px solid var(--arkszept-border); min-height: 18px; }
-    .composer { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--arkszept-border); }
+    /* W31 (D5) 1:1 dg status (L2795): 12px, ellipsis, text-align right; */
+    /* mieszka w .bottom-row (grow) — bez paskowego border-top; dg sticky */
+    /* bottom (L2797) niepotrzebne — www bottom-row jest ostatnim dzieckiem */
+    /* kolumny (rozjazd wymuszony architektura scrolla: dg scrolluje */
+    /* conv-pane, www scrolluje .hist) */
+    .status { color: var(--arkszept-text-dim); font-size: 12px;
+      min-height: 16px; flex: 1; text-align: right; overflow: hidden;
+      white-space: nowrap; text-overflow: ellipsis; }
+    /* W31 (D5) 1:1 dg composer (L2643-2644): align-end, gap 0.4rem=6px, */
+    /* bez paskowego border-top/padding (strefy dzieli gap .main); host */
+    /* narzedzi gap 0.15rem */
+    .composer { display: flex; align-items: flex-end; gap: 6px; }
+    .composer-tools { display: flex; gap: 2px; flex: 0 0 auto; }
     /* W25-F8 1:1 dg CSS L2735: autogrow — resize:vertical + min/max
        wysokosc + overflow-y:auto (bywa niewidoczne, gdy textarea nie
-       jest skalowana); www: font/padding bez zmian */
-    .composer textarea { flex: 1; resize: vertical; min-height: 1.6rem;
+       jest skalowana); W31 (D5): font/padding/radius 1:1 dg L2595 */
+    .composer textarea { flex: 1 1 auto; min-width: 0; resize: vertical; min-height: 1.6rem;
       max-height: 5rem; overflow-y: auto; background: var(--arkszept-surface);
-      border: 1px solid var(--arkszept-border); border-radius: 5px; color: var(--arkszept-text);
-      font-size: 12px; padding: 5px 7px; outline: none;
+      border: 1px solid var(--arkszept-border); border-radius: 4px; color: var(--arkszept-text);
+      font-size: 13px; padding: 5px 8px; outline: none;
       box-sizing: border-box; }
-    .composer button { background: var(--arkszept-accent); border: 1px solid var(--arkszept-accent); color: #fff;
-      border-radius: 5px; padding: 0 14px; font-size: 12px; cursor: pointer; }
-    .composer button:hover:not(:disabled) { background: var(--arkszept-accent); }
+    /* W31 (D5) 1:1 dg btn (L2741): Wyslij = accent, tekst w kolorze tla, */
+    /* min-height 28px, padding 0.3rem 0.75rem, font 13px/500 */
+    .send-btn { flex: 0 0 auto; background: var(--arkszept-accent); border: none;
+      color: var(--arkszept-bg); border-radius: 4px; padding: 5px 12px;
+      font-size: 13px; font-weight: 500; min-height: 28px; cursor: pointer; }
     .composer button:disabled, .composer textarea:disabled { opacity: .45; cursor: default; }
     /* picker emoji (fala W15/S4, port rp 4.0.9) */
     .emoji-panel { position: fixed; right: 16px; bottom: 90px; width: 240px;
@@ -326,8 +360,9 @@ export function createArkszeptPanel(opts) {
       font-size: 19px; padding: 3px; border-radius: 4px; line-height: 1; }
     .emoji-item:hover { background: var(--arkszept-border); }
     /* licznik linii telepatii (fala W15/S5, dg telepatia 05) */
-    .lines-counter { padding: 2px 10px; font-size: 11px; text-align: right;
-      border-top: 1px solid var(--arkszept-border); }
+    /* W31 (D5): mieszka w .meta-row (dg composer-meta) — bez paskowego */
+    /* border-top/padding (dg line-counter L2714 ma tylko kolory) */
+    .lines-counter { font-size: 11px; }
     .lines-counter.dim { color: var(--arkszept-text-dim); }
     .lines-counter.accent { color: var(--arkszept-accent); }
     .lines-counter.danger { color: var(--arkszept-danger); }
@@ -337,8 +372,16 @@ export function createArkszeptPanel(opts) {
       font-size: 13px; padding: 0 4px; border-radius: 4px; line-height: 1.2; }
     .leg-del:hover { color: var(--arkszept-danger); background: var(--arkszept-border); }
     /* picker odbiorcow (W4-krok 5, port rp 4.0.2 U3) */
-    .do-btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .picker { padding: 6px 8px; border-top: 1px solid var(--arkszept-border); background: var(--arkszept-surface); }
+    /* W31 (D5) 1:1 dg do-btn (L2655): tekstowy (bg/border none), dim 11px, */
+    /* min-height 1.5rem=24px, padding 0.15rem 0.25rem; mieszka w .meta-row */
+    .do-btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      background: none; border: none; color: var(--arkszept-text-dim); cursor: pointer;
+      font-size: 11px; padding: 2px 4px; min-height: 24px; }
+    .do-btn:hover { color: var(--arkszept-text); }
+    /* W31 (D5) 1:1 dg picker (L2657): karta (border surface-2, radius */
+    /* 0.4rem=6px, tlo bg, padding 0.4rem 0.5rem) — nie pasek z border-top */
+    .picker { padding: 6px 8px; border: 1px solid var(--arkszept-surface-2);
+      border-radius: 6px; background: var(--arkszept-bg); }
     .picker-head { font-size: 11px; color: var(--arkszept-text-dim); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
     .picker-radio { display: block; width: 100%; text-align: left; background: none; border: none;
       color: var(--arkszept-text); font-size: 12px; line-height: 1.6; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
@@ -354,11 +397,21 @@ export function createArkszeptPanel(opts) {
     .pick-auto button:hover { background: var(--arkszept-surface-2); }
     .pick-count { font-size: 11px; color: var(--arkszept-text-dim); }
     .picker-note { font-size: 11px; color: var(--arkszept-accent); margin-top: 4px; }
-    .kontrolki { display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
-      padding: 4px 8px; border-top: 1px solid var(--arkszept-border); font-size: 11px;
-      color: var(--arkszept-text-dim); position: relative; }
-    .enc-label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
-    .enter-label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+    /* W31 (D5): pasek .kontrolki rozwiazany — strefy dg: .meta-row */
+    /* (composer-meta L2652-2653), .check-row, .bottom-row (row-spread) */
+    .meta-row { display: flex; align-items: center; gap: 8px; min-height: 16px;
+      font-size: 11px; }
+    .meta-row:empty { display: none; }
+    .check-row { display: flex; align-items: center; gap: 6px; }
+    .bottom-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    /* W31 (D5) 1:1 dg encrypt (L2800) + check (L2799): Szyfruj = toggle */
+    /* obramowany accent 12px/500 na surface-2, Enter = tekst dim 12px */
+    .enc-label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+      border: 1px solid var(--arkszept-accent); background: var(--arkszept-surface-2);
+      border-radius: 4px; padding: 5px 10px; font-size: 12px; font-weight: 500;
+      color: var(--arkszept-accent); }
+    .enter-label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+      font-size: 12px; color: var(--arkszept-text-dim); }
     /* W31 (D2) 1:1 dg .arkszept-menu-host (L2582) + .arkszept-menu */
     /* (L2842-2843): oba menu (nosnika i trojkropkowe) to overlay pod */
     /* naglowkiem rozmowy, NAD trescia — koniec menu "na dole" w pasku */
@@ -382,13 +435,21 @@ export function createArkszeptPanel(opts) {
     /* W31 (D3): legacy reguly .edit-form z paska kontrolek usuniete — */
     /* forma jest widokiem w strefie historii (style przy .add-form wyzej) */
     /* glos (W5-krok 3, port rp U4b/U4c/U6b/U7b) */
-    .tool-btn { background: var(--arkszept-surface-2); border: 1px solid var(--arkszept-border); color: var(--arkszept-text);
-      border-radius: 5px; padding: 0 8px; font-size: 13px; cursor: pointer; }
-    .tool-btn:hover:not(:disabled) { background: var(--arkszept-surface-2); }
+    /* W31 (D5) 1:1 dg tool-btn (L2645-2650): kwadrat 32px, bg none, dim, */
+    /* radius 4px; hover = border accent; aktywny (nagrywanie) = accent */
+    /* (dg tool-active); position relative kotwiczy badge odliczania */
+    .tool-btn { position: relative; min-width: 32px; min-height: 32px;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: none; border: 1px solid var(--arkszept-border);
+      color: var(--arkszept-text-dim); border-radius: 4px; padding: 0;
+      font-size: 13px; cursor: pointer; }
+    .tool-btn:hover:not(:disabled) { border-color: var(--arkszept-accent); color: var(--arkszept-text); }
     .tool-btn:disabled { opacity: .45; cursor: default; }
-    .tool-btn.on { background: var(--arkszept-accent); border-color: var(--arkszept-accent); color: #fff; }
-    .rec { display: flex; gap: 8px; align-items: center; padding: 4px 10px;
-      color: var(--arkszept-danger); font-size: 11px; border-top: 1px solid var(--arkszept-border); }
+    .tool-btn.on { color: var(--arkszept-accent); border-color: var(--arkszept-accent); }
+    /* W31 (D5) 1:1 dg rec (L2671): inline-flex gap 0.3rem=5px, bez paska; */
+    /* mieszka w .meta-row */
+    .rec { display: inline-flex; gap: 5px; align-items: center;
+      color: var(--arkszept-danger); font-size: 11px; }
     .rec b { color: var(--arkszept-danger); }
     .vos-preview { border: 1px solid var(--arkszept-accent); border-radius: 8px; background: var(--arkszept-surface);
       padding: 8px; margin: 4px 0; font-size: 12px; display: flex; flex-direction: column; gap: 6px; }
@@ -407,7 +468,9 @@ export function createArkszeptPanel(opts) {
     .vos-capcount { font-size: 10px; color: var(--arkszept-text-dim); }
     .vos-capcount.over { color: var(--arkszept-danger); }
     .vos-row { display: flex; gap: 6px; flex-wrap: wrap; }
-    .img-cd { font-size: 9px; color: var(--arkszept-danger); display: block; }
+    /* W31 (D5) 1:1 dg img-cd (L2694): badge odliczania absolute w narozniku */
+    /* tool-btn (wczesniej display:block w przeplywie — rozjazd naprawiony) */
+    .img-cd { font-size: 9px; color: var(--arkszept-danger); position: absolute; bottom: 0; right: 0; }
     .img-preview { margin: 6px; padding: 8px; background: var(--arkszept-surface);
       border: 1px solid var(--arkszept-border); border-radius: 8px; }
     .img-preview h4 { color: var(--arkszept-text); font-size: 12px; margin-bottom: 6px; }
@@ -470,7 +533,9 @@ export function createArkszeptPanel(opts) {
     .settings label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
     .settings select { background: var(--arkszept-surface); border: 1px solid var(--arkszept-border); border-radius: 4px;
       color: var(--arkszept-text); font-size: 11px; padding: 2px 4px; }
-    .mic-cd { font-size: 9px; color: var(--arkszept-accent); }
+    /* W31 (D5) 1:1 dg (L2694 + L4911): odliczanie mic ten sam styl co */
+    /* img-cd — absolute w narozniku tool-btn, kolor danger */
+    .mic-cd { font-size: 9px; color: var(--arkszept-danger); position: absolute; bottom: 0; right: 0; }
     /* W28 1:1 z dg: widoczność paneli w trybie 1-panel (dg
        arkszept-two-pane L2601-2602 + renderPaneVisibility L4729-4743) */
     .hidden { display: none !important; }
@@ -503,8 +568,9 @@ export function createArkszeptPanel(opts) {
       flex: 0 0 auto; margin-right: 4px; }
     .pair-banner .arkszept-ic { width: 16px; height: 16px; color: var(--arkszept-accent);
       flex: 0 0 auto; }
-    /* W30 1:1 dg .arkszept-footer L2798: stopka wersji */
-    .ver-foot { text-align: right; padding: 2px 8px;
+    /* W30/W31 (D5) 1:1 dg .arkszept-footer L2798: stopka wersji w */
+    /* .bottom-row (bez paskowego paddingu) */
+    .ver-foot { text-align: right;
       color: var(--arkszept-text-dim); font-size: 11px; opacity: 0.7; }
   
   `;
@@ -750,13 +816,21 @@ export function createArkszeptPanel(opts) {
 
   const statusLine = doc.createElement("div");
   statusLine.className = "status";
-  main.appendChild(statusLine);
+  // W31 (D5): montaz w .bottom-row (dg bottomRow L7950-7953) — nizej
 
   // --- kontrolki per-contact (W4-krok 3, port rp 4.0.2): szyfruj /
   // TTL z presetami / menu ⋮ (WIPE, Edytuj kontakt, Usuń kontakt,
   // Usuń parowanie) ---
-  const kontrolki = doc.createElement("div");
-  kontrolki.className = "kontrolki";
+  // W31 (D5) 1:1 dg convPane (L7967-7978): pasek .kontrolki rozwiazany —
+  // kontrolki mieszkaja w strefach dg: metaRow (licznik linii + Odbiorcy +
+  // rec, dg composer-meta L7898), checkRow (Szyfruj + Enter), bottomRow
+  // (status + stopka); montaz stref po kompozerze (nizej)
+  const metaRow = doc.createElement("div");
+  metaRow.className = "meta-row";
+  const checkRow = doc.createElement("div");
+  checkRow.className = "check-row";
+  const bottomRow = doc.createElement("div");
+  bottomRow.className = "bottom-row";
 
   // --- picker odbiorcow (W4-krok 5, port rp 4.0.2 U3 / UI-v3 pkt 7.2):
   // etykieta Do: + checklista Wybranych + auto-select druzyna/lokacja ---
@@ -772,12 +846,14 @@ export function createArkszeptPanel(opts) {
 
   const doBtn = doc.createElement("button");
   doBtn.type = "button";
-  doBtn.className = "pbtn do-btn";
+  // W31 (D5): bez klasy .pbtn — 1:1 dg do-btn (L2655) to tekstowy
+  // przycisk dim w meta-row, nie pigulka surface-2
+  doBtn.className = "do-btn";
   // 1:1 dg L7847 (utworzenie doBtn): title tylko przy tworzeniu
   doBtn.title = "Odbiorcy — kliknij, aby zmienić";
   // W22 1:1 z dg L7847 (▾ dokłada dopiero renderDoBtn, jak w dg L4824)
   doBtn.textContent = "Odbiorcy: —";
-  kontrolki.appendChild(doBtn);
+  metaRow.appendChild(doBtn);
 
   const encLabel = doc.createElement("label");
   encLabel.className = "enc-label";
@@ -789,7 +865,7 @@ export function createArkszeptPanel(opts) {
   encCheck.checked = true;
   encLabel.appendChild(encCheck);
   encLabel.appendChild(doc.createTextNode(" Szyfruj szepty"));
-  kontrolki.appendChild(encLabel);
+  checkRow.appendChild(encLabel);
 
   // W26-5 1:1 dg buildContent L7883-7890: checkbox "Enter wysyła" obok
   // "Szyfruj szepty" (checkRow); globalny pref (logic.enterSends), def. true
@@ -801,7 +877,7 @@ export function createArkszeptPanel(opts) {
   enterCheck.checked = logic.enterSends();
   enterLabel.appendChild(enterCheck);
   enterLabel.appendChild(doc.createTextNode(" Enter wysyła"));
-  kontrolki.appendChild(enterLabel);
+  checkRow.appendChild(enterLabel);
   enterCheck.addEventListener("change", () => {
     // 1:1 dg L8080-8085: tylko zapis, bez komunikatu statusu
     logic.setEnterSends(enterCheck.checked);
@@ -809,14 +885,15 @@ export function createArkszeptPanel(opts) {
 
   const ttlBtn = doc.createElement("button");
   ttlBtn.type = "button";
-  ttlBtn.className = "pbtn ttl-btn";
+  // W31 (D5) 1:1 dg ttlBtn (L7649): klasa tool-btn (kwadrat narzedzia),
+  // montaz w kompozerze za textarea (dg composerRow L7892) — nizej
+  ttlBtn.className = "tool-btn ttl-btn";
   // W17 1:1 z dargoth L7594-7596: ikona clock w pasku narzędzi otwiera
   // widok presetów (chip z etykietą żyje w nagłówku — renderTtlChip);
   // W28 1:1 dg: SVG zamiast emoji
   ttlBtn.appendChild(swIcon("clock"));
   ttlBtn.title = "Znikające wiadomości — wybierz czas";
   ttlBtn.setAttribute("aria-label", "Znikające wiadomości");
-  kontrolki.appendChild(ttlBtn);
 
   // W17 1:1 z dargoth L4121: menu nośnika z chipa — osobny kontener,
   // wzajemnie rozłączny z menu ⋮ i pickerem odbiorców (U3)
@@ -847,7 +924,8 @@ export function createArkszeptPanel(opts) {
   // W31 (D3): formy add/edit NIE zyja juz w kontrolkach — sa pelnym
   // widokiem w strefie historii (1:1 dg buildAddInline/buildEditInline
   // renderowane do ui.history, renderHistory L3298-3310)
-  main.appendChild(kontrolki);
+  // W31 (D5): pasek .kontrolki rozwiazany — kontrolki w strefach dg
+  // (metaRow/checkRow/bottomRow, montaz przy kompozerze nizej)
 
   // widok Ustawienia (W5-krok 3): autoplay globalny + bind nagrywania +
   // tryb PTT (rp settingsOpen; www panel nie mial widoku ustawien)
@@ -1724,10 +1802,14 @@ export function createArkszeptPanel(opts) {
 
   const pickerHost = doc.createElement("div");
   pickerHost.className = "picker-host";
-  main.appendChild(pickerHost);
+  // W31 (D5): montaz za kompozerem (dg convPane L7974) — nizej
 
   const composer = doc.createElement("div");
   composer.className = "composer";
+  // W31 (D5) 1:1 dg composerRow (L7890-7893): host narzedzi pierwszym
+  // dzieckiem kompozera (dg arkszept-composer-tools L7620)
+  const toolsHost = doc.createElement("div");
+  toolsHost.className = "composer-tools";
   const textarea = doc.createElement("textarea");
   // W22 1:1 z dg L7780
   textarea.placeholder = "Treść szeptu";
@@ -1735,6 +1817,8 @@ export function createArkszeptPanel(opts) {
   textarea.setAttribute("rows", "1");
   const sendBtn = doc.createElement("button");
   sendBtn.type = "button";
+  // W31 (D5): klasa .send-btn (dg arkszept-btn L2741) — styl accent
+  sendBtn.className = "send-btn";
   sendBtn.textContent = "Wyślij";
   // --- glos (W5-krok 3): mic + plik dziela gate renderMicGate (rp L4578) ---
   const micBtn = doc.createElement("button");
@@ -1758,12 +1842,11 @@ export function createArkszeptPanel(opts) {
   audioInput.accept = "audio/*";
   audioInput.className = "audio-input";
   audioInput.style.display = "none";
-  composer.appendChild(textarea);
-  composer.appendChild(micBtn);
-  composer.appendChild(fileBtn);
+  toolsHost.appendChild(micBtn);
+  toolsHost.appendChild(fileBtn);
   // W5.5: input MUSI być w DOM — klik 🎵 wywołuje audioInput.click() i
   // bez montażu przeglądarka nie otwiera pickera (twin www złapał)
-  composer.appendChild(audioInput);
+  // W31 (D5): montaz za kompozerem jak dg (audioInput convPane L7973)
   // --- obraz (W6-krok 3): mirror kontrolek glosowych; input w DOM jak W5.5 ---
   const imgBtn = doc.createElement("button");
   imgBtn.type = "button";
@@ -1782,8 +1865,7 @@ export function createArkszeptPanel(opts) {
   imageInput.accept = "image/*";
   imageInput.className = "image-input";
   imageInput.style.display = "none";
-  composer.appendChild(imgBtn);
-  composer.appendChild(imageInput);
+  toolsHost.appendChild(imgBtn);
   // --- emoji (fala W15/S4, rp 4.0.9): przycisk pickera w rzedzie narzedzi ---
   const emojiBtn = doc.createElement("button");
   emojiBtn.type = "button";
@@ -1791,17 +1873,32 @@ export function createArkszeptPanel(opts) {
   // W28 1:1 dg swIcon(smile): SVG zamiast emoji (U7c — picker w kompozerze)
   emojiBtn.appendChild(swIcon("smile"));
   emojiBtn.setAttribute("aria-label", "Wstaw emoji");
-  composer.appendChild(emojiBtn);
+  toolsHost.appendChild(emojiBtn);
+  // W31 (D5) 1:1 dg composerRow (L7890-7893): tools | textarea | ttl | Wyslij
+  composer.appendChild(toolsHost);
+  composer.appendChild(textarea);
+  composer.appendChild(ttlBtn);
   composer.appendChild(sendBtn);
   main.appendChild(composer);
+  // W31 (D5) 1:1 dg convPane: ukryte inputy plikow za kompozerem
+  // (imgInput, audioInput L7972-7973), potem picker i strefy
+  // meta/check/bottom (L7974-7978)
+  main.appendChild(imageInput);
+  main.appendChild(audioInput);
+  main.appendChild(pickerHost);
+  main.appendChild(metaRow);
+  main.appendChild(checkRow);
+  bottomRow.appendChild(statusLine);
 
-  // W30 1:1 dg L7957-7962: stopka wersji na dole panelu rozmowy
+  // W30/W31 (D5) 1:1 dg L7957-7962 + bottomRow (L7950): stopka wersji
+  // obok statusu w dolnym pasku (bottom-row = ostatnia strefa .main)
   if (panelVersion) {
     const verFoot = doc.createElement("div");
     verFoot.className = "ver-foot";
     verFoot.textContent = "v" + panelVersion + (panelBuildDate ? " | " + panelBuildDate : "");
-    main.appendChild(verFoot);
+    bottomRow.appendChild(verFoot);
   }
+  main.appendChild(bottomRow);
 
   // --- emoji (fala W15/S4, port rp 4.0.9): dane + picker ---
   // W18 1:1 z dg L6852-6869: recent pod KLUCZEM DG, max 16; zestaw
@@ -1910,7 +2007,8 @@ export function createArkszeptPanel(opts) {
       : "Szacunkowa liczba linii przekazu telepatycznego";
     linesCounter.className = "lines-counter " +
       (n > 2 ? "danger" : n === 2 ? "accent" : "dim");
-    if (!linesCounter.isConnected) main.appendChild(linesCounter);
+    // W31 (D5) 1:1 dg metaRow (L7901-7904): licznik PRZED Odbiorcy
+    if (!linesCounter.isConnected) metaRow.insertBefore(linesCounter, metaRow.firstChild);
   }
 
   // wskaznik nagrywania (rp renderVosRecIndicator + licznik .rec-time)
@@ -1927,7 +2025,8 @@ export function createArkszeptPanel(opts) {
   recBar.appendChild(recDot);
   recBar.appendChild(recTime);
   recBar.appendChild(recNote);
-  main.insertBefore(recBar, statusLine);
+  // W31 (D5) 1:1 dg metaRow (recInd L7915): wskaznik nagrywania w meta-row
+  metaRow.appendChild(recBar);
 
   body.appendChild(main);
   doc.body.appendChild(host);
