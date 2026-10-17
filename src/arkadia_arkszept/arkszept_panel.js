@@ -230,7 +230,8 @@ export function createArkszeptPanel(opts) {
       overflow: hidden; text-overflow: ellipsis; }
     .badge { background: var(--arkszept-danger); color: #fff; border-radius: 8px;
       font-size: 10px; padding: 0 5px; flex: none; }
-    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    /* W31 (D2): .main kotwiczy overlay menu (.menu-host) jak dg convPane */
+    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
     .peer { padding: 6px 10px; border-bottom: 1px solid var(--arkszept-border);
       display: flex; align-items: center; gap: 8px; }
     .peer b { flex: 1; color: var(--arkszept-text); }
@@ -358,10 +359,21 @@ export function createArkszeptPanel(opts) {
       color: var(--arkszept-text-dim); position: relative; }
     .enc-label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
     .enter-label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
-    .menu-list { position: absolute; right: 8px; bottom: 100%;
-      background: var(--arkszept-surface); border: 1px solid var(--arkszept-border); border-radius: 5px;
-      display: flex; flex-direction: column; min-width: 160px; z-index: 5;
-      box-shadow: 0 -2px 8px rgba(0,0,0,.4); }
+    /* W31 (D2) 1:1 dg .arkszept-menu-host (L2582) + .arkszept-menu */
+    /* (L2842-2843): oba menu (nosnika i trojkropkowe) to overlay pod */
+    /* naglowkiem rozmowy, NAD trescia — koniec menu "na dole" w pasku */
+    /* kontrolek. top 39px = dg 2.45rem, boki 7px = 0.45rem, dol 5px = */
+    /* 0.3rem (rem->px po bazie 16px); host przezroczysty dla klikow, */
+    /* menu w nim kliki lapie (pointer-events) */
+    .menu-host{position: absolute; top: 39px; left: 7px; right: 7px; bottom: 5px;
+      z-index: 30; pointer-events: none; display: flex; flex-direction: column; gap: 2px; }
+    .menu-host .menu-list{pointer-events: auto; background: var(--arkszept-bg);
+      border: 1px solid var(--arkszept-border); border-radius: 4px;
+      display: flex; flex-direction: column; gap: 2px; padding: 5px;
+      max-height: 100%; overflow-y: auto; box-shadow: 0 8px 19px rgba(0,0,0,.45); }
+    .menu-host .menu-item{font-size: 13px; min-height: 32px; padding: 6px 10px;
+      border-radius: 4px; display: flex; align-items: center; gap: 6px;
+      box-sizing: border-box; width: 100%; }
     .ttl-item, .menu-item { background: none; border: none; color: var(--arkszept-text);
       font-size: 11px; text-align: left; padding: 5px 10px; cursor: pointer; }
     .ttl-item:hover:not(:disabled), .menu-item:hover:not(:disabled) { background: var(--arkszept-surface-2); }
@@ -694,6 +706,14 @@ export function createArkszeptPanel(opts) {
   peer.appendChild(shieldBtn);
   main.appendChild(peer);
 
+  // W31 (D2) 1:1 dg menuHost (L7800-7801, montaz convPane L7968): warstwa
+  // overlay menu (nosnika i trojkropkowego) nad trescia, zaraz pod
+  // naglowkiem rozmowy — kolejnosc jak dg convPane: contactRow -> menuHost
+  // -> contactInlineHost
+  const menuHost = doc.createElement("div");
+  menuHost.className = "menu-host";
+  main.appendChild(menuHost);
+
   // W31 (D3/D4) 1:1 dg contactInlineHost (L5313): host paska guarda
   // brudnej formy ("Masz niezapisane zmiany") — pod naglowkiem rozmowy,
   // NAD strefa historii z widokiem formy
@@ -804,7 +824,9 @@ export function createArkszeptPanel(opts) {
   bearerMenu.className = "bearer-menu menu-list";
   bearerMenu.style.display = "none";
   bearerMenu.setAttribute("role", "menu");
-  kontrolki.appendChild(bearerMenu);
+  // W31 (D2): dropdown nosnika w overlayu .menu-host pod naglowkiem
+  // (dg L4162), nie w kontrolkach na dole
+  menuHost.appendChild(bearerMenu);
 
   const menuBtn = doc.createElement("button");
   menuBtn.type = "button";
@@ -812,12 +834,15 @@ export function createArkszeptPanel(opts) {
   // W28 1:1 dg swIcon(dots): SVG zamiast emoji (W25-D2 1:1 dg L7725)
   menuBtn.appendChild(swIcon("dots"));
   menuBtn.setAttribute("aria-label", "Menu akcji");
-  kontrolki.appendChild(menuBtn);
+  // W31 (D2) 1:1 dg contactRow (L7796): menu ⋮ na koncu wiersza naglowka
+  // rozmowy (za tarcza), nie w dolnym pasku kontrolek
+  peer.appendChild(menuBtn);
 
   const menuList = doc.createElement("div");
   menuList.className = "menu-list";
   menuList.style.display = "none";
-  kontrolki.appendChild(menuList);
+  // W31 (D2): menu ⋮ w overlayu .menu-host pod naglowkiem (dg L4192/4283)
+  menuHost.appendChild(menuList);
 
   // W31 (D3): formy add/edit NIE zyja juz w kontrolkach — sa pelnym
   // widokiem w strefie historii (1:1 dg buildAddInline/buildEditInline
@@ -1665,6 +1690,8 @@ export function createArkszeptPanel(opts) {
         removeConfirm = false;
         wipeConfirm = false;
         menuList.style.display = "";
+        bearerMenuOpen = false; // 1:1 dg L4080: menu ⋮ zamyka menu nosnika
+        bearerMenu.style.display = "none";
         if (pickerOpen) {
           pickerOpen = false;
           renderPicker();
@@ -1681,6 +1708,8 @@ export function createArkszeptPanel(opts) {
       // 1:1 dg L4078: czyste otwarcie menu zamyka formularz (cancelInline)
       closeAddForm();
       closeEditForm();
+      bearerMenuOpen = false; // 1:1 dg L4080: menu ⋮ zamyka menu nosnika
+      bearerMenu.style.display = "none";
       renderMenu();
       // fala W15 (permutacje T5): warstwy wzajemnie się wykluczają —
       // otwarcie menu zamyka picker odbiorców (symetria: togglePicker
