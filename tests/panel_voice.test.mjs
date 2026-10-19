@@ -458,3 +458,32 @@ test("W5.5: ukryty input .audio-input w DOM kompozera — change trafia do logik
   ctx.A.panel.handleEvent("status", st.p);
   assert.match($(root, ".status").textContent, /Format nieobsługiwany/);
 });
+
+// 1.5.2 (bug: timer cooldownu tylko na ikonie mic): dg renderMicGate
+// (index.ts L4925-4931) ustawia odliczanie na spanach OBU przyciskow
+// (micBtn i fileBtn maja po spanie .arkszept-img-cd); www fileBtn nie
+// mial spana w ogole — ikona pliku byla tylko disabled + tooltip.
+test("1.5.2: cooldown VoS — odliczanie M:SS na OBU ikonach (mic + plik), obie zablokowane", async () => {
+  const ctx = await setupPaired();
+  const { A } = ctx;
+  $(rootA(A), ".mic-btn").click();
+  await tick();
+  $(rootA(A), ".mic-btn").click();
+  await tick();
+  $$(rootA(A), ".vos-preview .pbtn").find((b) => b.textContent === "Wyślij").click();
+  await tick();
+  await tick();
+  A.logic.onLine("Szepczesz do Boria: " + payloadOf(A.sent[A.sent.length - 1]));
+  await tick();
+  const mic = $(rootA(A), ".mic-btn");
+  const file = $(rootA(A), ".file-btn");
+  assert.equal(mic.disabled, true, "cooldown blokuje mic");
+  assert.equal(file.disabled, true, "cooldown blokuje plik");
+  const micCd = $(mic, ".mic-cd");
+  const fileCd = $(file, ".mic-cd");
+  assert.ok(micCd, "span odliczania na mic");
+  assert.ok(fileCd, "span odliczania na ikonie pliku (1:1 dg)");
+  assert.match(micCd.textContent, /^\d+:\d{2}$/, "mic pokazuje M:SS");
+  assert.match(fileCd.textContent, /^\d+:\d{2}$/, "plik pokazuje M:SS (1:1 dg)");
+  assert.equal(fileCd.textContent, micCd.textContent, "jeden licznik 120 s — ten sam tekst na obu ikonach");
+});

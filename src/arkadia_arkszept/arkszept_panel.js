@@ -1876,6 +1876,11 @@ export function createArkszeptPanel(opts) {
   // aria-label 1:1 dg L7610 (www nie miało — luka aria wyrównana)
   fileBtn.appendChild(swIcon("file"));
   fileBtn.setAttribute("aria-label", "Wiadomość głosowa z pliku");
+  // 1.5.2 1:1 dg L7681: span odliczania cooldownu takze na ikonie pliku
+  // (cooldown 120 s — jeden licznik na mic+file, dg L4925-4931)
+  const fileCd = doc.createElement("span");
+  fileCd.className = "mic-cd";
+  fileBtn.appendChild(fileCd);
   const audioInput = doc.createElement("input");
   audioInput.type = "file";
   audioInput.accept = "audio/*";
@@ -3167,6 +3172,8 @@ export function createArkszeptPanel(opts) {
     micCd.textContent = left > 0 && !st.recording
       ? Math.floor(Math.ceil(left / 1000) / 60) + ":" + String(Math.ceil(left / 1000) % 60).padStart(2, "0")
       : "";
+    // 1.5.2 1:1 dg L4930-4931: ten sam licznik widoczny na ikonie pliku
+    fileCd.textContent = micCd.textContent;
     fileBtn.disabled = !enabled || !!st.recording || left > 0;
     fileBtn.title = !enabled ? reason : left > 0 ? cdTxt(left) : "Wiadomość głosowa z pliku";
     // wskaznik nagrywania
