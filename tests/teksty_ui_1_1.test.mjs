@@ -94,7 +94,9 @@ const POPRAWKI = [
   // P1-P3: menu WIPE 1:1 z dg renderMenu (L4163-4165, L4203-4207)
   {id: "P1", forbidden: '"Wyczyść u obu stron"', required: '"Wyczyść rozmowę"'},
   {id: "P2", forbidden: '"Wyczyścić rozmowę u obu stron?"', required: '"Na pewno?"'},
-  {id: "P3", forbidden: 'back.setAttribute("data-action", "wipe-cancel");\n        back.textContent = "Anuluj"', required: 'back.textContent = "Nie"'},
+  // P3 1.5.3: confirm menu-only 1:1 dg pendingConfirm — przycisk "Nie"
+  // żyje w bloku pendingMenuConfirm (zmienna no), nie w starym wipeConfirm
+  {id: "P3", forbidden: 'back.setAttribute("data-action", "wipe-cancel");\n        back.textContent = "Anuluj"', required: 'no.textContent = "Nie"'},
   // P4-P6: meta wiersza historii (dg renderHistory L3388-3414)
   {id: "P4", forbidden: '" ✗ niedoręczono"', required: '"(niedostarczono)"'},
   {id: "P5", forbidden: 'm += " ✓"', required: 'del.title = "Usuń wiadomość"'},

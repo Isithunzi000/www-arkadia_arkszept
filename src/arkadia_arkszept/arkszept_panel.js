@@ -458,6 +458,9 @@ export function createArkszeptPanel(opts) {
     .menu-host .menu-item{font-size: 13px; min-height: 32px; padding: 6px 10px;
       border-radius: 4px; display: flex; align-items: center; gap: 6px;
       box-sizing: border-box; width: 100%; }
+    /* 1.5.3 1:1 dg .arkszept-menu-q (L2854): pytanie w trybie TYLKO-confirm */
+    .menu-host .menu-q{flex: 1 1 auto; padding: 6px 10px; font-size: 13px;
+      color: var(--arkszept-text); }
     .ttl-item, .menu-item { background: none; border: none; color: var(--arkszept-text);
       font-size: 11px; text-align: left; padding: 5px 10px; cursor: pointer; }
     .ttl-item:hover:not(:disabled), .menu-item:hover:not(:disabled) { background: var(--arkszept-surface-2); }
@@ -1000,12 +1003,14 @@ export function createArkszeptPanel(opts) {
   // bez tego re-render (np. przychodzaca wiadomosc) zerowalby brudna forme
   let addDraft = null;
   let editDraft = null;
-  // E2/D6 (port dargoth 13): kasowanie kontaktu wymaga potwierdzenia
-  // inline w menu — bez niego kontakt ginie z jednym kliknięciem
-  let removeConfirm = false;
-  // E2/D7 (port dargoth 08): WIPE kasuje cala rozmowe u obu stron —
-  // confirm inline w menu (jak removeConfirm), jeden klik nie wystarczy
-  let wipeConfirm = false;
+  // E2/D6 (port dargoth 13): kasowanie kontaktu wymaga potwierdzenia —
+  // 1.5.3 1:1 dg: pytanie jako pasek inline w inlineGuardHost
+  // (buildConfirmDeleteInline L5609-5628), NIE wplatane w liste menu;
+  // stan = obecnosc .remove-bar w DOM (removeRemoveConfirm/showRemoveConfirm)
+  // E2/D7 (port dargoth 08) + 1.5.3: WIPE i UNPAIR — confirm przelacza
+  // menu w tryb TYLKO-pytanie 1:1 dg pendingConfirm (L4184-4205, early
+  // return: "Na pewno? [Tak][Nie]", reszta pozycji znika)
+  let pendingMenuConfirm = null; // null | "wipe" | "unpair"
 
   const TTL_PRESETS = [0, 30, 120, 600, 3600];
   const TTL_LABELS = (logic.TTL_LABELS) || {
@@ -1248,6 +1253,42 @@ export function createArkszeptPanel(opts) {
       menuList.appendChild(b);
     };
     if (c) {
+      // 1.5.3 1:1 dg renderMenu L4184-4205: pendingConfirm przelacza menu
+      // w tryb TYLKO-pytanie (early return) — "Na pewno? [Tak][Nie]",
+      // reszta pozycji znika; 'Nie' wraca do pelnej listy bez akcji
+      if (pendingMenuConfirm) {
+        const q = doc.createElement("span");
+        q.className = "menu-q";
+        q.textContent = "Na pewno?";
+        menuList.appendChild(q);
+        const yes = doc.createElement("button");
+        yes.type = "button";
+        yes.className = "menu-item menu-danger";
+        yes.setAttribute("data-action", pendingMenuConfirm + "-yes");
+        yes.textContent = "Tak";
+        yes.title = "Potwierdź akcję";
+        yes.addEventListener("click", () => {
+          const action = pendingMenuConfirm;
+          pendingMenuConfirm = null;
+          menuOpen = false;
+          menuList.style.display = "none";
+          if (action === "wipe") void runBusy(() => logic.wipe(c.name));
+          else void runBusy(() => logic.unpair(c.name));
+        });
+        menuList.appendChild(yes);
+        const no = doc.createElement("button");
+        no.type = "button";
+        no.className = "menu-item";
+        no.setAttribute("data-action", pendingMenuConfirm + "-cancel");
+        no.textContent = "Nie";
+        no.title = "Anuluj";
+        no.addEventListener("click", () => {
+          pendingMenuConfirm = null;
+          renderMenu(); // menu zostaje otwarte z pelna lista (dg L4198-4201)
+        });
+        menuList.appendChild(no);
+        return;
+      }
       // W3e: wyciszenie glosu NIE wchodzi do menu (ikona w wierszu kontaktu);
       // Ustawienia (autoplay/bind/PTT). www 1.3.0 = port dg 4.0.11:
       // pozycja nieaktywna na czas nagrywania (jedyna druga droga do
@@ -1270,105 +1311,37 @@ export function createArkszeptPanel(opts) {
           renderAll();
         });
       // WIPE = szyfrowana ramka: zablokowane bez szyfrowania (U7a, rp);
-      // E2/D7 (port dargoth 08): kasuje cala rozmowe — najpierw confirm
-      // inline w menu (jak przy usuwaniu kontaktu)
-      if (wipeConfirm) {
-        const q = doc.createElement("div");
-        q.className = "remove-confirm";
-        // W19 1:1 z dg renderMenu L4163: jednolite "Na pewno?" dla wipe/unpair
-        q.textContent = "Na pewno?";
-        menuList.appendChild(q);
-        const back = doc.createElement("button");
-        back.type = "button";
-        back.className = "menu-item";
-        back.setAttribute("data-action", "wipe-cancel");
-        // W19 1:1 z dg L4165: przycisk "Nie" (title "Anuluj")
-        back.textContent = "Nie";
-        back.title = "Anuluj";
-        back.addEventListener("click", () => {
-          wipeConfirm = false;
-          menuOpen = false;
-          menuList.style.display = "none";
-        });
-        menuList.appendChild(back);
-        const yes = doc.createElement("button");
-        yes.type = "button";
-        yes.className = "menu-item menu-danger";
-        yes.setAttribute("data-action", "wipe-yes");
-        yes.textContent = "Tak";
-        // W26-5 1:1 dg renderMenu L4164: title "Potwierdź akcję" na Tak
-        yes.title = "Potwierdź akcję";
-        yes.addEventListener("click", () => {
-          wipeConfirm = false;
-          menuOpen = false;
-          menuList.style.display = "none";
-          void runBusy(() => logic.wipe(c.name));
-        });
-        menuList.appendChild(yes);
-      } else {
-        // W19 1:1 z dg L4204: pozycja menu "Wyczyść rozmowę"
-        mk("wipe", "Wyczyść rozmowę",
-          encOn ? "Czyści historię rozmowy u Ciebie i u rozmówcy"
-            : "Wymaga włączonego szyfrowania — włącz „Szyfruj szepty”",
-          !encOn, () => {
-            wipeConfirm = true;
-            menuOpen = true;
-            menuList.style.display = "";
-            renderMenu();
-          });
-      }
-      } // koniec sekcji sparowanej (dg L4240)
-      mk("edit", "Edytuj kontakt",
-        "Zmień dopełniacz lub celownik (np. po zmianie odmiany imienia przez MG)", false,
-        () => { openEditForm(); });
-      // 1:1 z dargoth 13: najpierw confirm inline (Anuluj/Usuń), kasacja
-      // dopiero po potwierdzeniu
-      if (removeConfirm) {
-        const q = doc.createElement("div");
-        q.className = "remove-confirm";
-        q.textContent = "Usunąć kontakt " + c.name + "?";
-        menuList.appendChild(q);
-        const back = doc.createElement("button");
-        back.type = "button";
-        back.className = "menu-item";
-        back.setAttribute("data-action", "remove-cancel");
-        back.textContent = "Anuluj";
-        back.addEventListener("click", () => {
-          // jak kazda inna akcja menu: zamyka menu (spójność z wrapperem mk)
-          removeConfirm = false;
-          menuOpen = false;
-          menuList.style.display = "none";
-        });
-        menuList.appendChild(back);
-        const yes = doc.createElement("button");
-        yes.type = "button";
-        yes.className = "menu-item menu-danger";
-        yes.setAttribute("data-action", "remove-yes");
-        yes.textContent = "Usuń";
-        yes.addEventListener("click", () => {
-          removeConfirm = false;
-          menuOpen = false;
-          menuList.style.display = "none";
-          logic.removeContact(c.name);
-          // 1:1 z dargoth 13: kasujac aktywny kontakt przelaczamy na
-          // nastepny z listy (a nie na pusty widok)
-          const rest = logic.listContacts();
-          selectContact(rest.length ? rest[0] : null); // listContacts: nazwy
-        });
-        menuList.appendChild(yes);
-      } else {
-        mk("remove", "Usuń kontakt", "Usuń kontakt z listy", false, () => {
-          // zamkniecie menu robi wrapper mk — otwieramy ponownie w trybie
-          // potwierdzenia
-          removeConfirm = true;
+      // E2/D7 (port dargoth 08): kasuje cala rozmowe — 1.5.3: confirm
+      // przelacza menu w tryb TYLKO-pytanie (blok pendingMenuConfirm wyzej)
+      mk("wipe", "Wyczyść rozmowę",
+        encOn ? "Czyści historię rozmowy u Ciebie i u rozmówcy"
+          : "Wymaga włączonego szyfrowania — włącz „Szyfruj szepty”",
+        !encOn, () => {
+          pendingMenuConfirm = "wipe";
           menuOpen = true;
           menuList.style.display = "";
           renderMenu();
         });
-      }
+      } // koniec sekcji sparowanej (dg L4240)
+      mk("edit", "Edytuj kontakt",
+        "Zmień dopełniacz lub celownik (np. po zmianie odmiany imienia przez MG)", false,
+        () => { openEditForm(); });
+      // 1:1 z dargoth 13: najpierw confirm (Anuluj/Usuń), kasacja dopiero
+      // po potwierdzeniu — 1.5.3 1:1 dg: pasek inline w inlineGuardHost,
+      // menu zostaje zamkniete (robi to wrapper mk)
+      mk("remove", "Usuń kontakt", "Usuń kontakt z listy", false, () => {
+        showRemoveConfirm(c.name);
+      });
       if (paired || c.desync) {
+        // 1.5.3 1:1 dg L4278-4284: unpair tez przez pendingConfirm —
+        // wczesniej www kasowalo klucze jednym kliknięciem bez pytania
         mk("unpair", "Usuń parowanie", "Kasuje klucze szyfrowania po obu stronach",
-          false, () => { void runBusy(() => logic.unpair(c.name)); }, "danger");
+          false, () => {
+            pendingMenuConfirm = "unpair";
+            menuOpen = true;
+            menuList.style.display = "";
+            renderMenu();
+          }, "danger");
       }
     }
     // W17 1:1 z dargoth L4247-4252: Pomoc zawsze na końcu menu ⋮
@@ -1460,6 +1433,54 @@ export function createArkszeptPanel(opts) {
     // W31 (D3) 1:1 dg showInlineGuard (L5324-5360): pasek ląduje w hoscie
     // pod naglowkiem rozmowy (nad strefa historii z forma), nie w samej
     // formie — forma jest odbudowywana przez kazdy renderHistory
+    inlineGuardHost.appendChild(bar);
+  }
+
+  // 1.5.3 1:1 dg buildConfirmDeleteInline (L5609-5628): pytanie o usuniecie
+  // kontaktu jako pasek inline w inlineGuardHost (ta sama strefa i styl co
+  // guard brudnej formy) — menu zamyka sie, pytanie NIE wplata sie w liste
+  // pozycji. Anuluj = cancelInline (pasek znika, rozmowa zostaje).
+  function removeRemoveConfirm() {
+    const bar = inlineGuardHost.querySelector(".remove-bar");
+    if (bar) bar.remove();
+  }
+
+  function showRemoveConfirm(name) {
+    // brudna forma + zadanie paska = najpierw decyzja o zmianach (guard
+    // z odlozona akcja), jak dg enterInline (L5324-5329)
+    if ((addOpen && addIsDirty()) || (editOpen && editIsDirty())) {
+      showFormGuard(() => showRemoveConfirm(name));
+      return;
+    }
+    closeAddForm();
+    closeEditForm();
+    removeFormGuard();
+    removeRemoveConfirm();
+    const bar = doc.createElement("div");
+    bar.className = "form-guard remove-bar";
+    const text = doc.createElement("span");
+    text.className = "form-guard-text";
+    text.textContent = "Usunąć kontakt " + name + "?";
+    const yes = doc.createElement("button");
+    yes.type = "button";
+    yes.setAttribute("data-action", "remove-yes");
+    yes.textContent = "Usuń";
+    yes.addEventListener("click", () => {
+      removeRemoveConfirm();
+      logic.removeContact(name);
+      // 1:1 z dargoth 13: kasujac aktywny kontakt przelaczamy na
+      // nastepny z listy (a nie na pusty widok)
+      const rest = logic.listContacts();
+      selectContact(rest.length ? rest[0] : null); // listContacts: nazwy
+    });
+    const cancel = doc.createElement("button");
+    cancel.type = "button";
+    cancel.setAttribute("data-action", "remove-cancel");
+    cancel.textContent = "Anuluj";
+    cancel.addEventListener("click", () => removeRemoveConfirm());
+    bar.appendChild(text);
+    bar.appendChild(yes);
+    bar.appendChild(cancel);
     inlineGuardHost.appendChild(bar);
   }
 
@@ -1804,8 +1825,8 @@ export function createArkszeptPanel(opts) {
     if (!menuOpen && ((addOpen && addIsDirty()) || (editOpen && editIsDirty()))) {
       showFormGuard(() => {
         menuOpen = true;
-        removeConfirm = false;
-        wipeConfirm = false;
+        pendingMenuConfirm = null;
+        removeRemoveConfirm();
         menuList.style.display = "";
         bearerMenuOpen = false; // 1:1 dg L4080: menu ⋮ zamyka menu nosnika
         bearerMenu.style.display = "none";
@@ -1818,13 +1839,14 @@ export function createArkszeptPanel(opts) {
       return;
     }
     menuOpen = !menuOpen;
-    removeConfirm = false;
-    wipeConfirm = false;
+    pendingMenuConfirm = null;
     menuList.style.display = menuOpen ? "" : "none";
     if (menuOpen) {
       // 1:1 dg L4078: czyste otwarcie menu zamyka formularz (cancelInline)
+      // — 1.5.3: i pasek potwierdzenia usuniecia kontaktu (dg cancelInline)
       closeAddForm();
       closeEditForm();
+      removeRemoveConfirm();
       bearerMenuOpen = false; // 1:1 dg L4080: menu ⋮ zamyka menu nosnika
       bearerMenu.style.display = "none";
       renderMenu();
@@ -4071,7 +4093,8 @@ export function createArkszeptPanel(opts) {
     ttlOpen = false; menuOpen = false; settingsOpen = false;
     helpOpen = false; bearerMenuOpen = false; // W17: warstwy nie przechodza
     sasOpen = false; // B4: widok SAS nie przechodzi miedzy rozmowami
-    removeConfirm = false;
+    pendingMenuConfirm = null; // 1.5.3: confirm menu nie przechodzi miedzy rozmowami
+    removeRemoveConfirm(); // 1.5.3: i pasek usuwania kontaktu (dg cancelInline)
     reactPickerFor = null; delConfirmEntry = null; // W7.2: stan per rozmowa
     menuList.style.display = "none";
     closeAddForm();

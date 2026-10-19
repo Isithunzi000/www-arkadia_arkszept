@@ -371,3 +371,106 @@ test("W26-5 I: bramka form — label aktywności 'wysyłka wiadomości' 1:1 dg L
   assert.match(lastStatus(A.statuses), /Brakuje form dla Boria: celownik \(wysyłka wiadomości\)\./,
     "RED na starym kodzie: www miało '(wysyłka).' — dg L5851: '(wysyłka wiadomości).'");
 });
+
+// 1.5.3 (bug: confirm 'Usun kontakt' wplatal sie w liste menu jako golym
+// tekstem — .remove-confirm bez CSS; dg renderuje pasek inline w
+// contactInlineHost, a wipe/unpair przelacza menu w tryb TYLKO-pytanie
+// z early return; www dodatkowo nie mialo confirmu dla unpair).
+test("1.5.3: 'Usuń kontakt' — pasek inline w inline-guard-host 1:1 dg, menu zamknięte", async () => {
+  const { dom, panel, root } = await makePanelPaired();
+  const items = await openMenu(dom, root);
+  const remove = items.find((b) => b.dataset.action === "remove");
+  assert.ok(remove, "pozycja 'Usuń kontakt' w menu");
+  remove.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await tick();
+  const bar = $(root, ".inline-guard-host .remove-bar");
+  assert.ok(bar, "pasek potwierdzenia w inline-guard-host (1:1 dg buildConfirmDeleteInline L5609)");
+  assert.match(bar.textContent, /Usunąć kontakt Boria\?/, "pytanie 1:1 dg");
+  assert.ok(!$(root, ".menu-list .remove-confirm"), "pytanie NIE wplata się w listę menu");
+  const menuList = $(root, ".menu-list");
+  assert.equal(menuList.style.display, "none", "menu zamknięte po kliknięciu 'Usuń kontakt'");
+  panel.close();
+});
+
+test("1.5.3: pasek remove — Anuluj zostawia kontakt, Usuń kasuje i przełącza na następny", async () => {
+  const { dom, A, panel, root } = await makePanelPaired();
+  A.logic.addContact("Celia", "celii", "celii");
+  panel.handleEvent("contacts", {});
+  const openBar = async () => {
+    const items = await openMenu(dom, root);
+    items.find((b) => b.dataset.action === "remove")
+      .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    await tick();
+    return $(root, ".inline-guard-host .remove-bar");
+  };
+  // Anuluj: pasek znika, kontakt zostaje
+  let bar = await openBar();
+  assert.ok(bar, "pasek otwarty");
+  $(bar, '[data-action="remove-cancel"]')
+    .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await tick();
+  assert.ok(!$(root, ".inline-guard-host .remove-bar"), "Anuluj zamyka pasek");
+  assert.ok(A.logic.getContact("Boria"), "kontakt nietknięty po Anuluj");
+  // Usuń: kasacja + przełączenie na następny kontakt (1:1 dargoth 13)
+  bar = await openBar();
+  $(bar, '[data-action="remove-yes"]')
+    .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await tick();
+  assert.ok(!A.logic.getContact("Boria"), "kontakt skasowany po Usuń");
+  assert.ok(!$(root, ".inline-guard-host .remove-bar"), "pasek znika po kasacji");
+  panel.close();
+});
+
+test("1.5.3: wipe — menu w trybie TYLKO-pytanie 1:1 dg (Na pewno? Tak/Nie, early return)", async () => {
+  const { dom, panel, root } = await makePanelPaired();
+  const items = await openMenu(dom, root);
+  items.find((b) => b.dataset.action === "wipe")
+    .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await tick();
+  const actions = [...root.querySelectorAll(".menu-list [data-action]")].map((b) => b.dataset.action);
+  assert.deepEqual(actions, ["wipe-yes", "wipe-cancel"],
+    "menu pokazuje WYŁĄCZNIE potwierdzenie (dg L4184-4205 early return)");
+  const q = $(root, ".menu-list .menu-q");
+  assert.ok(q, "pytanie z klasą menu-q (1:1 dg .arkszept-menu-q)");
+  assert.equal(q.textContent, "Na pewno?", "tekst pytania 1:1 dg");
+  panel.close();
+});
+
+test("1.5.3: wipe — 'Nie' wraca do pełnej listy menu bez wykonania akcji", async () => {
+  const { dom, A, panel, root } = await makePanelPaired();
+  const sentBefore = A.sent.length;
+  const items = await openMenu(dom, root);
+  items.find((b) => b.dataset.action === "wipe")
+    .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await tick();
+  $(root, '.menu-list [data-action="wipe-cancel"]')
+    .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await tick();
+  const actions = [...root.querySelectorAll(".menu-list [data-action]")].map((b) => b.dataset.action);
+  assert.ok(actions.includes("settings") && actions.includes("remove"),
+    "'Nie' przywraca pełną listę menu (dg L4198-4201)");
+  assert.ok(!actions.includes("wipe-yes") && !actions.includes("wipe-cancel"),
+    "po 'Nie' potwierdzenie znika z DOM (przerender pełnej listy, nie ukrycie)");
+  assert.equal(A.sent.length, sentBefore, "żadna ramka WIPE nie wyszła");
+  panel.close();
+});
+
+test("1.5.3: 'Usuń parowanie' — confirm 'Na pewno?' przed wykonaniem (1:1 dg pendingConfirm)", async () => {
+  const { dom, A, panel, root } = await makePanelPaired();
+  const sentBefore = A.sent.length;
+  const items = await openMenu(dom, root);
+  const unpair = items.find((b) => b.dataset.action === "unpair");
+  assert.ok(unpair, "pozycja 'Usuń parowanie' w menu (sparowane)");
+  unpair.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await tick();
+  const actions = [...root.querySelectorAll(".menu-list [data-action]")].map((b) => b.dataset.action);
+  assert.deepEqual(actions, ["unpair-yes", "unpair-cancel"],
+    "menu-only confirm też dla unpair (early return 1:1 dg)");
+  assert.equal(A.sent.length, sentBefore, "bez 'Tak' unpair NIE wykonuje się");
+  $(root, '.menu-list [data-action="unpair-yes"]')
+    .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await tick();
+  await tick();
+  assert.ok(A.sent.length > sentBefore, "dopiero 'Tak' wysyła ramkę unpair");
+  panel.close();
+});
