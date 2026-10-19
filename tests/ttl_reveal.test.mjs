@@ -197,3 +197,61 @@ test("W7.1: obraz TTL — revealTimed odsłania, sweep po wygaśnięciu zabiera 
     "sweep po odsłonięciu i wygaśnięciu zabiera obraz"
   );
 });
+
+// 1.5.2 (bug: countdown TTL stal w miejscu): dg sweepExpired ma galaz
+// activeTicks (L3716-3718) — gdy aktywna rozmowa ma zyjace wpisy TTL,
+// kazdy cykl sweepa wymusza przerender, wiec "zniknie za M:SS" tyka.
+// www emitowal historie TYLKO gdy cos wygaslo — countdown renderowal
+// sie raz i zamieral do nastepnego zdarzenia. Logika www nie zna
+// aktywnego kontaktu (UI-agnostic): emituje historie dla kazdego
+// kontaktu z tykajacym TTL, a panel sam bramkuje po activeName.
+test("1.5.2: sweep z żyjącym odsłoniętym TTL emituje historię co cykl (countdown tyka)", async () => {
+  const { A, B } = await makePaired();
+  A.logic.setDisappearing("Boria", 30);
+  await A.logic.sendText("Boria", "tajny paragon");
+  await deliverLast(A, B);
+
+  const before = A.fakeNow();
+  const e = B.logic.getContact("Adal").history.filter((x) => x.dir === "in").pop();
+  B.logic.revealTimed("Adal", e);
+
+  // 2 s później, bez wygaśnięcia: countdown na ekranie musi się ruszyć,
+  // więc sweep emituje historię mimo że nic nie wygasło
+  B.setNow(before + 2 * 1000);
+  B.events.length = 0;
+  B.logic.sweepExpired();
+  assert.ok(
+    B.logic.getContact("Adal").history.some((x) => x.text === "tajny paragon"),
+    "wpis żyje — nic nie wygasło"
+  );
+  assert.ok(
+    B.events.some((x) => x.name === "history" && x.payload && x.payload.name === "Adal"),
+    "sweep emituje historię dla tykającego TTL (przerender countdownu)"
+  );
+});
+
+test("1.5.2: sweep bez tykającego TTL NIE emituje historii (cisza jak dotychczas)", async () => {
+  const { A, B } = await makePaired();
+  await A.logic.sendText("Boria", "zwykla wiadomosc");
+  await deliverLast(A, B);
+
+  // zwykły wpis bez TTL — sweep ma być cichy
+  B.events.length = 0;
+  B.logic.sweepExpired();
+  assert.ok(
+    !B.events.some((x) => x.name === "history"),
+    "brak emisji historii dla kontaktu bez TTL"
+  );
+
+  // nieodsłonięty TTL (ttlSec bez expiresAt) — też cisza (odliczanie
+  // jeszcze nie wystartowało, F9 non-retroactive)
+  A.logic.setDisappearing("Boria", 30);
+  await A.logic.sendText("Boria", "tajny paragon");
+  await deliverLast(A, B);
+  B.events.length = 0;
+  B.logic.sweepExpired();
+  assert.ok(
+    !B.events.some((x) => x.name === "history"),
+    "brak emisji dla nieodsłoniętego TTL (bez expiresAt)"
+  );
+});

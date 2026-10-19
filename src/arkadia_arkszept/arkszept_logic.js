@@ -2797,6 +2797,13 @@ export function createArkszeptLogic(deps) {
       if (c.history.length !== before) {
         c.unseenCount = Math.min(c.unseenCount, c.history.length);
         emitHistory(c.name);
+      } else {
+        // 1.5.2 1:1 dg activeTicks (L3716-3718): kontakt ma żyjące wpisy
+        // TTL i nic nie wygasło — emitujemy historię co cykl, żeby panel
+        // przerenderował tykający countdown "zniknie za M:SS". Logika
+        // nie zna aktywnego kontaktu (UI-agnostic) — panel bramkuje
+        // przerender po activeName w handlerze zdarzenia "history".
+        emitHistory(c.name);
       }
     }
   }
