@@ -96,10 +96,10 @@ test("W30: ikony obrys 1.5 (dg UI-v2 par. 6)", () => {
 });
 
 test("W30: stopka wersji 1:1 dg (vX.Y.Z | DD-MM-RRRR)", async () => {
-  const { root } = fixture({ version: "1.5.2", buildDate: "19-10-2026" });
+  const { root } = fixture({ version: "1.5.3", buildDate: "19-10-2026" });
   const foot = root.querySelector(".ver-foot");
   assert.ok(foot, "stopka .ver-foot istnieje");
-  assert.equal(foot.textContent, "v1.5.2 | 19-10-2026", "tresc 1:1 dg L7959");
+  assert.equal(foot.textContent, "v1.5.3 | 19-10-2026", "tresc 1:1 dg L7959");
 });
 
 test("W30: stopka bez wersji = brak elementu (tryb e2e/inject)", () => {
