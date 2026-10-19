@@ -218,6 +218,11 @@ Dane mają postać obiektu JSON i zawierają parametry:
 
 ### Objects.Nums / Objects.Data
 
+**Uwaga o wielkości liter (zweryfikowane 2026-10-19):** na drucie
+nazwy tych pakietów lecą małymi literami (`objects.nums` /
+`objects.data`); nazwy poniżej pochodzą ze spec forum t=740.
+Konsument GMCP powinien matchować nazwy case-insensitive.
+
 Komunikaty dwustronne, Arkadia przesyła informacje o obiektach na
 lokacji, w której znajduje się postać gracza, klient może muda
 odpytać.

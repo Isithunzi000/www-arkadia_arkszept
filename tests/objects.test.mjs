@@ -1,5 +1,7 @@
 // Testy stanu team/objects (W4-krok 2): shim akumuluje ramki GMCP
 // Objects.Nums (replace) i Objects.Data (merge per id), 1:1 z semantyką
+// Fixture'y celowo MAŁYMI literami (objects.nums/objects.data) — tak leci
+// na drucie produkcyjnym Arkadii; shim normalizuje case przy matchu.
 // klienta www (Game.data.objects w client.min.js, zweryfikowane 2026-10-03)
 // i TeamManager/ObjectManager Dargotha. Logika dostaje getTeamMembers /
 // getLocationPlayers przez deps z degradacją do [] (wzór rp: apiRef &&
@@ -59,19 +61,19 @@ function makeSandbox(opts = {}) {
 
 test('Nums = replace: obiekt spoza listy znika ze stanu', () => {
   const sb = makeSandbox();
-  sb.Gmcp.parse_option_subnegotiation(frame('Objects.Data', {
+  sb.Gmcp.parse_option_subnegotiation(frame('objects.data', {
     1: { desc: 'Ala', avatar: true, team: true },
     2: { desc: 'bob', avatar: true },
   }));
-  sb.Gmcp.parse_option_subnegotiation(frame('Objects.Nums', [2]));
+  sb.Gmcp.parse_option_subnegotiation(frame('objects.nums', [2]));
   const loc = JSON.parse(JSON.stringify(sb.__arkszept_shim.getObjectsOnLocation()));
   assert.deepEqual(loc.map((o) => o.id).sort(), ['2'], 'obiekt 1 wycięty przez Nums');
 });
 
 test('Data = merge per id: zmiana hp nie niszczy desc', () => {
   const sb = makeSandbox();
-  sb.Gmcp.parse_option_subnegotiation(frame('Objects.Data', { 7: { desc: 'Cel', hp: 3 } }));
-  sb.Gmcp.parse_option_subnegotiation(frame('Objects.Data', { 7: { hp: 5 } }));
+  sb.Gmcp.parse_option_subnegotiation(frame('objects.data', { 7: { desc: 'Cel', hp: 3 } }));
+  sb.Gmcp.parse_option_subnegotiation(frame('objects.data', { 7: { hp: 5 } }));
   const loc = JSON.parse(JSON.stringify(sb.__arkszept_shim.getObjectsOnLocation()));
   const o7 = loc.find((o) => o.id === '7');
   assert.equal(o7.desc, 'Cel', 'desc zachowany');
@@ -80,20 +82,20 @@ test('Data = merge per id: zmiana hp nie niszczy desc', () => {
 
 test('team===true wchodzi z desc; team===false usuwa po mapowaniu id→nazwa', () => {
   const sb = makeSandbox();
-  sb.Gmcp.parse_option_subnegotiation(frame('Objects.Data', {
+  sb.Gmcp.parse_option_subnegotiation(frame('objects.data', {
     3: { desc: 'daga', avatar: true, team: true },
     4: { desc: 'ewa', avatar: true, team: true },
   }));
   assert.deepEqual(JSON.parse(JSON.stringify(sb.__arkszept_shim.getTeamMembers())).sort(),
     ['daga', 'ewa']);
-  sb.Gmcp.parse_option_subnegotiation(frame('Objects.Data', { 3: { team: false } }));
+  sb.Gmcp.parse_option_subnegotiation(frame('objects.data', { 3: { team: false } }));
   assert.deepEqual(JSON.parse(JSON.stringify(sb.__arkszept_shim.getTeamMembers())), ['ewa'],
     'team=false usuwa nazwę wcześniej widzianą po id 3');
 });
 
 test('__category: avatar→player, sam team→team', () => {
   const sb = makeSandbox();
-  sb.Gmcp.parse_option_subnegotiation(frame('Objects.Data', {
+  sb.Gmcp.parse_option_subnegotiation(frame('objects.data', {
     5: { desc: 'gnom', avatar: true },
     6: { desc: 'wilk', team: true },
     8: { desc: 'skalny golem' },
@@ -107,7 +109,7 @@ test('__category: avatar→player, sam team→team', () => {
 
 test('ramki Objects przechodzą do oryginalnego parsera (shim tylko podgląda)', () => {
   const sb = makeSandbox();
-  const f = frame('Objects.Nums', [1]);
+  const f = frame('objects.nums', [1]);
   const r = sb.Gmcp.parse_option_subnegotiation(f);
   assert.equal(sb.__calls.gmcp.length, 1, 'ramka do oryginału');
   assert.equal(r, 'gmcp-ok', 'wartość zwrotna oryginału');

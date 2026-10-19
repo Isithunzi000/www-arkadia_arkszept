@@ -206,13 +206,16 @@
         if (message.charCodeAt(0) === 0xC9) {
           var spaceIdx = message.indexOf(' ');
           var pkg = spaceIdx > 0 ? message.substring(1, spaceIdx) : '';
-          if (pkg === 'Objects.Nums' || pkg === 'Objects.Data') {
+          // Drut Arkadii: nazwy pakietów lecą małymi literami
+          // (objects.nums / objects.data) — match case-insensitive.
+          var pkgNorm = pkg.toLowerCase();
+          if (pkgNorm === 'objects.nums' || pkgNorm === 'objects.data') {
             // podgląd dla celowania multicastu; ramka idzie dalej zawsze
             var objPayload = null;
             try { objPayload = JSON.parse(message.substring(spaceIdx + 1)); }
             catch (e) { objPayload = null; }
             if (objPayload !== null) {
-              if (pkg === 'Objects.Nums') handleObjectsNums(objPayload);
+              if (pkgNorm === 'objects.nums') handleObjectsNums(objPayload);
               else handleObjectsData(objPayload);
             }
           } else if (pkg === 'gmcp_msgs') {
