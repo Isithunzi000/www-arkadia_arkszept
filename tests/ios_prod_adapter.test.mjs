@@ -257,7 +257,7 @@ async function sendAndDeliverImage(A, B) {
     const v = B.logic.onLine("Adal szepcze do ciebie: " + w);
     assert.equal(v.action, "mask", "linia obrazu zamaskowana u B");
   }
-  await tick();
+  await waitFor(() => lastImageEntry(B), "wpis obrazu u B");
   for (const w of wires) A.logic.onLine("Szepczesz do Boria: " + w);
   const res = await pSend;
   assert.equal(res.ok, true, "sendImage ok");
@@ -331,7 +331,8 @@ test("plik -> decodeImage (bitmap+canvas) -> AVIF z PRAWDZIWEGO WASM -> drut -> 
   // B: dostarczenie -> pelny wpis obrazu (W6.2)
   const verdict = B.logic.onLine("Adal szepcze do ciebie: " + wire);
   assert.equal(verdict.action, "mask");
-  await tick();
+  await waitFor(() => B.logic.getContact("Adal").history.at(-1)?.image,
+    "wpis obrazu u B");
   const bEntry = B.logic.getContact("Adal").history.at(-1);
   assert.ok(bEntry.image, "wpis obrazu u B");
   assert.equal(bEntry.image.format, 3);
