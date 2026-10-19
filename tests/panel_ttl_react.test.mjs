@@ -301,3 +301,26 @@ test("W7.2/F10: DELETE u odbiorcy — tombstone 'Rozmówca usunął wiadomość'
   const tomb = A.logic.getContact("Boria").history.filter((e) => e.dir === "info").pop();
   assert.ok(tomb && tomb.text.includes("Rozmówca usunął wiadomość"), "tombstone 1:1 z rp: " + (tomb && tomb.text));
 });
+
+// 1.5.2 (bug: tresc TTL w podgladzie pod nazwa kontaktu): www contactPreview
+// brakowalo galezi z dg (index.ts L3076: if (last.ttlSec) return
+// "znikająca wiadomość") — pierwsza linia nieodslonietej znikajacej
+// wiadomosci wyciekala na liste kontaktow, omijajac click-to-reveal.
+test("1.5.2: podgląd na liście — nieodsłonięty TTL jako 'znikająca wiadomość' (1:1 dg)", async () => {
+  const { ui } = await setupTimedIncoming();
+  const row = $(ui.root, '.crow[data-name="Adal"]');
+  assert.ok(row, "wiersz kontaktu Adal na liście");
+  const pv = $(row, ".cprev");
+  assert.ok(pv, "komórka podglądu w wierszu");
+  assert.equal(pv.textContent, "znikająca wiadomość", "placeholder 1:1 dg contactPreview L3076");
+  assert.ok(!pv.textContent.includes("paragon tajny"), "treść TTL nie wycieka do podglądu");
+});
+
+test("1.5.2: podgląd na liście — odsłonięty TTL nadal jako 'znikająca wiadomość' (dg: niezależnie od revealed)", async () => {
+  const { B, ui, entry } = await setupTimedIncoming();
+  B.logic.revealTimed("Adal", entry);
+  ui.refresh();
+  const pv = $($(ui.root, '.crow[data-name="Adal"]'), ".cprev");
+  assert.equal(pv.textContent, "znikająca wiadomość", "placeholder też po odsłonięciu (1:1 dg)");
+  assert.ok(!pv.textContent.includes("paragon tajny"), "treść nadal nie w podglądzie");
+});

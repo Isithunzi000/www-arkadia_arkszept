@@ -2100,6 +2100,10 @@ export function createArkszeptPanel(opts) {
   function contactPreview(c) {
     const last = c.history[c.history.length - 1];
     if (!last) return "—";
+    // 1.5.2 1:1 dg L3076: neutralny placeholder niezaleznie od kierunku
+    // i stanu revealed — zamyka tez podpis obrazu TTL (siedzi w text
+    // przez imageLabelText) i wlasna kopie nadawcy
+    if (last.ttlSec) return "znikająca wiadomość";
     if (!last.text) return "• • •";
     return String(last.text).split("\n")[0];
   }
