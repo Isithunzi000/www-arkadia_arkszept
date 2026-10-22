@@ -195,9 +195,19 @@ test("panel: Akceptuj po ofercie z drutu, potem Usuń parowanie", async () => {
   assert.ok($ (root, ".shield-btn").getAttribute("aria-label").includes("Sparowano"),
     "tarcza pokazuje stan sparowany 1:1 dg");
 
-  const unBtn = $$($ (root, ".pairzone"), ".pbtn").find((b) => b.textContent === "Usuń parowanie");
-  assert.ok(unBtn, "Usuń parowanie widoczne");
-  unBtn.click();
+  // W32: pairzone NIE ma juz "Usuń parowanie" (dg F3d) — jedyna droga =
+  // menu ⋮ z potwierdzeniem "Na pewno? [Tak][Nie]" (1.5.3, dg L4278-4284)
+  assert.ok(!$$($ (root, ".pairzone"), ".pbtn").some((b) => b.textContent === "Usuń parowanie"),
+    "brak przycisku w pairzone");
+  $(root, ".menu-btn").dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await tick();
+  const unItem = $$(root, ".menu-list [data-action]").find((b) => b.getAttribute("data-action") === "unpair");
+  assert.ok(unItem, "Usuń parowanie w menu ⋮");
+  unItem.click();
+  await tick();
+  const yes = $(root, '.menu-list [data-action="unpair-yes"]');
+  assert.ok(yes, "potwierdzenie Tak");
+  yes.click();
   await tick();
   assert.equal(B.logic.getContact("Adal").machine.state, "niesparowany", "rozlaczone");
 });

@@ -365,8 +365,13 @@ export function createArkszeptPanel(opts) {
       color: var(--arkszept-bg); border-radius: 4px; padding: 5px 12px;
       font-size: 13px; font-weight: 500; min-height: 28px; cursor: pointer; }
     .composer button:disabled, .composer textarea:disabled { opacity: .45; cursor: default; }
-    /* picker emoji (fala W15/S4, port rp 4.0.9) */
-    .emoji-panel { position: fixed; right: 16px; bottom: 90px; width: 240px;
+    /* picker emoji (fala W15/S4, port rp 4.0.9); W32 1:1 dg L2587/L2714:
+       host = overlay na .wrap (pointer-events:none — kliki przechodza),
+       panel absolute kotwiczony JS (anchorEmoji) — fixed right:16px
+       bottom:90px wyparte (W29 resize odrywal panel od przycisku) */
+    .emoji-host { position: absolute; inset: 0; pointer-events: none; z-index: 40; }
+    .emoji-panel { position: absolute; pointer-events: auto; width: 240px;
+      box-sizing: border-box; max-height: 11rem; overflow-y: auto;
       background: var(--arkszept-surface); border: 1px solid var(--arkszept-border); border-radius: 8px;
       padding: 8px; z-index: 40; box-shadow: 0 4px 16px rgba(0,0,0,.5); }
     .emoji-search { width: 100%; box-sizing: border-box; background: var(--arkszept-surface);
@@ -681,6 +686,13 @@ export function createArkszeptPanel(opts) {
   const body = doc.createElement("div");
   body.className = "body";
   wrap.appendChild(body);
+  // W32 1:1 dg L8026-8027 (root.appendChild(emojiHost)): host overlay
+  // pickera emoji = rodzenstwo .body na .wrap, NIE dziecko .main
+  // (w31_layout_parity); position:absolute wyjmuje go z flexu, wiec pusty
+  // nie zostawia szczeliny (regula root>div:empty z dg niepotrzebna)
+  const emojiHost = doc.createElement("div");
+  emojiHost.className = "emoji-host";
+  wrap.appendChild(emojiHost);
 
   // --- lewa kolumna: szukajka + lista ---
   const side = doc.createElement("div");
@@ -1985,8 +1997,34 @@ export function createArkszeptPanel(opts) {
   function closeEmoji() {
     if (emojiPanel) { emojiPanel.remove(); emojiPanel = null; }
   }
+  // W32 1:1 dg anchorEmoji L7031-7047 (4.0.15a/b/c): panel kotwiczony do
+  // przycisku emoji wewnatrz .emoji-host; left do lewej krawedzi przycisku
+  // z clampem 4..maxLeft; maxHeight clamp 96..176 wg miejsca nad
+  // przyciskiem; pomiar PO doklejeniu panelu (dg 4.0.15a)
+  function anchorEmoji(panel) {
+    if (!panel) return;
+    const hostRect = emojiHost.getBoundingClientRect();
+    const btnRect = emojiBtn.getBoundingClientRect();
+    const panelW = panel.offsetWidth || 240;
+    const maxLeft = Math.max(4, hostRect.width - panelW - 4);
+    const left = Math.min(Math.max(4, btnRect.left - hostRect.left), maxLeft);
+    panel.style.left = left + "px";
+    const spaceAbove = btnRect.top - hostRect.top - 8;
+    panel.style.maxHeight = Math.max(96, Math.min(176, spaceAbove)) + "px";
+    panel.style.bottom = Math.max(0, hostRect.bottom - btnRect.top + 4) + "px";
+  }
   function openEmoji() {
     if (emojiPanel) { closeEmoji(); return; }
+    // W32 1:1 dg toggleEmojiPanel L6946-6956: picker tylko przy aktywnym
+    // kontakcie; otwarcie wzajemnie rozlaczne z pickerem Do:, menu ⋮ i
+    // dropdownem nosnika
+    if (!activeContact()) return;
+    pickerOpen = false;
+    menuOpen = false;
+    bearerMenuOpen = false;
+    menuList.style.display = "none";
+    bearerMenu.style.display = "none";
+    renderPicker();
     const panel = doc.createElement("div");
     panel.className = "emoji-panel";
     const search = doc.createElement("input");
@@ -2016,6 +2054,9 @@ export function createArkszeptPanel(opts) {
         textarea.setSelectionRange(p, p);
         emojiRemember(ch); // ostatnio uzywane (kompozer 06), persist
         renderEmoji();
+        // W32: re-kotwiczenie po wstawieniu (autogrow textarei przesuwa
+        // przycisk — dg re-kotwiczy przy kazdym renderEmojiPanel)
+        anchorEmoji(emojiPanel);
       });
       return b;
     }
@@ -2045,8 +2086,11 @@ export function createArkszeptPanel(opts) {
     }
     search.addEventListener("input", renderEmoji);
     renderEmoji();
-    main.appendChild(panel);
+    // W32 1:1 dg: panel w .emoji-host (overlay na .wrap), pomiar kotwicy
+    // PO doklejeniu (dg 4.0.15a)
+    emojiHost.appendChild(panel);
     emojiPanel = panel;
+    anchorEmoji(panel);
   }
   emojiBtn.addEventListener("click", openEmoji);
 
@@ -2959,7 +3003,7 @@ export function createArkszeptPanel(opts) {
   }
 
   // --- strefa parowania ---
-  function renderPairZone() {
+  function renderPairZoneInner() {
     pairzone.replaceChildren();
     const c = activeContact();
     if (!c) { pairzone.style.display = "none"; return; }
@@ -3015,10 +3059,9 @@ export function createArkszeptPanel(opts) {
           void runBusy(() => logic.repair(c.name));
         }));
       }
-      // W19 1:1 z dg L4239: tooltip "Kasuje klucze szyfrowania po obu stronach"
-      pairzone.appendChild(mkBtn("danger", "Usuń parowanie", "Kasuje klucze szyfrowania po obu stronach", () => {
-        void runBusy(() => logic.unpair(c.name));
-      }));
+      // W32 1:1 dg F3d (L4035-4037): pasek akcji usuniety — pairzone NIE
+      // ma "Usuń parowanie"; jedyna droga rozparowania = menu ⋮ z
+      // potwierdzeniem "Na pewno? [Tak][Nie]" (dg L4050-4053, L4278-4284)
       return;
     }
     if (canAcceptOffer(c)) {
@@ -3061,6 +3104,13 @@ export function createArkszeptPanel(opts) {
     note.textContent = "Rozmowa niesparowana";
     note.title = "Ta rozmowa nie jest szyfrowana — sparuj, aby ustalić klucze";
     pairzone.appendChild(note);
+  }
+
+  // W32: pusty pairzone (sparowany+zweryfikowany bez banera, stan
+  // oczekuje) chowa sie — pusty pasek nad rozmowa nie moze zostac
+  function renderPairZone() {
+    renderPairZoneInner();
+    if (!pairzone.childNodes.length) pairzone.style.display = "none";
   }
 
   // W19 1:1 z dg pairTooltip L3990-3996 — tooltip adaptacyjny przycisku
