@@ -3762,6 +3762,9 @@ export function createArkszeptPanel(opts) {
   // capture; dziala tylko przy otwartym panelu)
   function onDocKeydown(ev) {
     if (!isOpen) return;
+    // Update overlay (99999) jest ponad panelem (99990): jego Escape/Tab
+    // nie mogą uruchamiać bindów, guardów ani zamykania warstw pod spodem.
+    if (doc.getElementById("arkadia-arkszept-update")) return;
     if (ev.repeat) return; // W3e/G2: powtorzone keydowny ignorowane
     // B3 (dg onRootKeydown L2236+): Esc zamyka wewnetrzne warstwy od
     // wierzchu stosu — przed obsluga binda; klient nie zamyka okna na
@@ -3901,7 +3904,7 @@ export function createArkszeptPanel(opts) {
   // dostać swoje click. Własne kotwice są wyłączone, więc toggle nie robi
   // zamknij→otwórz na pointerdown+click.
   function onDocPointerDown(ev) {
-    if (!isOpen) return;
+    if (!isOpen || doc.getElementById("arkadia-arkszept-update")) return;
     const path = typeof ev.composedPath === "function" ? ev.composedPath() : [ev.target];
     const hasClass = (name) => path.some((n) => n && n.classList && n.classList.contains(name));
     if (emojiPanel && !path.includes(emojiPanel) && !path.includes(emojiBtn)) closeEmoji();

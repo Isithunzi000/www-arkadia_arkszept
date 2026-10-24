@@ -231,6 +231,25 @@ test("close/reopen: zero starych warstw i potwierdzeń, szkic formularza zostaje
   assert.equal($(ui.root, ".add-field").value, "Szkic");
 });
 
+test("update nad panelem: Escape trafia do modala, nie otwiera dirty guarda pod spodem", () => {
+  const ui = makeOverlayPanel();
+  click(ui.win, $(ui.root, ".add-btn"));
+  const input = $(ui.root, ".add-field");
+  input.value = "Szkic";
+  input.dispatchEvent(new ui.win.Event("input", { bubbles: true }));
+  const update = ui.doc.createElement("div");
+  update.id = "arkadia-arkszept-update";
+  let updateClosed = false;
+  update.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") { updateClosed = true; update.remove(); }
+  });
+  ui.doc.body.appendChild(update);
+  escape(ui.win, update);
+  assert.equal(updateClosed, true);
+  assert.equal($(ui.root, ".form-guard"), null);
+  assert.equal($(ui.root, ".add-field").value, "Szkic");
+});
+
 test("restore: zapisana geometria jest clampowana do bieżącego viewportu", () => {
   const ui = makeOverlayPanel({
     width: 800, height: 600,
