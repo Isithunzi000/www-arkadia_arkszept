@@ -619,7 +619,7 @@ export function createArkszeptPanel(opts) {
     /* .bottom-row (bez paskowego paddingu) */
     .ver-foot { text-align: right;
       color: var(--arkszept-text-dim); font-size: 11px; opacity: 0.7; }
-  
+
   `;
   root.appendChild(style);
 
@@ -633,6 +633,27 @@ export function createArkszeptPanel(opts) {
   // wysokosc 560 — dg ma auto-height popupu, www musi miec liczbe
   // (rozjazd wymuszony klientem www), 480 zostawialo ~150px na historie.
   const WIN_DEFAULT_W = 360, WIN_DEFAULT_H = 560;
+
+  // Jedna bramka geometrii dla restore, dragu, resize i zmiany viewportu.
+  // Okno ma pozostać w całości osiągalne także po zmniejszeniu ekranu.
+  function clampWindowToViewport() {
+    const win = doc.defaultView;
+    const vw = Math.max(1, (win && win.innerWidth) || doc.documentElement.clientWidth || WIN_DEFAULT_W);
+    const vh = Math.max(1, (win && win.innerHeight) || doc.documentElement.clientHeight || WIN_DEFAULT_H);
+    const width = Math.min(vw, Math.max(1, parseInt(wrap.style.width, 10) || WIN_DEFAULT_W));
+    const height = Math.min(vh, Math.max(1, parseInt(wrap.style.height, 10) || WIN_DEFAULT_H));
+    wrap.style.width = width + "px";
+    wrap.style.height = height + "px";
+    const right = parseFloat(host.style.right);
+    const currentLeft = host.style.left !== "" ? parseFloat(host.style.left)
+      : (Number.isFinite(right) ? vw - width - right : 0);
+    const currentTop = parseFloat(host.style.top) || 0;
+    const left = Math.min(Math.max(0, Number.isFinite(currentLeft) ? currentLeft : 0), Math.max(0, vw - width));
+    const top = Math.min(Math.max(0, currentTop), Math.max(0, vh - height));
+    host.style.left = left + "px";
+    host.style.top = top + "px";
+    host.style.right = "auto";
+  }
 
   function loadWinGeom() {
     try {
@@ -669,6 +690,7 @@ export function createArkszeptPanel(opts) {
     host.style.top = savedGeom.top + "px";
     host.style.right = "auto";
   }
+  clampWindowToViewport();
   root.appendChild(wrap);
 
   const hd = doc.createElement("div");
@@ -903,6 +925,8 @@ export function createArkszeptPanel(opts) {
   // W31 (D5): bez klasy .pbtn — 1:1 dg do-btn (L2655) to tekstowy
   // przycisk dim w meta-row, nie pigulka surface-2
   doBtn.className = "do-btn";
+  doBtn.setAttribute("aria-haspopup", "dialog");
+  doBtn.setAttribute("aria-expanded", "false");
   // 1:1 dg L7847 (utworzenie doBtn): title tylko przy tworzeniu
   doBtn.title = "Odbiorcy — kliknij, aby zmienić";
   // W22 1:1 z dg L7847 (▾ dokłada dopiero renderDoBtn, jak w dg L4824)
@@ -962,6 +986,8 @@ export function createArkszeptPanel(opts) {
   const menuBtn = doc.createElement("button");
   menuBtn.type = "button";
   menuBtn.className = "pbtn menu-btn";
+  menuBtn.setAttribute("aria-haspopup", "menu");
+  menuBtn.setAttribute("aria-expanded", "false");
   // W28 1:1 dg swIcon(dots): SVG zamiast emoji (W25-D2 1:1 dg L7725)
   menuBtn.appendChild(swIcon("dots"));
   menuBtn.setAttribute("aria-label", "Menu akcji");
@@ -1033,14 +1059,13 @@ export function createArkszeptPanel(opts) {
   // ikona ⏱ w pasku narzędzi; widok zamyka inne warstwy (U3: picker,
   // menu nośnika, menu ⋮, SAS, Pomoc, Ustawienia)
   function openTtlView() {
-    if (!activeContact()) return;
+    if (!activeContact() || guardDirtyForm(() => openTtlView())) return;
+    closeTransientLayers();
+    closeAddForm();
+    closeEditForm();
     settingsOpen = false;
     helpOpen = false;
     sasOpen = false;
-    bearerMenuOpen = false;
-    menuOpen = false;
-    pickerOpen = false;
-    renderPicker();
     logic.voiceAbort(); // U4b: widok TTL porzuca podglad/nagrywanie
     logic.imageAbort(); // U5: i podglad obrazu
     ttlOpen = true;
@@ -1186,11 +1211,13 @@ export function createArkszeptPanel(opts) {
       setStatus("Ta rozmowa nie jest jeszcze szyfrowana — kliknij Sparuj", "info");
       return;
     }
+    if (guardDirtyForm(() => onShieldClick())) return;
+    closeTransientLayers();
+    closeAddForm();
+    closeEditForm();
     settingsOpen = false;
     ttlOpen = false;
-    menuOpen = false;
-    menuList.style.display = "none";
-    editOpen = false; // W31 (D3): forma to widok historii — wystarczy flaga
+    helpOpen = false;
     sasOpen = true;
     renderAll();
   }
@@ -1208,6 +1235,7 @@ export function createArkszeptPanel(opts) {
   // Szept/Telepatia jako menuitemradio; zmiana = notka + odświeżenie
   function renderBearerMenu() {
     bearerMenu.textContent = "";
+    bearerChip.setAttribute("aria-expanded", bearerMenuOpen ? "true" : "false");
     const c = activeContact();
     if (!bearerMenuOpen || !c) { bearerMenu.style.display = "none"; return; }
     bearerMenu.style.display = "";
@@ -1246,6 +1274,8 @@ export function createArkszeptPanel(opts) {
 
   function renderMenu() {
     menuList.textContent = "";
+    menuList.style.display = menuOpen ? "" : "none";
+    menuBtn.setAttribute("aria-expanded", menuOpen ? "true" : "false");
     const c = activeContact();
     const encOn = c ? c.encryptOut !== false : true;
     const paired = !!(c && c.machine && c.machine.session.active);
@@ -1258,8 +1288,7 @@ export function createArkszeptPanel(opts) {
       b.title = title;
       b.disabled = !!disabled;
       b.addEventListener("click", () => {
-        menuOpen = false;
-        menuList.style.display = "none";
+        closeMenu();
         if (fn) fn();
       });
       menuList.appendChild(b);
@@ -1281,9 +1310,7 @@ export function createArkszeptPanel(opts) {
         yes.title = "Potwierdź akcję";
         yes.addEventListener("click", () => {
           const action = pendingMenuConfirm;
-          pendingMenuConfirm = null;
-          menuOpen = false;
-          menuList.style.display = "none";
+          closeMenu();
           if (action === "wipe") void runBusy(() => logic.wipe(c.name));
           else void runBusy(() => logic.unpair(c.name));
         });
@@ -1318,7 +1345,12 @@ export function createArkszeptPanel(opts) {
       // (alternatywa dla tarczy onShieldClick)
       mk("verify", "Zweryfikuj", "Otwiera widok kodu bezpieczeństwa", false,
         () => {
+          closeTransientLayers();
+          closeAddForm();
+          closeEditForm();
           settingsOpen = false;
+          helpOpen = false;
+          ttlOpen = false;
           sasOpen = true;
           renderAll();
         });
@@ -1359,9 +1391,12 @@ export function createArkszeptPanel(opts) {
     // W17 1:1 z dargoth L4247-4252: Pomoc zawsze na końcu menu ⋮
     mk("help", "Pomoc", "Co daje parowanie, po co kod bezpieczeństwa, jak działają akcje kasujące",
       false, () => {
-        menuOpen = false;
-        menuList.style.display = "none";
+        closeTransientLayers();
+        closeAddForm();
+        closeEditForm();
         settingsOpen = false;
+        ttlOpen = false;
+        sasOpen = false;
         helpOpen = true;
         renderAll();
       });
@@ -1517,6 +1552,52 @@ export function createArkszeptPanel(opts) {
     renderHistory();
   }
 
+  // Wspólna polityka warstw 1.5.5. Każde zamknięcie jest idempotentne,
+  // czyści także stan niewidoczny w DOM i nigdy nie wykonuje akcji niszczącej.
+  function closeMenu() {
+    menuOpen = false;
+    pendingMenuConfirm = null;
+    menuList.style.display = "none";
+    menuBtn.setAttribute("aria-expanded", "false");
+  }
+
+  function closeBearerMenu() {
+    bearerMenuOpen = false;
+    bearerMenu.style.display = "none";
+    bearerChip.setAttribute("aria-expanded", "false");
+  }
+
+  function closePicker() {
+    pickerOpen = false;
+    doBtn.setAttribute("aria-expanded", "false");
+    renderPicker();
+    renderDoBtn();
+  }
+
+  function closeMessageLayers() {
+    reactPickerFor = null;
+    delConfirmEntry = null;
+  }
+
+  function closeTransientLayers() {
+    closeZoom();
+    closeEmoji();
+    closeMenu();
+    closeBearerMenu();
+    closePicker();
+    closeMessageLayers();
+    removeRemoveConfirm();
+    removeFormGuard();
+  }
+
+  function guardDirtyForm(afterAction) {
+    if ((addOpen && addIsDirty()) || (editOpen && editIsDirty())) {
+      showFormGuard(afterAction);
+      return true;
+    }
+    return false;
+  }
+
   // W16 1:1 z dargoth validateFormFields (L5380-5395): wspolna walidacja
   // zbiorcza — wypisuje WSZYSTKIE braki i niepoprawne wartosci naraz.
   function validateFormFields(fields, errEl) {
@@ -1581,14 +1662,16 @@ export function createArkszeptPanel(opts) {
       showFormGuard(() => {});
       return;
     }
+    closeTransientLayers();
     closeEditForm();
-    removeFormGuard();
     addOpen = true;
     addDraft = null;
-    // W31 (D3) 1:1 dg enterInline (L5333-5343): forma to pelny widok
-    // w strefie historii — wzajemnie rozlaczna z Ustawieniami/Pomoca
+    // Forma jest widokiem wyłącznym: żaden popup ani inny widok historii
+    // nie może pozostać nad nią ani pod nią.
     settingsOpen = false;
     helpOpen = false;
+    ttlOpen = false;
+    sasOpen = false;
     // W28 1:1 dg L7653-7658: forma dodawania otwiera się w kolumnie
     // rozmowy — w 1-panel przełączamy na nią
     if (!twoPane) singlePaneView = "conversation";
@@ -1706,12 +1789,14 @@ export function createArkszeptPanel(opts) {
       showFormGuard(() => {});
       return;
     }
+    closeTransientLayers();
     closeAddForm();
-    removeFormGuard();
     editOpen = true;
     editDraft = null;
     settingsOpen = false;
     helpOpen = false;
+    ttlOpen = false;
+    sasOpen = false;
     renderAll();
   }
 
@@ -1819,58 +1904,35 @@ export function createArkszeptPanel(opts) {
     }
   });
   bearerChip.addEventListener("click", () => {
-    // W17 1:1 z dargoth toggleBearerMenu (L4777-4791)
     if (bearerMenuOpen) {
-      bearerMenuOpen = false;
-    } else {
-      if (!activeContact()) return;
-      bearerMenuOpen = true;
-      menuOpen = false; // wzajemnie rozlaczne z menu trojkropkowym
-      pickerOpen = false; // i z pickerem odbiorcow (U3)
-      renderPicker();
+      closeBearerMenu();
+      renderAll();
+      return;
     }
+    if (!activeContact() || guardDirtyForm(() => bearerChip.click())) return;
+    closeTransientLayers();
+    closeAddForm();
+    closeEditForm();
+    settingsOpen = false;
+    helpOpen = false;
+    ttlOpen = false;
+    sasOpen = false;
+    bearerMenuOpen = true;
     renderAll();
   });
   menuBtn.addEventListener("click", () => {
-    // W31 (D3) 1:1 dg toggleMenu (L4066-4084): brudna forma + klik ⋮ =
-    // najpierw decyzja o zmianach (guard), dopiero potem otwarcie menu
-    if (!menuOpen && ((addOpen && addIsDirty()) || (editOpen && editIsDirty()))) {
-      showFormGuard(() => {
-        menuOpen = true;
-        pendingMenuConfirm = null;
-        removeRemoveConfirm();
-        menuList.style.display = "";
-        bearerMenuOpen = false; // 1:1 dg L4080: menu ⋮ zamyka menu nosnika
-        bearerMenu.style.display = "none";
-        if (pickerOpen) {
-          pickerOpen = false;
-          renderPicker();
-        }
-        renderMenu();
-      });
-      return;
-    }
-    menuOpen = !menuOpen;
-    pendingMenuConfirm = null;
-    menuList.style.display = menuOpen ? "" : "none";
-    if (menuOpen) {
-      // 1:1 dg L4078: czyste otwarcie menu zamyka formularz (cancelInline)
-      // — 1.5.3: i pasek potwierdzenia usuniecia kontaktu (dg cancelInline)
-      closeAddForm();
-      closeEditForm();
-      removeRemoveConfirm();
-      bearerMenuOpen = false; // 1:1 dg L4080: menu ⋮ zamyka menu nosnika
-      bearerMenu.style.display = "none";
-      renderMenu();
-      // fala W15 (permutacje T5): warstwy wzajemnie się wykluczają —
-      // otwarcie menu zamyka picker odbiorców (symetria: togglePicker
-      // zamyka menu); bez tego picker otwarty od zaznaczania odbiorców
-      // przeżywał edycję formy, a klik .do-btn zamykał go zamiast otwierać
-      if (pickerOpen) {
-        pickerOpen = false;
-        renderPicker();
-      }
-    }
+    if (menuOpen) { closeMenu(); return; }
+    if (guardDirtyForm(() => menuBtn.click())) return;
+    closeTransientLayers();
+    closeAddForm();
+    closeEditForm();
+    settingsOpen = false;
+    helpOpen = false;
+    ttlOpen = false;
+    sasOpen = false;
+    menuOpen = true;
+    menuBtn.setAttribute("aria-expanded", "true");
+    renderAll();
   });
 
   const pickerHost = doc.createElement("div");
@@ -1948,6 +2010,8 @@ export function createArkszeptPanel(opts) {
   const emojiBtn = doc.createElement("button");
   emojiBtn.type = "button";
   emojiBtn.className = "tool-btn emoji-btn";
+  emojiBtn.setAttribute("aria-haspopup", "dialog");
+  emojiBtn.setAttribute("aria-expanded", "false");
   // W28 1:1 dg swIcon(smile): SVG zamiast emoji (U7c — picker w kompozerze)
   emojiBtn.appendChild(swIcon("smile"));
   emojiBtn.setAttribute("aria-label", "Wstaw emoji");
@@ -1996,6 +2060,7 @@ export function createArkszeptPanel(opts) {
   }
   function closeEmoji() {
     if (emojiPanel) { emojiPanel.remove(); emojiPanel = null; }
+    emojiBtn.setAttribute("aria-expanded", "false");
   }
   // W32 1:1 dg anchorEmoji L7031-7047 (4.0.15a/b/c): panel kotwiczony do
   // przycisku emoji wewnatrz .emoji-host; left do lewej krawedzi przycisku
@@ -2015,18 +2080,20 @@ export function createArkszeptPanel(opts) {
   }
   function openEmoji() {
     if (emojiPanel) { closeEmoji(); return; }
-    // W32 1:1 dg toggleEmojiPanel L6946-6956: picker tylko przy aktywnym
-    // kontakcie; otwarcie wzajemnie rozlaczne z pickerem Do:, menu ⋮ i
-    // dropdownem nosnika
-    if (!activeContact()) return;
-    pickerOpen = false;
-    menuOpen = false;
-    bearerMenuOpen = false;
-    menuList.style.display = "none";
-    bearerMenu.style.display = "none";
-    renderPicker();
+    if (!activeContact() || guardDirtyForm(() => openEmoji())) return;
+    closeTransientLayers();
+    closeAddForm();
+    closeEditForm();
+    settingsOpen = false;
+    helpOpen = false;
+    ttlOpen = false;
+    sasOpen = false;
+    renderAll();
     const panel = doc.createElement("div");
     panel.className = "emoji-panel";
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "Wstaw emoji");
+    emojiBtn.setAttribute("aria-expanded", "true");
     const search = doc.createElement("input");
     search.type = "text";
     search.className = "emoji-search";
@@ -3513,9 +3580,10 @@ export function createArkszeptPanel(opts) {
   // (sweep TTL/wipe) nie zamyka otwartego podgladu; klon zwalniamy
   // przy zamknieciu overlaya
   function openZoom(e) {
-    closeZoom();
     const win = doc.defaultView;
     if (!win || !e.image) return;
+    closeTransientLayers();
+    renderHistory(); // usuwa także inline pickery/potwierdzenia spod zoomu
     const mime = e.image.format === 3 ? "image/avif" : "image/webp";
     zoomUrl = win.URL.createObjectURL(new win.Blob([e.image.bytes], { type: mime }));
     const ov = doc.createElement("div");
@@ -3577,14 +3645,13 @@ export function createArkszeptPanel(opts) {
   }
 
   function openSettings() {
-    // W17 1:1 z dargoth openSettingsView: widoki modalne wzajemnie
-    // rozlaczne (SAS/Pomoc/TTL/menu nośnika)
+    if (guardDirtyForm(() => openSettings())) return;
+    closeTransientLayers();
+    closeAddForm();
+    closeEditForm();
     sasOpen = false;
     helpOpen = false;
     ttlOpen = false;
-    bearerMenuOpen = false;
-    menuOpen = false;
-    pickerOpen = false; // U3: widok Ustawien zamyka picker odbiorcow
     logic.voiceAbort(); // U4b: widok Ustawien porzuca podglad/nagrywanie
     logic.imageAbort(); // U5: i podglad obrazu
     settingsOpen = true;
@@ -3592,7 +3659,6 @@ export function createArkszeptPanel(opts) {
     // W28 1:1 dg openSettingsView (L5220): w 1-panel ustawienia otwierają
     // widok rozmowy (kolumna z ustawieniami żyje w main)
     if (!twoPane) singlePaneView = "conversation";
-    renderPicker();
     renderAll();
   }
 
@@ -3704,22 +3770,49 @@ export function createArkszeptPanel(opts) {
     // byc nad nimi (dg L2258-2262). Warstw inline/emoji/help www nie
     // ma (N/A wg audytu W13).
     if (ev.code === "Escape" && !bindCapturing) {
+      // Rzeczywisty wierzch stosu, nie kolejność historyczna widoków.
+      // Każda gałąź tylko zamyka/anuluje — nigdy nie zatwierdza akcji.
       if (zoomUrl) {
         closeZoom();
         ev.preventDefault(); ev.stopPropagation(); return;
       }
+      if (emojiPanel) {
+        closeEmoji();
+        emojiBtn.focus();
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
+      if (menuOpen) {
+        closeMenu();
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
+      if (bearerMenuOpen) {
+        closeBearerMenu();
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
       if (pickerOpen) {
-        pickerOpen = false;
-        renderPicker(); renderDoBtn();
+        closePicker();
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
+      if (reactPickerFor || delConfirmEntry) {
+        closeMessageLayers();
+        renderHistory();
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
+      if (inlineGuardHost.querySelector(".remove-bar")) {
+        removeRemoveConfirm();
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
+      if (inlineGuardHost.querySelector(".form-guard")) {
+        removeFormGuard();
         ev.preventDefault(); ev.stopPropagation(); return;
       }
       if (logic.imagePreview && logic.imagePreview()) {
-        logic.imageAbort(); // U5: anulowanie wysylki obrazu
+        logic.imageAbort();
         renderAll();
         ev.preventDefault(); ev.stopPropagation(); return;
       }
       if (logic.voicePreview && (logic.voicePreview() || logic.voiceState().recording)) {
-        logic.voiceAbort(); // U4b: anulowanie wysylki glosowki
+        logic.voiceAbort();
         renderAll();
         ev.preventDefault(); ev.stopPropagation(); return;
       }
@@ -3734,29 +3827,15 @@ export function createArkszeptPanel(opts) {
         ev.preventDefault(); ev.stopPropagation(); return;
       }
       if (settingsOpen) {
-        settingsOpen = false;
-        renderAll();
+        closeSettingsView();
         ev.preventDefault(); ev.stopPropagation(); return;
       }
-      // W17 1:1 z dargoth onRootKeydown (L2303): Pomoc nad formularzami
       if (helpOpen) {
         helpOpen = false;
         renderAll();
         ev.preventDefault(); ev.stopPropagation(); return;
       }
-      if (menuOpen) {
-        menuOpen = false;
-        menuList.style.display = "none";
-        ev.preventDefault(); ev.stopPropagation(); return;
-      }
-      // W17 1:1 z dargoth (L2324): menu nośnika zamyka Esc nad formami
-      if (bearerMenuOpen) {
-        bearerMenuOpen = false;
-        renderAll();
-        ev.preventDefault(); ev.stopPropagation(); return;
-      }
       if (editOpen) {
-        // W16 1:1 z dargoth: brudna forma + Esc = guard, czysta = zamkniecie
         if (editIsDirty()) showFormGuard(() => {});
         else closeEditForm();
         ev.preventDefault(); ev.stopPropagation(); return;
@@ -3817,6 +3896,32 @@ export function createArkszeptPanel(opts) {
     }
   }
 
+  // Outside-click w capture i przez composedPath (Shadow DOM). Handler
+  // celowo nie woła preventDefault/stopPropagation: docelowy przycisk musi
+  // dostać swoje click. Własne kotwice są wyłączone, więc toggle nie robi
+  // zamknij→otwórz na pointerdown+click.
+  function onDocPointerDown(ev) {
+    if (!isOpen) return;
+    const path = typeof ev.composedPath === "function" ? ev.composedPath() : [ev.target];
+    const hasClass = (name) => path.some((n) => n && n.classList && n.classList.contains(name));
+    if (emojiPanel && !path.includes(emojiPanel) && !path.includes(emojiBtn)) closeEmoji();
+    if (menuOpen && !path.includes(menuList) && !path.includes(menuBtn)) closeMenu();
+    if (bearerMenuOpen && !path.includes(bearerMenu) && !path.includes(bearerChip)) closeBearerMenu();
+    if (pickerOpen && !path.includes(pickerHost) && !path.includes(doBtn)) closePicker();
+    let historyChanged = false;
+    if (reactPickerFor && !hasClass("react-row") && !hasClass("react-btn")) {
+      reactPickerFor = null;
+      historyChanged = true;
+    }
+    if (delConfirmEntry && !hasClass("msg-confirm") && !hasClass("msg-del")) {
+      delConfirmEntry = null;
+      historyChanged = true;
+    }
+    if (historyChanged) renderHistory();
+    const removeBar = inlineGuardHost.querySelector(".remove-bar");
+    if (removeBar && !path.includes(removeBar)) removeRemoveConfirm();
+  }
+
   // 1i (B5c): PTT konczy sie na keyupie KAZDEGO skladnika kombinacji
   function onDocKeyup(ev) {
     if (!isOpen) return;
@@ -3832,6 +3937,7 @@ export function createArkszeptPanel(opts) {
     }
   }
   if (doc.addEventListener) {
+    doc.addEventListener("pointerdown", onDocPointerDown, true);
     doc.addEventListener("keydown", onDocKeydown, true);
     doc.addEventListener("keyup", onDocKeyup, true);
   }
@@ -3911,22 +4017,24 @@ export function createArkszeptPanel(opts) {
     const c = activeContact();
     doBtn.textContent = "Odbiorcy: " + mcLabel() + " ▾";
     doBtn.disabled = !c;
+    doBtn.setAttribute("aria-expanded", pickerOpen ? "true" : "false");
     // 1:1 dg L4821-4826 (renderDoBtn): title zostaje z utworzenia —
     // brak nadpisania
   }
 
   function togglePicker() {
-    if (!pickerOpen && !activeContact()) return;
-    pickerOpen = !pickerOpen;
-    if (pickerOpen) {
-      // wzajemnie rozlaczny z menu TTL i menu ⋮ (port rp)
-      ttlOpen = false;
-      menuOpen = false;
-      menuList.style.display = "none";
-      editOpen = false; // W31 (D3): forma to widok historii — flaga
-    }
-    renderPicker();
-    renderDoBtn();
+    if (pickerOpen) { closePicker(); return; }
+    if (!activeContact() || guardDirtyForm(() => togglePicker())) return;
+    closeTransientLayers();
+    closeAddForm();
+    closeEditForm();
+    settingsOpen = false;
+    helpOpen = false;
+    ttlOpen = false;
+    sasOpen = false;
+    pickerOpen = true;
+    doBtn.setAttribute("aria-expanded", "true");
+    renderAll();
   }
 
   function renderPicker() {
@@ -4120,6 +4228,7 @@ export function createArkszeptPanel(opts) {
   textarea.addEventListener("input", () => {
     autoGrowTextarea();
     updateLinesCounter();
+    if (emojiPanel) anchorEmoji(emojiPanel);
   });
 
   // --- naglowek peer + wybor kontaktu ---
@@ -4305,7 +4414,8 @@ export function createArkszeptPanel(opts) {
     // okna Dargothu niszczy kontekst JS, wiec tam problem nie istnieje)
     logic.voiceAbort();
     logic.imageAbort(); // W6-krok 3: www zyje po zamknieciu — czyscimy
-    closeZoom();
+    closeTransientLayers();
+    bindCapturing = false;
     revokePvUrl();
     imgLast = null;
     isOpen = false;
@@ -4315,7 +4425,11 @@ export function createArkszeptPanel(opts) {
   let drag = null;
   hd.addEventListener("pointerdown", (ev) => {
     if (ev.target === closeBtn) return;
-    drag = { x: ev.clientX, y: ev.clientY, left: host.offsetLeft, top: host.offsetTop };
+    drag = {
+      x: ev.clientX, y: ev.clientY,
+      left: parseFloat(host.style.left) || host.offsetLeft || 0,
+      top: parseFloat(host.style.top) || host.offsetTop || 0,
+    };
     hd.setPointerCapture(ev.pointerId);
   });
   hd.addEventListener("pointermove", (ev) => {
@@ -4323,6 +4437,8 @@ export function createArkszeptPanel(opts) {
     host.style.left = Math.max(0, drag.left + ev.clientX - drag.x) + "px";
     host.style.top = Math.max(0, drag.top + ev.clientY - drag.y) + "px";
     host.style.right = "auto";
+    clampWindowToViewport();
+    if (emojiPanel) anchorEmoji(emojiPanel);
   });
   hd.addEventListener("pointerup", () => { if (drag) { drag = null; saveWinGeom(); } });
   closeBtn.addEventListener("click", close);
@@ -4346,9 +4462,20 @@ export function createArkszeptPanel(opts) {
     if (!gdrag) return;
     wrap.style.width = Math.max(WIN_MIN_W, gdrag.w + ev.clientX - gdrag.x) + "px";
     wrap.style.height = Math.max(WIN_MIN_H, gdrag.h + ev.clientY - gdrag.y) + "px";
+    clampWindowToViewport();
+    applyLayout(parseInt(wrap.style.width, 10));
+    if (emojiPanel) anchorEmoji(emojiPanel);
   });
   grip.addEventListener("pointerup", () => { if (gdrag) { gdrag = null; saveWinGeom(); } });
   wrap.appendChild(grip);
+
+  if (doc.defaultView) {
+    doc.defaultView.addEventListener("resize", () => {
+      clampWindowToViewport();
+      applyLayout(parseInt(wrap.style.width, 10) || WIN_DEFAULT_W);
+      if (emojiPanel) anchorEmoji(emojiPanel);
+    });
+  }
 
   // W28 1:1 dg L7953-7965: ResizeObserver mierzy hosta i przełącza
   // layout wg progu 640 px; bez RO (jsdom/stara przeglądarka) zostaje

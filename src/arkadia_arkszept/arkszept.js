@@ -337,15 +337,44 @@
     }
     if (document.getElementById('arkadia-arkszept-update')) return;
     window.__arkadia_update_active__ = true;
+    var previousFocus = document.activeElement;
+    var dismissed = false;
 
     function dismiss() {
+      if (dismissed) return;
+      dismissed = true;
       overlay.remove();
       window.__arkadia_update_active__ = false;
+      if (previousFocus && typeof previousFocus.focus === 'function' && previousFocus.isConnected) {
+        previousFocus.focus();
+      }
       document.dispatchEvent(new CustomEvent('arkadia_update_dismissed'));
+    }
+
+    function onKeydown(e) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        dismiss();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      var first = link;
+      var last = dismissBtn;
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     }
 
     var overlay = document.createElement('div');
     overlay.id = 'arkadia-arkszept-update';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-labelledby', 'arkadia-arkszept-update-title');
     overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;' +
       'z-index:' + Z_UPDATE + ';display:flex;align-items:center;justify-content:center;' +
       'background:rgba(0,0,0,0.6);';
@@ -360,6 +389,7 @@
     title.style.cssText = 'font-size:20px;font-weight:bold;color:#fff;margin-bottom:10px;';
 
     var msg = document.createElement('div');
+    msg.id = 'arkadia-arkszept-update-title';
     msg.textContent = 'Dostępna nowa wersja ' + version;
     msg.style.cssText = 'font-size:16px;color:#bbb;margin-bottom:6px;';
 
@@ -413,8 +443,10 @@
     overlay.addEventListener('click', function (e) {
       if (e.target === overlay) dismiss();
     });
+    overlay.addEventListener('keydown', onKeydown);
 
     document.body.appendChild(overlay);
+    link.focus();
   }
 
   setTimeout(function () {
