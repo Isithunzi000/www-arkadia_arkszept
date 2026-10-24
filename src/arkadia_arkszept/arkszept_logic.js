@@ -1831,6 +1831,7 @@ export function createArkszeptLogic(deps) {
                          //   maxDim, caption, lines, gray } (rp iosPreview L6682)
 
   let vosRecording = null; // { mode: "solo"|"multi", timer }
+  let vosStarting = null; // { aborted, abortPromise } — gate przed await audio.start()
 
   function vosAudio() {
     return D.audio || null;
@@ -1902,8 +1903,20 @@ export function createArkszeptLogic(deps) {
   // otwarcie innego widoku modalnego). www 1.3.0 = port dg 4.0.11:
   // user musi wiedziec, ze nagranie przepadlo — wczesniej (<=1.2.0)
   // abort byl cichy i nagrywanie znikalo bez slowa.
+  function abortPendingVoice() {
+    if (!vosStarting) return false;
+    vosStarting.aborted = true;
+    if (!vosStarting.abortPromise) {
+      vosStarting.abortPromise = vosAudio()
+        ? vosAudio().stop().catch(() => undefined)
+        : Promise.resolve();
+    }
+    return true;
+  }
+
   function voiceAbort() {
-    const wasRecording = !!vosRecording;
+    const wasStarting = abortPendingVoice();
+    const wasRecording = !!vosRecording || wasStarting;
     if (vosRecording) {
       D.clearTimeoutFn(vosRecording.timer);
       vosRecording = null;
@@ -2073,7 +2086,7 @@ export function createArkszeptLogic(deps) {
   async function startVoice(hostName, targetNames) {
     const c = contacts.get(hostName);
     if (!c) return { ok: false, reason: "Brak kontaktu" };
-    if (vosRecording || vosPreview) return { ok: false, reason: "Zajęte" };
+    if (vosStarting || vosRecording || vosPreview) return { ok: false, reason: "Zajęte" };
     // K2 (dg L7135): nagrywanie/preview VoS wzajemnie rozlaczny z
     // podgladem IoS — otwarty podglad obrazu przerywamy bez pytania
     if (iosPreview) imageAbort();
@@ -2085,36 +2098,52 @@ export function createArkszeptLogic(deps) {
       setStatus("Głos niedostępny — brak adaptera audio", "error");
       return { ok: false, reason: "brak adaptera audio" };
     }
+    const pending = { aborted: false, abortPromise: null };
+    vosStarting = pending;
     try {
       await vosAudio().start();
+      if (pending.aborted) {
+        if (pending.abortPromise) await pending.abortPromise;
+        return { ok: false, reason: "przerwane" };
+      }
+      // V2/V5 (v1.8): twardy stop per tryb — solo 30 s, multi 10 s —
+      // z auto-podgladem; tryb z liczby celów pickera (jak rp mcVoiceTargets)
+      const mode = voiceModeOf(targetNames);
+      const capMs = mode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
+      const timer = D.setTimeoutFn(() => {
+        // W5.5: twardy stop musi odświeżyć panel (podgląd + pasek rec) —
+        // ścieżka klik-stop robi renderAll w handlerze micu, timer nie ma
+        // panelu pod ręką; zdarzenie przekazuje forwarder z arkszept_main.js
+        void finishVoice().then((r) => {
+          if (r && r.ok && D.onEvent) D.onEvent("history", { name: hostName });
+        });
+      }, capMs);
+      vosRecording = { mode: mode, timer: timer };
+      const maxTxt = mode === "multi" ? "max 10 s — wielu odbiorców" : "max 30 s";
+      setStatus(
+        loadVoicePtt()
+          ? "Nagrywanie… puść klawisz, aby zakończyć (" + maxTxt + ")"
+          : "Nagrywanie… kliknij ponownie 🎤, aby zakończyć (" + maxTxt + ")",
+        "info"
+      );
+      return { ok: true };
     } catch {
+      if (pending.aborted) {
+        if (pending.abortPromise) await pending.abortPromise;
+        return { ok: false, reason: "przerwane" };
+      }
       setStatus("Brak dostępu do mikrofonu — sprawdź uprawnienia przeglądarki", "error");
       return { ok: false, reason: "brak mikrofonu" };
+    } finally {
+      if (vosStarting === pending) vosStarting = null;
     }
-    // V2/V5 (v1.8): twardy stop per tryb — solo 30 s, multi 10 s —
-    // z auto-podgladem; tryb z liczby celów pickera (jak rp mcVoiceTargets)
-    const mode = voiceModeOf(targetNames);
-    const capMs = mode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
-    const timer = D.setTimeoutFn(() => {
-      // W5.5: twardy stop musi odświeżyć panel (podgląd + pasek rec) —
-      // ścieżka klik-stop robi renderAll w handlerze micu, timer nie ma
-      // panelu pod ręką; zdarzenie przekazuje forwarder z arkszept_main.js
-      void finishVoice().then((r) => {
-        if (r && r.ok && D.onEvent) D.onEvent("history", { name: hostName });
-      });
-    }, capMs);
-    vosRecording = { mode: mode, timer: timer };
-    const maxTxt = mode === "multi" ? "max 10 s — wielu odbiorców" : "max 30 s";
-    setStatus(
-      loadVoicePtt()
-        ? "Nagrywanie… puść klawisz, aby zakończyć (" + maxTxt + ")"
-        : "Nagrywanie… kliknij ponownie 🎤, aby zakończyć (" + maxTxt + ")",
-      "info"
-    );
-    return { ok: true };
   }
 
   async function finishVoice() {
+    if (vosStarting) {
+      abortPendingVoice();
+      return { ok: false, reason: "przerwane" };
+    }
     if (!vosRecording) return { ok: false, reason: "Brak nagrywania" };
     const recMode = vosRecording.mode; // V5: cap per tryb (przed zerowaniem stanu)
     D.clearTimeoutFn(vosRecording.timer);

@@ -9,6 +9,7 @@ import createArkszeptOpus from "./arkszept_opus.js";
 import { CODEC2_WASM_B64, OPUS_WASM_B64 } from "./vos_wasm.js";
 import { muxOpusWebM, demuxOpusWebM } from "./webm.js";
 import { downmixToMono, resampleTo8k } from "./vos.js";
+import { ARKSZEPT_AUDIO_WORKLET_SOURCE } from "./arkszept_audio_worklet.js";
 
 // binaria WASM z base64 bundle'a (strictny b64 — dane sa nasze)
 function wasmFromB64(b64) {
@@ -18,13 +19,12 @@ function wasmFromB64(b64) {
   return out;
 }
 
-export function createWebVosAdapter() {
-  let stream = null;
-  let ctx = null;
-  let recorder = null;
-  let pcmChunks = [];
-  let webmChunks = [];
-  let processor = null;
+export function createWebVosAdapter(options = {}) {
+  const flushTimeoutMs = options.flushTimeoutMs ?? 2000;
+  let session = null;
+  let generation = 0;
+  let startPromise = null;
+  let stopPromise = null;
   let c2Mod = null;
   let opusMod = null;
   let playCtx = null;
@@ -43,98 +43,243 @@ export function createWebVosAdapter() {
     return opusMod;
   }
 
-  return {
-    async start() {
-      // spec 16.6 pkt 1a: mono + echokancelaria + noise + AGC
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
-      // Firefox (i starszy Safari): MediaStreamSource podpiety do
-      // AudioContextu o sample-rate innym niz urzadzenie rzuca
-      // NotSupportedError przy connect (brak resamplingu miedzy
-      // rate). Zmierzone e2e na firefox-1495 (PW 1.56, 2026-09-22).
-      // Fallback: tor w natywnym rate urzadzenia — stop() i tak
-      // resampluje do 8 kHz (galeaz sr !== 8000).
-      const setupGraph = (c) => {
-        const src = c.createMediaStreamSource(stream);
-        // ScriptProcessor: brak osobnego pliku workletu w bundlu:
-        pcmChunks = [];
-        processor = c.createScriptProcessor(4096, 1, 1);
-        processor.onaudioprocess = (ev) => {
-          pcmChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
-        };
-        src.connect(processor);
-        processor.connect(c.destination);
-      };
-      ctx = new AudioContext({ sampleRate: 8000 });
-      try {
-        setupGraph(ctx);
-      } catch (graphErr) {
-        await ctx.close().catch(() => undefined);
-        ctx = new AudioContext();
-        setupGraph(ctx);
+  function abortError() {
+    return new Error("Nagrywanie zamkniete lub przerwane");
+  }
+
+  function ensureActive(s) {
+    if (s.closed || session !== s || s.id !== generation) throw abortError();
+  }
+
+  function settleFlush(s, error) {
+    if (s.flushTimer) clearTimeout(s.flushTimer);
+    s.flushTimer = null;
+    const resolve = s.flushResolve;
+    const reject = s.flushReject;
+    s.flushResolve = null;
+    s.flushReject = null;
+    if (error) {
+      if (reject) reject(error);
+    } else if (resolve) {
+      resolve();
+    }
+  }
+
+  function cleanupSession(s) {
+    s.closed = true;
+    if (session === s) session = null;
+    settleFlush(s, abortError());
+    try { if (s.recorder && s.recorder.state !== "inactive") s.recorder.stop(); } catch { /* best effort */ }
+    try { if (s.source) s.source.disconnect(); } catch { /* best effort */ }
+    try { if (s.processor) s.processor.disconnect(); } catch { /* best effort */ }
+    if (s.processor && s.processor.port) s.processor.port.onmessage = null;
+    if (s.stream) {
+      for (const track of s.stream.getTracks()) {
+        try { track.stop(); } catch { /* best effort */ }
       }
-      // kandydat Opus rownolegle (wybor po trimie — drabinka)
-      webmChunks = [];
-      if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) {
-        recorder = new MediaRecorder(stream, {
-          mimeType: "audio/webm;codecs=opus",
-          audioBitsPerSecond: 6000,
-        });
-        recorder.ondataavailable = (e) => {
-          if (e.data.size > 0) webmChunks.push(e.data);
-        };
-        recorder.start();
-      }
-    },
-    async stop() {
-      if (recorder && recorder.state !== "inactive") {
-        const done = new Promise((r) => {
-          recorder.onstop = () => r();
-        });
-        recorder.stop();
-        await done;
-      }
-      if (processor) processor.disconnect();
+      s.stream = null;
+    }
+    const ctx = s.ctx;
+    s.ctx = null;
+    const previous = s.cleanupPromise || Promise.resolve();
+    s.cleanupPromise = previous.then(async () => {
       if (ctx) await ctx.close().catch(() => undefined);
-      if (stream) for (const t of stream.getTracks()) t.stop();
-      const sr = ctx ? ctx.sampleRate : 8000;
-      const total = pcmChunks.reduce((n, c) => n + c.length, 0);
-      const f32 = new Float32Array(total);
-      let off = 0;
-      for (const c of pcmChunks) {
-        f32.set(c, off);
-        off += c.length;
+    });
+    return s.cleanupPromise;
+  }
+
+  function onWorkletMessage(s, data) {
+    if (s.closed || session !== s || s.id !== generation || !data) return;
+    if (data.type === "pcm" && !s.flushed) {
+      const raw = data.samples;
+      const samples = ArrayBuffer.isView(raw)
+        ? new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4)
+        : new Float32Array(raw);
+      s.pcmChunks.push(new Float32Array(samples));
+      return;
+    }
+    if (data.type === "flushed" && data.id === s.flushId) {
+      s.flushed = true;
+      settleFlush(s, null);
+    }
+  }
+
+  function requestFlush(s) {
+    return new Promise((resolve, reject) => {
+      s.flushResolve = resolve;
+      s.flushReject = reject;
+      s.flushTimer = setTimeout(() => {
+        settleFlush(s, new Error("AudioWorklet ACK timeout"));
+      }, flushTimeoutMs);
+      try {
+        s.processor.port.postMessage({ type: "flush", id: s.flushId });
+      } catch (error) {
+        settleFlush(s, error);
       }
-      const pcm = new Int16Array(total);
-      for (let i = 0; i < total; i++) {
-        const v = Math.max(-1, Math.min(1, f32[i]));
-        pcm[i] = Math.round(v * 32767);
+    });
+  }
+
+  async function stopRecorder(s) {
+    if (!s.recorder || s.recorder.state === "inactive") return;
+    const done = new Promise((resolve) => { s.recorder.onstop = () => resolve(); });
+    s.recorder.stop();
+    await done;
+  }
+
+  async function buildStopResult(s) {
+    const sr = s.ctx ? s.ctx.sampleRate : 8000;
+    const total = s.pcmChunks.reduce((n, chunk) => n + chunk.length, 0);
+    const f32 = new Float32Array(total);
+    let offset = 0;
+    for (const chunk of s.pcmChunks) {
+      f32.set(chunk, offset);
+      offset += chunk.length;
+    }
+    const pcm = new Int16Array(total);
+    for (let i = 0; i < total; i++) {
+      const value = Math.max(-1, Math.min(1, f32[i]));
+      pcm[i] = Math.round(value * 32767);
+    }
+    const webm = s.webmChunks.length > 0
+      ? new Uint8Array(await new Blob(s.webmChunks, { type: "audio/webm" }).arrayBuffer())
+      : null;
+    ensureActive(s);
+    if (sr !== 8000) {
+      const ratio = sr / 8000;
+      const length = Math.floor(pcm.length / ratio);
+      const downsampled = new Int16Array(length);
+      for (let i = 0; i < length; i++) downsampled[i] = pcm[Math.floor(i * ratio)];
+      return { pcm: downsampled, sampleRate: 8000, webm };
+    }
+    return { pcm, sampleRate: 8000, webm };
+  }
+
+  function start() {
+    if (startPromise || session) return Promise.reject(new Error("Nagrywanie juz trwa"));
+    const s = {
+      id: ++generation,
+      stream: null,
+      ctx: null,
+      source: null,
+      processor: null,
+      recorder: null,
+      pcmChunks: [],
+      webmChunks: [],
+      flushId: 1,
+      flushed: false,
+      flushTimer: null,
+      flushResolve: null,
+      flushReject: null,
+      cleanupPromise: null,
+      closed: false,
+    };
+    session = s;
+    const operation = (async () => {
+      try {
+        s.stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+        ensureActive(s);
+        const setupGraph = async (c) => {
+          s.ctx = c;
+          s.source = c.createMediaStreamSource(s.stream);
+          const blob = new Blob([ARKSZEPT_AUDIO_WORKLET_SOURCE], { type: "application/javascript" });
+          const url = URL.createObjectURL(blob);
+          try {
+            await c.audioWorklet.addModule(url);
+          } finally {
+            URL.revokeObjectURL(url);
+          }
+          ensureActive(s);
+          s.processor = new AudioWorkletNode(c, "arkszept-pcm");
+          s.processor.port.onmessage = (event) => onWorkletMessage(s, event.data);
+          s.source.connect(s.processor);
+          s.processor.connect(c.destination);
+        };
+        const context8k = new AudioContext({ sampleRate: 8000 });
+        try {
+          await setupGraph(context8k);
+        } catch (error) {
+          if (s.closed) throw error;
+          try { if (s.source) s.source.disconnect(); } catch { /* best effort */ }
+          try { if (s.processor) s.processor.disconnect(); } catch { /* best effort */ }
+          s.source = null;
+          s.processor = null;
+          await context8k.close().catch(() => undefined);
+          if (s.ctx === context8k) s.ctx = null;
+          if (error.name !== "NotSupportedError") throw error;
+          await setupGraph(new AudioContext());
+        }
+        ensureActive(s);
+        if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) {
+          s.recorder = new MediaRecorder(s.stream, {
+            mimeType: "audio/webm;codecs=opus",
+            audioBitsPerSecond: 6000,
+          });
+          s.recorder.ondataavailable = (event) => {
+            if (!s.closed && session === s && event.data.size > 0) s.webmChunks.push(event.data);
+          };
+          s.recorder.start();
+        }
+      } catch (error) {
+        await cleanupSession(s);
+        throw error;
       }
-      const webm =
-        webmChunks.length > 0
-          ? new Uint8Array(await new Blob(webmChunks, { type: "audio/webm" }).arrayBuffer())
-          : null;
-      stream = null;
-      ctx = null;
-      recorder = null;
-      processor = null;
-      // AudioContext z sampleRate 8000 jest wspierany przez Chromium;
-      // gdy przegladarka zignoruje sampleRate, resampling do 8 kHz:
-      if (sr !== 8000) {
-        const ratio = sr / 8000;
-        const n = Math.floor(pcm.length / ratio);
-        const ds = new Int16Array(n);
-        for (let i = 0; i < n; i++) ds[i] = pcm[Math.floor(i * ratio)];
-        return { pcm: ds, sampleRate: 8000, webm };
-      }
-      return { pcm, sampleRate: 8000, webm };
-    },
+    })();
+    const tracked = operation.finally(() => {
+      if (startPromise === tracked) startPromise = null;
+    });
+    startPromise = tracked;
+    return tracked;
+  }
+
+  async function performStop(s) {
+    try {
+      if (startPromise) await startPromise;
+      ensureActive(s);
+      await stopRecorder(s);
+      ensureActive(s);
+      await requestFlush(s);
+      ensureActive(s);
+      return await buildStopResult(s);
+    } finally {
+      await cleanupSession(s);
+    }
+  }
+
+  function stop() {
+    if (stopPromise) return stopPromise;
+    const s = session;
+    if (!s) return Promise.reject(new Error("Brak aktywnego nagrania"));
+    const operation = performStop(s);
+    const tracked = operation.finally(() => {
+      if (stopPromise === tracked) stopPromise = null;
+    });
+    stopPromise = tracked;
+    return tracked;
+  }
+
+  async function close() {
+    generation += 1;
+    const tasks = [];
+    if (session) tasks.push(cleanupSession(session));
+    if (playCtx) {
+      const ctx = playCtx;
+      playCtx = null;
+      tasks.push(ctx.close().catch(() => undefined));
+    }
+    await Promise.all(tasks);
+  }
+
+  return {
+    start,
+    stop,
+    close,
     async encodeCodec2(pcm, codecId) {
       const M = await c2();
       const st = M._c2_create(codecId);
@@ -263,15 +408,6 @@ export function createWebVosAdapter() {
       M._free(pcmPtr);
       M._free(outPtr);
       return muxOpusWebM(packets);
-    },
-    async close() {
-      // F-4b (audyt W8): best-effort teardown przy zamknieciu strony;
-      // stop() zwykle zdazy to samo, ale close moze przyjsc
-      // w trakcie nagrywania albo po samym odtwarzaniu (playCtx)
-      try { if (recorder && recorder.state !== "inactive") recorder.stop(); } catch { /* ignore */ }
-      if (stream) { for (const t of stream.getTracks()) t.stop(); stream = null; }
-      if (ctx) { await ctx.close().catch(() => undefined); ctx = null; }
-      if (playCtx) { await playCtx.close().catch(() => undefined); playCtx = null; }
     },
   };
 }

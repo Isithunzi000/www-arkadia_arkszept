@@ -26,6 +26,7 @@ FILES = [
     "arkszept_loader.js",
     "arkszept_main.js",
     "arkszept_audio.js",
+    "arkszept_audio_worklet.js",
     "arkszept_ios.js",
     "arkszept_logic.js",
     "arkszept_panel.js",

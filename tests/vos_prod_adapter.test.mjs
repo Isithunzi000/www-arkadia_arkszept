@@ -2,7 +2,7 @@
 // Scenariusz 1:1 z tests/arkszept-vos-prod-adapter.test.mjs po stronie
 // Dargotha (8 testow) — produkcyjny createWebVosAdapter z
 // src/arkadia_arkszept/arkszept_audio.js, BEZ wstrzykniętego fake adaptera:
-// - getUserMedia (mono/echo/noise/AGC) + AudioContext 8k + ScriptProcessor
+// - getUserMedia (mono/echo/noise/AGC) + AudioContext 8k + AudioWorklet
 // - stop(): sklejanie chunkow, konwersja float->int16 z clippingiem,
 //   resampling gdy przegladarka zignoruje sampleRate 8000, webm z
 //   MediaRecorder, sprzatanie (tracks/ctx/processor)
@@ -22,6 +22,7 @@ import { createWebVosAdapter } from "../src/arkadia_arkszept/arkszept_audio.js";
 import createArkszeptCodec2 from "../src/arkadia_arkszept/arkszept_codec2.js";
 import { muxOpusWebM } from "../src/arkadia_arkszept/webm.js";
 import { CODEC2_WASM_B64 } from "../src/arkadia_arkszept/vos_wasm.js";
+import { compileWorklet } from "./audio_worklet_testkit.mjs";
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
 const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
@@ -95,9 +96,15 @@ const hadAudioContext = "AudioContext" in globalThis;
 const hadMediaRecorder = "MediaRecorder" in globalThis;
 const origAC = globalThis.AudioContext;
 const origMR = globalThis.MediaRecorder;
+const origAudioWorkletNode = globalThis.AudioWorkletNode;
+const origCreateObjectURL = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+const origRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
 
 class RoutedAudioContext {
   constructor(o = {}) { return new env.kit.FakeAudioContext(o); }
+}
+class RoutedAudioWorkletNode {
+  constructor(ctx, name) { return new env.kit.FakeAudioWorkletNode(ctx, name); }
 }
 class RoutedMediaRecorder {
   static isTypeSupported(m) { return env.kit.FakeMediaRecorder.isTypeSupported(m); }
@@ -106,6 +113,9 @@ class RoutedMediaRecorder {
 function installGlobals() {
   globalThis.AudioContext = RoutedAudioContext;
   globalThis.MediaRecorder = RoutedMediaRecorder;
+  globalThis.AudioWorkletNode = RoutedAudioWorkletNode;
+  Object.defineProperty(URL, "createObjectURL", { configurable: true, value: (blob) => env.kit.createObjectURL(blob) });
+  Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: (url) => env.kit.revokeObjectURL(url) });
   Object.defineProperty(globalThis, "navigator", {
     value: new Proxy({}, {
       get: (t, k) => (k === "mediaDevices" ? env.kit.navigator.mediaDevices : undefined),
@@ -121,6 +131,12 @@ function restoreGlobals() {
   else delete globalThis.AudioContext;
   if (hadMediaRecorder) globalThis.MediaRecorder = origMR;
   else delete globalThis.MediaRecorder;
+  if (origAudioWorkletNode) globalThis.AudioWorkletNode = origAudioWorkletNode;
+  else delete globalThis.AudioWorkletNode;
+  if (origCreateObjectURL) Object.defineProperty(URL, "createObjectURL", origCreateObjectURL);
+  else delete URL.createObjectURL;
+  if (origRevokeObjectURL) Object.defineProperty(URL, "revokeObjectURL", origRevokeObjectURL);
+  else delete URL.revokeObjectURL;
 }
 installGlobals();
 after(() => restoreGlobals());
@@ -139,6 +155,20 @@ function makeKit(opts = {}) {
     contexts: [],
     played: [], // {sampleRate, length, ch0: Float32Array}
     decodeCalls: 0,
+    blobs: new Map(),
+    nextBlobUrl: 0,
+    createdUrls: 0,
+    revokedUrls: 0,
+  };
+  kit.createObjectURL = (blob) => {
+    const url = "blob:prod-adapter-test-" + (++kit.nextBlobUrl);
+    kit.blobs.set(url, blob);
+    kit.createdUrls += 1;
+    return url;
+  };
+  kit.revokeObjectURL = (url) => {
+    kit.blobs.delete(url);
+    kit.revokedUrls += 1;
   };
   kit.sine = (n, amp = 0.5, freq = 440, rate = 8000) => {
     const f = new Float32Array(n);
@@ -152,10 +182,12 @@ function makeKit(opts = {}) {
   };
   kit.pump = (frame) => {
     const ctx = kit.contexts.find((c) => c.processorNode && !c.closed);
-    if (!ctx || !ctx.processorNode.onaudioprocess) {
+    if (!ctx || !ctx.processorNode.processor) {
       throw new Error("brak aktywnego procesora - start() nie podpial toru audio");
     }
-    ctx.processorNode.onaudioprocess({ inputBuffer: { getChannelData: () => frame } });
+    const output = new Float32Array(frame.length).fill(9);
+    ctx.processorNode.processor.process([[frame]], [[output]]);
+    if (!output.every((v) => v === 0)) throw new Error("worklet przepuscil mikrofon na output");
   };
 
   kit.FakeAudioContext = class {
@@ -165,6 +197,14 @@ function makeKit(opts = {}) {
       this.state = "running";
       this.destination = {};
       this.closed = false;
+      this.audioWorklet = {
+        addModule: async (url) => {
+          const blob = kit.blobs.get(url);
+          if (!blob) throw new Error("Blob URL workleta zostal zwolniony przed addModule");
+          const source = await blob.text();
+          this.compiledWorklet = compileWorklet(source, this.sampleRate);
+        },
+      };
       kit.contexts.push(this);
     }
     createMediaStreamSource() {
@@ -177,14 +217,8 @@ function makeKit(opts = {}) {
             throw e;
           }
         },
+        disconnect() {},
       };
-    }
-    createScriptProcessor() {
-      this.processorNode = {
-        onaudioprocess: null, disconnected: false,
-        connect() {}, disconnect() { this.disconnected = true; },
-      };
-      return this.processorNode;
     }
     createBuffer(ch, len, rate) {
       const data = Array.from({ length: ch }, () => new Float32Array(len));
@@ -215,6 +249,31 @@ function makeKit(opts = {}) {
     }
     async resume() { this.state = "running"; }
     async close() { this.closed = true; }
+  };
+
+  kit.FakeAudioWorkletNode = class {
+    constructor(ctx, name) {
+      if (name !== "arkszept-pcm") throw new Error("zla nazwa procesora");
+      if (!ctx.compiledWorklet) throw new Error("brak zaladowanego workleta");
+      const node = this;
+      node.disconnected = false;
+      const workletPort = {
+        onmessage: null,
+        postMessage(data) {
+          queueMicrotask(() => { if (node.port.onmessage) node.port.onmessage({ data }); });
+        },
+      };
+      node.port = {
+        onmessage: null,
+        postMessage(data) {
+          queueMicrotask(() => { if (workletPort.onmessage) workletPort.onmessage({ data }); });
+        },
+      };
+      node.processor = ctx.compiledWorklet.create(workletPort);
+      ctx.processorNode = node;
+    }
+    connect() {}
+    disconnect() { this.disconnected = true; }
   };
 
   kit.FakeMediaRecorder = class {
@@ -312,7 +371,7 @@ async function recordFrames(A, frames) {
   const r = await A.logic.startVoice("Boria", ["Boria"]);
   assert.equal(r.ok, true, "startVoice ok");
   await waitFor(
-    () => A.kit.contexts.some((c) => c.processorNode && c.processorNode.onaudioprocess),
+    () => A.kit.contexts.some((c) => c.processorNode && c.processorNode.processor),
     "start() podpial procesor");
   for (const f of frames) A.kit.pump(f);
   const fin = await A.logic.finishVoice();
@@ -420,7 +479,7 @@ test("firefox: ctx 8k honorowany, ale connect MediaStreamSource rzuca NotSupport
   // ~1,02 s sinusa 440 Hz w natywnym rate urzadzenia (11 klatek po 4096 @44.1k)
   const frames = Array.from({ length: 11 }, () => A.kit.sine(4096, 0.5, 440, 44100));
   await recordFrames(A, frames);
-  const ctxs = A.kit.contexts.filter((x) => x.processorNode);
+  const ctxs = A.kit.contexts;
   assert.equal(ctxs.length, 2, "dwie proby grafu: 8k (rzuca) + fallback");
   assert.equal(ctxs[0].requestedRate, 8000);
   assert.equal(ctxs[0].closed, true, "ctx 8k zamkniety po NotSupportedError");
