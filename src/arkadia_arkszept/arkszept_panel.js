@@ -3226,7 +3226,7 @@ export function createArkszeptPanel(opts) {
     // nagrywania z powodem w tooltipie (wczesniej otwarcie kasowalo
     // nagrywanie po cichu przez voiceAbort w openTtlView/openSettings)
     const recNow = logic.voiceState().recording;
-    ttlBtn.disabled = !c || !encOn || busy || recNow;
+    ttlBtn.disabled = !c || !encOn || recNow;
     updateLinesCounter(); // fala W15 (S5): nośnik/kontakt zmienia widoczność licznika
     // U7a interlock (rp L2790-2795): TTL to metadane ramki szyfrowanej;
     // przy encryptOut OFF kontrolka wyłączona z powodem (jawne

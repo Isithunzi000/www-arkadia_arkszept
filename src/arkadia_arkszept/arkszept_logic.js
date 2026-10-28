@@ -65,8 +65,8 @@ import {
   IMAGE_FORMAT_WEBP,
   IMAGE_MAX_LINES,
   IOS_COOLDOWN_LS_KEY,
-  IOS_COOLDOWN_MS,
   IOS_PRESETS,
+  cooldownRemaining,
   imageFits,
   imageLines,
 } from "./ios.js";
@@ -82,7 +82,6 @@ const TELEPATHY_MAX_LINES = 2;
 // V6 (spec 16.3, v1.8): cooldown wiadomości głosowej 120 s — globalny
 // (mic + file, jeden licznik), persist w storage jak rp; .src zapamiętuje
 // źródło ostatniej wysyłki (informacyjnie, do diagnostyki)
-const VOS_COOLDOWN_MS = 120000;
 const VOS_COOLDOWN_KEY = "arkszept.v3.vos.cooldown";
 const VOS_COOLDOWN_SRC_KEY = "arkszept.v3.vos.cooldown.src";
 const LS_VOICE_PTT_KEY = "arkszept.voice_ptt"; // per postac (rp: charPrefix + key)
@@ -2050,11 +2049,7 @@ export function createArkszeptLogic(deps) {
   }
 
   function voiceCooldownLeft() {
-    const raw = storageGet(VOS_COOLDOWN_KEY);
-    if (!raw) return 0;
-    const start = Number(raw);
-    if (!Number.isFinite(start)) return 0;
-    return Math.max(0, VOS_COOLDOWN_MS - (now() - start));
+    return cooldownRemaining(now(), storageGet(VOS_COOLDOWN_KEY));
   }
 
   // start dopiero PO pierwszej udanej nodze wysyłki (spec 16.3 V6)
@@ -2419,11 +2414,7 @@ export function createArkszeptLogic(deps) {
   }
 
   function imageCooldownLeft() {
-    const raw = storageGet(IOS_COOLDOWN_LS_KEY);
-    if (!raw) return 0;
-    const start = Number(raw);
-    if (!Number.isFinite(start)) return 0;
-    return Math.max(0, IOS_COOLDOWN_MS - (now() - start));
+    return cooldownRemaining(now(), storageGet(IOS_COOLDOWN_LS_KEY));
   }
 
   // F-7 (rp L7092): start dopiero za pierwszym pomyślnym fragmentem;
