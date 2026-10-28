@@ -1437,6 +1437,7 @@ export function createArkszeptPanel(opts) {
     if (inlineGuardHost.querySelector(".form-guard")) return; // pasek juz widoczny
     const bar = doc.createElement("div");
     bar.className = "form-guard";
+    bar.setAttribute("aria-label", "Niezapisane zmiany");
     const text = doc.createElement("span");
     text.className = "form-guard-text";
     text.textContent = "Masz niezapisane zmiany.";
@@ -2164,6 +2165,7 @@ export function createArkszeptPanel(opts) {
   // --- licznik linii telepatii (fala W15/S5, dg telepatia 05) ---
   // nośnik telepatia = protokół 2-liniowy: kompozer pokazuje N/2;
   // 1/2 dim, 2/2 accent, >2 danger; przy szeptach licznik znikca z DOM
+  const TELEPATHY_OVERCAP_TITLE = "Za długie na telepatię — skróć albo przełącz nośnik na szept";
   const linesCounter = doc.createElement("div");
   linesCounter.className = "lines-counter";
   function updateLinesCounter() {
@@ -2180,7 +2182,7 @@ export function createArkszeptPanel(opts) {
     linesCounter.textContent = "linie: " + n + "/2";
     // W29 1:1 dg L4853-4856: tooltip licznika (telepatia)
     linesCounter.title = n > 2
-      ? "Za długie na telepatię — skróć albo przełącz nośnik na szept"
+      ? TELEPATHY_OVERCAP_TITLE
       : "Szacunkowa liczba linii przekazu telepatycznego";
     linesCounter.className = "lines-counter " +
       (n > 2 ? "danger" : n === 2 ? "accent" : "dim");
@@ -3196,7 +3198,13 @@ export function createArkszeptPanel(opts) {
     const paired = !!(c && c.machine && c.machine.session.active);
     const encOn = c ? c.encryptOut !== false : true;
     const canSend = !!c && !busy && (paired || !encOn);
-    sendBtn.disabled = !canSend;
+    let overCap = false;
+    if (c && canSend && c.bearer === "telepatia") {
+      const bytes = new TextEncoder().encode(textarea.value).length;
+      overCap = logic.estimateMsgLines(bytes, logic.ttlSec(c.name) !== null) > 2;
+    }
+    sendBtn.disabled = !canSend || overCap;
+    sendBtn.title = overCap ? TELEPATHY_OVERCAP_TITLE : "";
     textarea.disabled = !canSend;
     // fala W15 (S4, kompozer 11): gate pickera emoji — jak w dg 4.0.9.
     // W20: łańcuch tooltipu 1:1 z dg updateControlsEnabled (~L3005) —
@@ -3260,9 +3268,11 @@ export function createArkszeptPanel(opts) {
     busy = true;
     updateControls();
     renderPairZone();
-    try { await fn(); } catch { /* logika raportuje przez status */ }
+    let result;
+    try { result = await fn(); } catch { /* logika raportuje przez status */ }
     busy = false;
     renderAll();
+    return result;
   }
 
   // --- glos (W5-krok 3): kontrolki mic/plik, podglad, ustawienia ---
@@ -3380,7 +3390,7 @@ export function createArkszeptPanel(opts) {
   function renderImgGate() {
     const c = activeContact();
     const paired = !!(c && c.machine && c.machine.session.active);
-    const capsOk = !!(c && (c.machine.peerCaps & 4) !== 0);
+    const capsOk = !!(c && (c.machine.peerCaps & 2) !== 0);
     const encOn = c ? c.encryptOut !== false : true;
     const enabled = paired && capsOk && encOn && !busy;
     const left = logic.imageCooldownLeft();
@@ -4178,22 +4188,28 @@ export function createArkszeptPanel(opts) {
 
   async function sendNow() {
     const c = activeContact();
-    const text = textarea.value;
-    if (!c || !text.trim()) return;
-    textarea.value = "";
-    autoGrowTextarea(); // W25-F8 1:1 dg: reset wysokosci po wyslaniu
+    const text = textarea.value.replace(/\s+$/, "");
+    if (!c || !text) return;
     // U3 (UI-v3 pkt 7.2): jawny wybor "Wybrani" przy nosniku szept =
     // multicast szeregowy; telepatia zawsze 1:1 (picker zablokowany)
+    let result;
     if (mcMode === "picked" && c.bearer !== "telepatia") {
       const targets = [...mcPicked].sort((a, b) => a.localeCompare(b, "pl"));
       if (targets.length === 0) {
         setStatus("Zaznacz co najmniej jednego odbiorcę", "error");
         return;
       }
-      await runBusy(() => logic.sendMulticast(c.name, text, targets));
-      return;
+      result = await runBusy(() => logic.sendMulticast(c.name, text, targets));
+    } else {
+      result = await runBusy(() => logic.sendText(c.name, text));
     }
-    await runBusy(() => logic.sendText(c.name, text));
+    // Szkic znika dopiero po przyjęciu wysyłki. Błąd i wyjątek zostawiają
+    // oryginalny tekst w kompozerze; końcowe białe znaki nie trafiają na wire.
+    if (result && result.ok) {
+      textarea.value = "";
+      autoGrowTextarea();
+      updateControls();
+    }
   }
 
   sendBtn.addEventListener("click", () => { void sendNow(); });
@@ -4230,7 +4246,7 @@ export function createArkszeptPanel(opts) {
   // W25-F8: kompozer rosnie z trescia (obie reakcje na ten sam input)
   textarea.addEventListener("input", () => {
     autoGrowTextarea();
-    updateLinesCounter();
+    updateControls();
     if (emojiPanel) anchorEmoji(emojiPanel);
   });
 

@@ -135,7 +135,7 @@ test("W6.3: gate 🖼 — sparowany enabled; brak caps bit2 i szyfrowanie OFF bl
   assert.equal(imgA.disabled, false, "sparowany + caps 0x37 -> obraz aktywny");
   // W19 1:1 dg L7055 (renderIosButton): title "Wyślij obraz"
   assert.equal(imgA.title, "Wyślij obraz");
-  ctx.A.logic.getContact("Boria").machine.peerCaps = 0x33; // 0x37 & ~0x04
+  ctx.A.logic.getContact("Boria").machine.peerCaps = 0x35; // 0x37 & ~0x02: AVIF bez bazowego IoS
   ctx.panelA.handleEvent("contacts", {});
   assert.equal(imgA.disabled, true);
   assert.match(imgA.title, /bez obrazów/);
