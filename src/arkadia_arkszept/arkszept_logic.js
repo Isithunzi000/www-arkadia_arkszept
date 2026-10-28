@@ -1831,6 +1831,8 @@ export function createArkszeptLogic(deps) {
 
   let vosRecording = null; // { mode: "solo"|"multi", timer }
   let vosStarting = null; // { aborted, abortPromise } — gate przed await audio.start()
+  let vosStopping = null; // { generation, promise } — wspólny finish-to-preview
+  let vosGeneration = 0;
 
   function vosAudio() {
     return D.audio || null;
@@ -1898,28 +1900,44 @@ export function createArkszeptLogic(deps) {
     return { recording: !!vosRecording, preview: !!vosPreview };
   }
 
+  function voicePending() {
+    return !!(vosStarting || vosStopping);
+  }
+
   // porzucenie nagrywania/podgladu bez wysylki (przelaczenie rozmowy,
   // otwarcie innego widoku modalnego). www 1.3.0 = port dg 4.0.11:
   // user musi wiedziec, ze nagranie przepadlo — wczesniej (<=1.2.0)
   // abort byl cichy i nagrywanie znikalo bez slowa.
+  function abortVosAudio() {
+    const audio = vosAudio();
+    if (!audio) return Promise.resolve();
+    try {
+      const pending = audio.abort ? audio.abort() : audio.stop();
+      return Promise.resolve(pending).catch(() => undefined);
+    } catch {
+      return Promise.resolve();
+    }
+  }
+
   function abortPendingVoice() {
     if (!vosStarting) return false;
-    vosStarting.aborted = true;
-    if (!vosStarting.abortPromise) {
-      vosStarting.abortPromise = vosAudio()
-        ? vosAudio().stop().catch(() => undefined)
-        : Promise.resolve();
-    }
+    const pending = vosStarting;
+    pending.aborted = true;
+    vosGeneration += 1;
+    if (!pending.abortPromise) pending.abortPromise = abortVosAudio();
     return true;
   }
 
   function voiceAbort() {
     const wasStarting = abortPendingVoice();
-    const wasRecording = !!vosRecording || wasStarting;
-    if (vosRecording) {
-      D.clearTimeoutFn(vosRecording.timer);
+    const wasActive = !!vosRecording || !!vosStopping;
+    const wasRecording = wasActive || wasStarting;
+    if (wasActive) {
+      if (!wasStarting) vosGeneration += 1;
+      if (vosRecording) D.clearTimeoutFn(vosRecording.timer);
       vosRecording = null;
-      if (vosAudio()) void vosAudio().stop().catch(() => undefined);
+      vosStopping = null;
+      if (!wasStarting) void abortVosAudio();
     }
     if (vosPreview) vosPreview = null;
     if (wasRecording) setStatus("Nagrywanie przerwane", "info");
@@ -2093,11 +2111,12 @@ export function createArkszeptLogic(deps) {
       setStatus("Głos niedostępny — brak adaptera audio", "error");
       return { ok: false, reason: "brak adaptera audio" };
     }
+    const generation = vosGeneration;
     const pending = { aborted: false, abortPromise: null };
     vosStarting = pending;
     try {
       await vosAudio().start();
-      if (pending.aborted) {
+      if (pending.aborted || generation !== vosGeneration) {
         if (pending.abortPromise) await pending.abortPromise;
         return { ok: false, reason: "przerwane" };
       }
@@ -2123,7 +2142,7 @@ export function createArkszeptLogic(deps) {
       );
       return { ok: true };
     } catch {
-      if (pending.aborted) {
+      if (pending.aborted || generation !== vosGeneration) {
         if (pending.abortPromise) await pending.abortPromise;
         return { ok: false, reason: "przerwane" };
       }
@@ -2135,34 +2154,47 @@ export function createArkszeptLogic(deps) {
   }
 
   async function finishVoice() {
+    if (vosStopping) return vosStopping.promise;
     if (vosStarting) {
       abortPendingVoice();
       return { ok: false, reason: "przerwane" };
     }
     if (!vosRecording) return { ok: false, reason: "Brak nagrywania" };
+    const generation = vosGeneration;
     const recMode = vosRecording.mode; // V5: cap per tryb (przed zerowaniem stanu)
     D.clearTimeoutFn(vosRecording.timer);
     vosRecording = null;
-    let res;
+    const operation = (async () => {
+      let res;
+      try {
+        res = await vosAudio().stop();
+      } catch {
+        if (generation !== vosGeneration) return { ok: false, reason: "przerwane" };
+        setStatus("Błąd nagrywania", "error");
+        return { ok: false, reason: "błąd nagrywania" };
+      }
+      if (generation !== vosGeneration) return { ok: false, reason: "przerwane" };
+      const trimmed = trimSilence(res.pcm, res.sampleRate);
+      if (trimmed.durationMs < 1) {
+        setStatus("Za cicho — nic nie nagrano", "info");
+        return { ok: false, reason: "za cicho" };
+      }
+      vosPreview = {
+        pcm: trimmed.pcm,
+        durationMs: Math.min(trimmed.durationMs, recMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS),
+        diet: dietFromWebm(res.webm),
+        caption: "",
+      };
+      setStatus("");
+      return { ok: true };
+    })();
+    const token = { generation, promise: operation };
+    vosStopping = token;
     try {
-      res = await vosAudio().stop();
-    } catch {
-      setStatus("Błąd nagrywania", "error");
-      return { ok: false, reason: "błąd nagrywania" };
+      return await operation;
+    } finally {
+      if (vosStopping === token) vosStopping = null;
     }
-    const trimmed = trimSilence(res.pcm, res.sampleRate);
-    if (trimmed.durationMs < 1) {
-      setStatus("Za cicho — nic nie nagrano", "info");
-      return { ok: false, reason: "za cicho" };
-    }
-    vosPreview = {
-      pcm: trimmed.pcm,
-      durationMs: Math.min(trimmed.durationMs, recMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS),
-      diet: dietFromWebm(res.webm),
-      caption: "",
-    };
-    setStatus("");
-    return { ok: true };
   }
 
   function cancelVoice() {
@@ -3079,6 +3111,7 @@ export function createArkszeptLogic(deps) {
     setEnterSends: saveEnterSends,
     // panel (W5-krok 3): stan/abort/preferencje
     voiceState: voiceState,
+    voicePending: voicePending,
     voiceAbort: voiceAbort,
     voicePtt: loadVoicePtt,
     setVoicePtt: saveVoicePtt,

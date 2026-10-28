@@ -13,6 +13,16 @@ function adapter() {
   return createWebVosAdapter({ flushTimeoutMs: 20 });
 }
 
+function within(promise, ms = 80) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("operacja nie rozstrzygnela sie natychmiast")), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 test("adapter: AudioWorklet zbiera PCM, stop flushuje ogon i sprzata", async () => {
   await withEnv({}, async (kit) => {
     const a = adapter();
@@ -124,5 +134,56 @@ test("adapter: komunikaty zamknietej sesji nie zasilaja nowego nagrania", async 
     const result = await a.stop();
     assert.equal(result.pcm.length, 128);
     assert.ok(result.pcm.every((v) => v === Math.round(0.25 * 32767)));
+  });
+});
+
+
+test("adapter: NotSupportedError z konstruktora 8 kHz ma fallback bez jawnego rate", async () => {
+  await withEnv({ constructorError: "NotSupportedError", deviceRate: 8000 }, async (kit) => {
+    const a = adapter();
+    await a.start();
+    assert.equal(kit.contexts.length, 1);
+    assert.equal(kit.contexts[0].requestedRate, null);
+    kit.pump(new Array(128).fill(0.25));
+    const result = await a.stop();
+    assert.equal(result.pcm.length, 128);
+  });
+});
+
+test("adapter: inny blad konstruktora nie ma fallbacku i zatrzymuje stream", async () => {
+  await withEnv({ constructorError: "TypeError" }, async (kit) => {
+    const a = adapter();
+    await assert.rejects(a.start(), /konstruktora/);
+    assert.equal(kit.contexts.length, 0);
+    assert.equal(kit.tracks[0].stopped, true);
+  });
+});
+
+test("adapter: publiczny abort podczas getUserMedia konczy start i gasi pozny stream", async () => {
+  const gate = deferred();
+  await withEnv({ gumGate: gate }, async (kit) => {
+    const a = adapter();
+    const starting = a.start();
+    const abortType = typeof a.abort;
+    if (abortType === "function") await within(a.abort());
+    gate.resolve();
+    await Promise.allSettled([starting]);
+    assert.equal(abortType, "function");
+    assert.equal(kit.tracks[0].stopped, true);
+    await a.close();
+  });
+});
+
+test("adapter: stop podczas getUserMedia przerywa start zamiast czekac na pozny stream", async () => {
+  const gate = deferred();
+  await withEnv({ gumGate: gate }, async (kit) => {
+    const a = adapter();
+    const starting = a.start();
+    const stopping = a.stop();
+    const immediate = await within(stopping).then(() => null, (error) => error);
+    gate.resolve();
+    await Promise.allSettled([starting, stopping]);
+    assert.match(String(immediate), /zamkn|przerw/i);
+    assert.equal(kit.tracks[0].stopped, true);
   });
 });

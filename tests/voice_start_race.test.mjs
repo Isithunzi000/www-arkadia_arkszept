@@ -28,12 +28,13 @@ function makeLogic(audio) {
 function pendingAudio() {
   const gate = deferred();
   return {
-    gate, starts: 0, stops: 0,
+    gate, starts: 0, stops: 0, aborts: 0,
     async start() { this.starts += 1; await gate.promise; },
     async stop() {
       this.stops += 1;
       return { pcm: new Int16Array(8000).fill(1000), sampleRate: 8000, webm: null };
     },
+    async abort() { this.aborts += 1; },
   };
 }
 
@@ -57,7 +58,8 @@ test("logika: voiceAbort podczas startu zatrzymuje adapter i nie wskrzesza nagra
   logic.voiceAbort();
   audio.gate.resolve();
   const result = await starting;
-  assert.equal(audio.stops, 1);
+  assert.equal(audio.aborts, 1);
+  assert.equal(audio.stops, 0);
   assert.equal(result.ok, false);
   assert.match(result.reason, /przerw/i);
   assert.deepEqual(logic.voiceState(), { recording: false, preview: false });
@@ -72,7 +74,8 @@ test("logika: finishVoice podczas startu anuluje oczekujaca sesje", async () => 
   const started = await starting;
   assert.equal(finishing.ok, false);
   assert.match(finishing.reason, /przerw/i);
-  assert.equal(audio.stops, 1);
+  assert.equal(audio.aborts, 1);
+  assert.equal(audio.stops, 0);
   assert.equal(started.ok, false);
   assert.deepEqual(logic.voiceState(), { recording: false, preview: false });
 });
@@ -90,4 +93,45 @@ test("logika: blad startu zwalnia gate i pozwala ponowic", async () => {
   assert.deepEqual(retried, { ok: true });
   assert.equal(starts, 2);
   logic.voiceAbort();
+});
+
+
+test("logika: pozny wynik stop po abort nie tworzy podgladu i uzywa adapter abort", async () => {
+  const gate = deferred();
+  const audio = {
+    stops: 0, aborts: 0,
+    async start() {},
+    stop() { this.stops += 1; return gate.promise; },
+    async abort() { this.aborts += 1; },
+  };
+  const { logic } = makeLogic(audio);
+  await logic.startVoice("Boria", ["Boria"]);
+  const finishing = logic.finishVoice();
+  logic.voiceAbort();
+  gate.resolve({ pcm: new Int16Array(8000).fill(1000), sampleRate: 8000, webm: null });
+  const result = await finishing;
+  assert.equal(audio.aborts, 1);
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /przerw/i);
+  assert.equal(logic.voicePreview(), null);
+});
+
+test("logika: rownolegle finish jest single-flight i daje jeden podglad", async () => {
+  const gate = deferred();
+  const audio = {
+    stops: 0,
+    async start() {},
+    stop() { this.stops += 1; return gate.promise; },
+    async abort() {},
+  };
+  const { logic } = makeLogic(audio);
+  await logic.startVoice("Boria", ["Boria"]);
+  const first = logic.finishVoice();
+  const second = logic.finishVoice();
+  gate.resolve({ pcm: new Int16Array(8000).fill(1000), sampleRate: 8000, webm: null });
+  const [a, b] = await Promise.all([first, second]);
+  assert.equal(audio.stops, 1);
+  assert.equal(a.ok, true);
+  assert.equal(b.ok, true);
+  assert.ok(logic.voicePreview());
 });

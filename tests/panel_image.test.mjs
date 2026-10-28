@@ -280,3 +280,16 @@ test("W6.3: zoom overlay z KLONEM blob URL — klon żyje po revoke oryginału, 
     "klon zwolniony revokeObjectURL przy zamknięciu"
   );
 });
+
+
+test("audio lifecycle: close/reopen zachowuje podglad IoS", async () => {
+  const { A, panelA } = await setupPaired();
+  const result = await A.logic.imageProcessFile("Boria", new Uint8Array(64).fill(1), "x.png");
+  assert.equal(result.ok, true);
+  panelA.handleEvent("history", { name: "Boria" });
+  assert.ok($(rootA(A), ".img-preview"));
+  panelA.close();
+  panelA.open();
+  assert.ok(A.logic.imagePreview());
+  assert.ok($(rootA(A), ".img-preview"));
+});

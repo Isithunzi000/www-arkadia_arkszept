@@ -201,19 +201,28 @@ export function createWebVosAdapter(options = {}) {
           s.source.connect(s.processor);
           s.processor.connect(c.destination);
         };
-        const context8k = new AudioContext({ sampleRate: 8000 });
+        let context8k = null;
         try {
-          await setupGraph(context8k);
+          context8k = new AudioContext({ sampleRate: 8000 });
         } catch (error) {
-          if (s.closed) throw error;
-          try { if (s.source) s.source.disconnect(); } catch { /* best effort */ }
-          try { if (s.processor) s.processor.disconnect(); } catch { /* best effort */ }
-          s.source = null;
-          s.processor = null;
-          await context8k.close().catch(() => undefined);
-          if (s.ctx === context8k) s.ctx = null;
           if (error.name !== "NotSupportedError") throw error;
+        }
+        if (!context8k) {
           await setupGraph(new AudioContext());
+        } else {
+          try {
+            await setupGraph(context8k);
+          } catch (error) {
+            if (s.closed) throw error;
+            try { if (s.source) s.source.disconnect(); } catch { /* best effort */ }
+            try { if (s.processor) s.processor.disconnect(); } catch { /* best effort */ }
+            s.source = null;
+            s.processor = null;
+            await context8k.close().catch(() => undefined);
+            if (s.ctx === context8k) s.ctx = null;
+            if (error.name !== "NotSupportedError") throw error;
+            await setupGraph(new AudioContext());
+          }
         }
         ensureActive(s);
         if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) {
@@ -256,6 +265,14 @@ export function createWebVosAdapter(options = {}) {
     if (stopPromise) return stopPromise;
     const s = session;
     if (!s) return Promise.reject(new Error("Brak aktywnego nagrania"));
+    if (startPromise) {
+      const operation = abort().then(() => { throw abortError(); });
+      const tracked = operation.finally(() => {
+        if (stopPromise === tracked) stopPromise = null;
+      });
+      stopPromise = tracked;
+      return tracked;
+    }
     const operation = performStop(s);
     const tracked = operation.finally(() => {
       if (stopPromise === tracked) stopPromise = null;
@@ -264,10 +281,13 @@ export function createWebVosAdapter(options = {}) {
     return tracked;
   }
 
-  async function close() {
+  async function abort() {
     generation += 1;
-    const tasks = [];
-    if (session) tasks.push(cleanupSession(session));
+    if (session) await cleanupSession(session);
+  }
+
+  async function close() {
+    const tasks = [abort()];
     if (playCtx) {
       const ctx = playCtx;
       playCtx = null;
@@ -279,6 +299,7 @@ export function createWebVosAdapter(options = {}) {
   return {
     start,
     stop,
+    abort,
     close,
     async encodeCodec2(pcm, codecId) {
       const M = await c2();

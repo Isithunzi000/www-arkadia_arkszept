@@ -46,6 +46,11 @@ export function makeAudioEnv(opts = {}) {
   class FakeAudioContext {
     constructor(options = {}) {
       this.requestedRate = options.sampleRate || null;
+      if (opts.constructorError && this.requestedRate) {
+        const error = new Error("syntetyczny blad konstruktora");
+        error.name = opts.constructorError;
+        throw error;
+      }
       this.sampleRate = options.sampleRate || opts.deviceRate || 44100;
       if (opts.ignoreRate) this.sampleRate = opts.deviceRate || 48000;
       this.destination = {};

@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { createArkszeptLogic } from "../src/arkadia_arkszept/arkszept_logic.js";
 import { createArkszeptPanel } from "../src/arkadia_arkszept/arkszept_panel.js";
+import { deferred } from "./audio_worklet_testkit.mjs";
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
 const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
@@ -18,9 +19,11 @@ function makeFakeAudio(opts = {}) {
   return {
     started: 0,
     stopped: 0,
+    aborted: 0,
     played: [],
     durationMs: opts.durationMs ?? 1200,
     async start() { this.started += 1; },
+    async abort() { this.aborted += 1; },
     async stop() {
       this.stopped += 1;
       const sr = 8000;
@@ -379,7 +382,8 @@ test("W5.3: przełączenie kontaktu w trakcie nagrywania przerywa (voiceAbort)",
   A.panel.selectContact("Celia");
   await tick();
   assert.deepEqual(A.logic.voiceState(), { recording: false, preview: false });
-  assert.equal(audioA.stopped, 1, "stop() puszcza mikrofon");
+  assert.equal(audioA.aborted, 1, "abort() natychmiast puszcza mikrofon");
+  assert.equal(audioA.stopped, 0, "abort nie czeka na finish-to-preview");
 });
 
 // W5.5 (twiny www wyłapały dwa braki UI): (1) twardy stop capu w logice
@@ -486,4 +490,99 @@ test("1.5.2: cooldown VoS — odliczanie M:SS na OBU ikonach (mic + plik), obie 
   assert.match(micCd.textContent, /^\d+:\d{2}$/, "mic pokazuje M:SS");
   assert.match(fileCd.textContent, /^\d+:\d{2}$/, "plik pokazuje M:SS (1:1 dg)");
   assert.equal(fileCd.textContent, micCd.textContent, "jeden licznik 120 s — ten sam tekst na obu ikonach");
+});
+
+
+function makePendingAudio() {
+  const audio = makeFakeAudio();
+  audio.gate = deferred();
+  audio.start = function () { this.started += 1; return this.gate.promise; };
+  return audio;
+}
+
+test("audio lifecycle: PTT keyup podczas pending start wywoluje abort i blokuje pozne nagranie", async () => {
+  const audio = makePendingAudio();
+  const { A, domA } = await setupPaired({ audio });
+  A.logic.setVoiceBind({ code: "KeyV", ctrl: true, alt: false, shift: false });
+  A.logic.setVoicePtt(true);
+  fire(domA.window.document, "keydown", { code: "KeyV", ctrlKey: true, key: "v" });
+  assert.equal(audio.started, 1);
+  fire(domA.window.document, "keyup", { code: "ControlLeft" });
+  audio.gate.resolve();
+  await tick();
+  assert.equal(audio.aborted, 1);
+  assert.equal(audio.stopped, 0);
+  assert.deepEqual(A.logic.voiceState(), { recording: false, preview: false });
+});
+
+test("audio lifecycle: blur podczas pending start wywoluje abort bez podgladu", async () => {
+  const audio = makePendingAudio();
+  const { A, domA } = await setupPaired({ audio });
+  $(rootA(A), ".mic-btn").click();
+  assert.equal(audio.started, 1);
+  domA.window.dispatchEvent(new domA.window.Event("blur"));
+  audio.gate.resolve();
+  await tick();
+  assert.equal(audio.aborted, 1);
+  assert.equal(audio.stopped, 0);
+  assert.deepEqual(A.logic.voiceState(), { recording: false, preview: false });
+});
+
+test("audio lifecycle: Escape podczas pending start wywoluje abort bez podgladu", async () => {
+  const audio = makePendingAudio();
+  const { A, domA } = await setupPaired({ audio });
+  $(rootA(A), ".mic-btn").click();
+  fire(domA.window.document, "keydown", { code: "Escape", key: "Escape" });
+  audio.gate.resolve();
+  await tick();
+  assert.equal(audio.aborted, 1);
+  assert.equal(audio.stopped, 0);
+  assert.deepEqual(A.logic.voiceState(), { recording: false, preview: false });
+});
+
+test("audio lifecycle: close podczas pending start anuluje, reopen nie wskrzesza nagrania", async () => {
+  const audio = makePendingAudio();
+  const { A, panelA } = await setupPaired({ audio });
+  $(rootA(A), ".mic-btn").click();
+  panelA.close();
+  audio.gate.resolve();
+  await tick();
+  panelA.open();
+  assert.equal(audio.aborted, 1);
+  assert.equal(audio.stopped, 0);
+  assert.equal($(rootA(A), ".rec").style.display, "none");
+  assert.equal($(rootA(A), ".vos-preview"), null);
+});
+
+test("audio lifecycle: close aktywnego nagrania konczy do podgladu, kolejny reopen go zachowuje", async () => {
+  const { A, panelA, audioA } = await setupPaired();
+  $(rootA(A), ".mic-btn").click();
+  await tick();
+  panelA.close();
+  await tick();
+  panelA.open();
+  assert.equal(audioA.stopped, 1);
+  assert.equal(audioA.aborted, 0);
+  assert.ok(A.logic.voicePreview());
+  assert.ok($(rootA(A), ".vos-preview"));
+  panelA.close();
+  panelA.open();
+  assert.ok(A.logic.voicePreview());
+  assert.ok($(rootA(A), ".vos-preview"));
+});
+
+test("audio lifecycle: bind uzywa sciezki kliku i zamyka otwarte ustawienia", async () => {
+  const { A, domA } = await setupPaired();
+  const root = rootA(A);
+  A.logic.setVoiceBind({ code: "KeyB", ctrl: true, alt: false, shift: false });
+  A.logic.setVoicePtt(false);
+  $(root, ".gear-btn").click();
+  await tick();
+  assert.ok($(root, ".hist .settings"));
+  fire(domA.window.document, "keydown", { code: "KeyB", ctrlKey: true, key: "b" });
+  await tick();
+  assert.equal(A.logic.voiceState().recording, true);
+  assert.equal($(root, ".hist .settings"), null);
+  $(root, ".mic-btn").click();
+  await tick();
 });

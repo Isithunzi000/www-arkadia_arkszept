@@ -3330,17 +3330,11 @@ export function createArkszeptPanel(opts) {
     ensureVoiceTick();
   }
 
-  micBtn.addEventListener("click", () => {
-    const c = activeContact();
+  function startVoiceFromUi(c) {
     if (!c) return;
-    const st = logic.voiceState();
-    if (st.recording) { void logic.finishVoice().then(() => renderAll()); return; }
     void logic.startVoice(c.name, currentVoiceTargets()).then((r) => {
       if (r && r.ok) {
         recStartedAt = Date.now();
-        // www 1.3.0 = port dg 4.0.11 (startVosRecording): start zamyka
-        // otwarte widoki przełączników — bramki recNow sa absolutne,
-        // nie zaleza od tego, co user zdazyl otworzyc przed kliknięciem 🎤
         ttlOpen = false;
         settingsOpen = false;
         sasOpen = false;
@@ -3348,6 +3342,16 @@ export function createArkszeptPanel(opts) {
       }
       renderAll();
     });
+  }
+
+  micBtn.addEventListener("click", () => {
+    const c = activeContact();
+    if (!c) return;
+    if (logic.voiceState().recording) {
+      void logic.finishVoice().then(() => renderAll());
+      return;
+    }
+    startVoiceFromUi(c);
   });
 
   fileBtn.addEventListener("click", () => {
@@ -3824,9 +3828,13 @@ export function createArkszeptPanel(opts) {
         renderAll();
         ev.preventDefault(); ev.stopPropagation(); return;
       }
-      if (logic.voicePreview && (logic.voicePreview() || logic.voiceState().recording)) {
-        logic.voiceAbort();
-        renderAll();
+      if (logic.voicePreview && (logic.voicePreview() || logic.voiceState().recording || logic.voicePending())) {
+        if (!logic.voiceState().recording && logic.voicePending()) {
+          void logic.finishVoice().then(() => { if (isOpen) renderAll(); });
+        } else {
+          logic.voiceAbort();
+          renderAll();
+        }
         ev.preventDefault(); ev.stopPropagation(); return;
       }
       if (sasOpen) {
@@ -3893,19 +3901,11 @@ export function createArkszeptPanel(opts) {
     }
     // W3e: PTT = keydown start (keyup konczy); przelacznik = toggle
     if (logic.voicePtt()) {
-      if (!logic.voiceState().recording) {
-        void logic.startVoice(c.name, currentVoiceTargets()).then((r) => {
-          if (r && r.ok) recStartedAt = Date.now();
-          renderAll();
-        });
-      }
+      if (!logic.voiceState().recording) startVoiceFromUi(c);
     } else if (logic.voiceState().recording) {
       void logic.finishVoice().then(() => renderAll());
     } else {
-      void logic.startVoice(c.name, currentVoiceTargets()).then((r) => {
-        if (r && r.ok) recStartedAt = Date.now();
-        renderAll();
-      });
+      startVoiceFromUi(c);
     }
   }
 
@@ -3946,7 +3946,9 @@ export function createArkszeptPanel(opts) {
       (bind.alt && (ev.code === "AltLeft" || ev.code === "AltRight")) ||
       (bind.shift && (ev.code === "ShiftLeft" || ev.code === "ShiftRight"))
     )) {
-      if (logic.voiceState().recording) void logic.finishVoice().then(() => renderAll());
+      if (logic.voiceState().recording || logic.voicePending()) {
+        void logic.finishVoice().then(() => renderAll());
+      }
     }
   }
   if (doc.addEventListener) {
@@ -3960,7 +3962,9 @@ export function createArkszeptPanel(opts) {
   // zostaje wisiec na zawsze)
   function onWinBlur() {
     if (!isOpen) return;
-    if (logic.voiceState().recording) void logic.finishVoice().then(() => renderAll());
+    if (logic.voiceState().recording || logic.voicePending()) {
+      void logic.finishVoice().then(() => renderAll());
+    }
   }
   if (doc.addEventListener && doc.defaultView && doc.defaultView.addEventListener) {
     doc.defaultView.addEventListener("blur", onWinBlur);
@@ -4428,11 +4432,11 @@ export function createArkszeptPanel(opts) {
     renderEmptyState(); // W16: notka przy pustej liście też na pierwszym otwarciu
   }
   function close() {
-    // www: strona zyje dalej po zamknieciu panelu — puszczamy mikrofon
-    // i podglad zamiast zostawiac nagrywanie bez interfejsu (rp: zamkniecie
-    // okna Dargothu niszczy kontekst JS, wiec tam problem nie istnieje)
-    logic.voiceAbort();
-    logic.imageAbort(); // W6-krok 3: www zyje po zamknieciu — czyscimy
+    // Pending start jest abortem; aktywne nagranie kończy do podglądu.
+    // Podglądy VoS/IoS i praca użytkownika zostają na reopen.
+    if (logic.voiceState().recording || logic.voicePending()) {
+      void logic.finishVoice().then(() => { if (isOpen) renderAll(); });
+    }
     closeTransientLayers();
     bindCapturing = false;
     revokePvUrl();
