@@ -1438,6 +1438,7 @@ export function createArkszeptPanel(opts) {
     if (inlineGuardHost.querySelector(".form-guard")) return; // pasek juz widoczny
     const bar = doc.createElement("div");
     bar.className = "form-guard";
+    bar.setAttribute("role", "alertdialog");
     bar.setAttribute("aria-label", "Niezapisane zmiany");
     const text = doc.createElement("span");
     text.className = "form-guard-text";
@@ -3405,6 +3406,7 @@ export function createArkszeptPanel(opts) {
   // stan podgladu zyje w logice (jak glos); panel trzyma tylko ostatni
   // plik (re-encode przy toggle A3) i blob URL-e podgladu/zoomu
   let pvUrl = null, pvFor = null, imgLast = null, zoomUrl = null;
+  let zoomReturnFocus = null;
 
   function renderImgGate() {
     const c = activeContact();
@@ -3612,11 +3614,22 @@ export function createArkszeptPanel(opts) {
     const win = doc.defaultView;
     if (!win || !e.image) return;
     closeTransientLayers();
+    const active = root.activeElement || doc.activeElement;
+    const thumbs = [...root.querySelectorAll(".img-thumb")];
+    const returnThumbIndex = thumbs.indexOf(active);
+    zoomReturnFocus = active && typeof active.focus === "function" ? active : null;
     renderHistory(); // usuwa także inline pickery/potwierdzenia spod zoomu
+    if (returnThumbIndex >= 0) {
+      zoomReturnFocus = root.querySelectorAll(".img-thumb")[returnThumbIndex] || null;
+    }
     const mime = e.image.format === 3 ? "image/avif" : "image/webp";
     zoomUrl = win.URL.createObjectURL(new win.Blob([e.image.bytes], { type: mime }));
     const ov = doc.createElement("div");
     ov.className = "img-zoom";
+    ov.setAttribute("role", "dialog");
+    ov.setAttribute("aria-modal", "true");
+    ov.setAttribute("aria-label", "Podgląd obrazu");
+    ov.tabIndex = 0;
     const zimg = doc.createElement("img");
     zimg.className = "img-zoom-img";
     zimg.src = zoomUrl;
@@ -3626,14 +3639,20 @@ export function createArkszeptPanel(opts) {
     // podglad; bez przycisku i bez podpisu
     ov.addEventListener("click", () => closeZoom());
     root.appendChild(ov);
+    ov.focus();
   }
   function closeZoom() {
+    const returnFocus = zoomReturnFocus;
+    zoomReturnFocus = null;
     if (zoomUrl) {
       try { doc.defaultView.URL.revokeObjectURL(zoomUrl); } catch { /* jsdom */ }
       zoomUrl = null;
     }
     const ov = root.querySelector(".img-zoom");
     if (ov) ov.remove();
+    if (returnFocus && returnFocus.isConnected && returnFocus.getClientRects().length > 0) {
+      returnFocus.focus();
+    }
   }
 
   // odliczanie licznika nagrywania (rp: co 500 ms) + odswiezanie gate'u
@@ -3795,6 +3814,15 @@ export function createArkszeptPanel(opts) {
     // nie mogą uruchamiać bindów, guardów ani zamykania warstw pod spodem.
     if (doc.getElementById("arkadia-arkszept-update")) return;
     if (ev.repeat) return; // W3e/G2: powtorzone keydowny ignorowane
+    if (ev.code === "Tab" && zoomUrl) {
+      const overlay = root.querySelector(".img-zoom");
+      if (overlay) {
+        overlay.focus();
+        ev.preventDefault();
+        ev.stopPropagation();
+        return;
+      }
+    }
     // B3 (dg onRootKeydown L2236+): Esc zamyka wewnetrzne warstwy od
     // wierzchu stosu — przed obsluga binda; klient nie zamyka okna na
     // tym Esc, wiec stopPropagation. Kolejnosc = wierzch stosu; K6:
@@ -3904,6 +3932,15 @@ export function createArkszeptPanel(opts) {
     const plain = !bind.ctrl && !bind.alt && !bind.shift;
     const t = ev.target;
     if (plain && t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT")) return;
+    // Modalne warstwy przejmują klawiaturę. Menu i emoji są niemodalne,
+    // więc bind pozostaje przy nich dostępny. Keyup PTT ma osobną ścieżkę.
+    if (
+      zoomUrl ||
+      inlineGuardHost.querySelector(".form-guard") ||
+      pendingMenuConfirm ||
+      reactPickerFor ||
+      delConfirmEntry
+    ) return;
     ev.preventDefault();
     const c = activeContact();
     if (!c) return;
@@ -3932,6 +3969,8 @@ export function createArkszeptPanel(opts) {
     if (!isOpen || doc.getElementById("arkadia-arkszept-update")) return;
     const path = typeof ev.composedPath === "function" ? ev.composedPath() : [ev.target];
     const hasClass = (name) => path.some((n) => n && n.classList && n.classList.contains(name));
+    const zoom = root.querySelector(".img-zoom");
+    if (zoom && !path.includes(zoom)) closeZoom();
     if (emojiPanel && !path.includes(emojiPanel) && !path.includes(emojiBtn)) closeEmoji();
     if (menuOpen && !path.includes(menuList) && !path.includes(menuBtn)) closeMenu();
     if (bearerMenuOpen && !path.includes(bearerMenu) && !path.includes(bearerChip)) closeBearerMenu();
@@ -3948,6 +3987,8 @@ export function createArkszeptPanel(opts) {
     if (historyChanged) renderHistory();
     const removeBar = inlineGuardHost.querySelector(".remove-bar");
     if (removeBar && !path.includes(removeBar)) removeRemoveConfirm();
+    const formGuard = inlineGuardHost.querySelector(".form-guard:not(.remove-bar)");
+    if (formGuard && !path.includes(formGuard)) removeFormGuard();
   }
 
   // 1i (B5c): PTT konczy sie na keyupie KAZDEGO skladnika kombinacji
