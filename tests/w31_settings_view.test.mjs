@@ -6,8 +6,8 @@
 //   jedynymi wyjsciami byly Esc albo ukryty w 1-panel trybik (pulapka
 //   zgloszona przez ownera: z widoku ustawien otwartego z menu trojkropka
 //   nie bylo widocznej drogi powrotu);
-// - klik strzalki zamyka ustawienia; w 1-panel powrot do listy rozmow
-//   (dg closeSettingsView L5256-5262), w 2-panel zostajemy w rozmowie;
+// - klik strzalki zamyka ustawienia; w 1-panel wracamy do widoku sprzed
+//   wejscia (lista albo rozmowa), w 2-panel zostajemy w rozmowie;
 // - Esc nadal zamyka (panel_layers L229) — regresja.
 // RED->GREEN wzorem w28_1panel.test.mjs.
 import { test } from "node:test";
@@ -131,7 +131,7 @@ test("W31.2: klik strzalki zamyka ustawienia i przywraca historie (2-panel)", as
   assert.equal($(root, ".main").classList.contains("hidden"), false, "rozmowa widoczna (2-panel)");
 });
 
-test("W31.2: 1-panel — klik strzalki z ustawien wraca do listy rozmow", async () => {
+test("W31.2: 1-panel — klik strzalki z ustawien wraca do aktywnej rozmowy", async () => {
   storeMap.clear();
   const { root } = fixture(500); // < 640 = 1-panel
   // przejsc do rozmowy (kolumna main), otworzyc ustawienia z menu trojkropka
@@ -143,8 +143,21 @@ test("W31.2: 1-panel — klik strzalki z ustawien wraca do listy rozmow", async 
   $(root, ".hist .settings .settings-back").click();
   await tick();
   assert.ok(!$(root, ".hist .settings"), "ustawienia zamkniete");
-  assert.equal($(root, ".side").classList.contains("hidden"), false, "1-panel: widok listy");
-  assert.equal($(root, ".main").classList.contains("hidden"), true, "1-panel: rozmowa schowana");
+  assert.equal($(root, ".side").classList.contains("hidden"), true, "1-panel: lista schowana");
+  assert.equal($(root, ".main").classList.contains("hidden"), false, "1-panel: rozmowa przywrocona");
+  assert.ok($(root, ".composer textarea"), "kompozer jest dostepny bez ponownego otwierania rozmowy");
+});
+
+test("W31.2: 1-panel — ustawienia otwarte z listy wracaja do listy", async () => {
+  storeMap.clear();
+  const { root } = fixture(500);
+  openSettingsViaGear(root);
+  await tick();
+  assert.ok($(root, ".hist .settings"), "ustawienia otwarte z listy");
+  $(root, ".hist .settings .settings-back").click();
+  await tick();
+  assert.equal($(root, ".side").classList.contains("hidden"), false, "lista zostaje przywrocona");
+  assert.equal($(root, ".main").classList.contains("hidden"), true, "rozmowa nie jest wymuszana");
 });
 
 test("W31.2: Esc nadal zamyka ustawienia (regresja)", async () => {

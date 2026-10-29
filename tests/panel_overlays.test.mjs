@@ -220,6 +220,32 @@ test("TTL: otwarcie zamyka emoji i czysty formularz, widok jest rzeczywiście wi
   assert.ok($(ui.root, ".ttl-view"));
 });
 
+test("TTL → Pomoc → Wróć: TTL pozostaje pod tymczasową Pomocą", () => {
+  const ui = makeOverlayPanel();
+  click(ui.win, $(ui.root, ".ttl-btn"));
+  assert.ok($(ui.root, ".ttl-view"));
+  click(ui.win, $(ui.root, ".menu-btn"));
+  click(ui.win, $(ui.root, '[data-action="help"]'));
+  assert.ok($(ui.root, ".help-view"));
+  assert.equal($(ui.root, ".ttl-view"), null, "Pomoc ma priorytet renderowania");
+  click(ui.win, $(ui.root, ".help-back"));
+  assert.equal($(ui.root, ".help-view"), null);
+  assert.ok($(ui.root, ".ttl-view"), "zamknięcie Pomocy przywraca otwarty TTL");
+});
+
+test("TTL → Pomoc → Escape: najpierw Pomoc, dopiero potem TTL", () => {
+  const ui = makeOverlayPanel();
+  click(ui.win, $(ui.root, ".ttl-btn"));
+  click(ui.win, $(ui.root, ".menu-btn"));
+  click(ui.win, $(ui.root, '[data-action="help"]'));
+  assert.ok($(ui.root, ".help-view"));
+  escape(ui.win);
+  assert.equal($(ui.root, ".help-view"), null, "pierwszy Escape zamyka Pomoc");
+  assert.ok($(ui.root, ".ttl-view"), "TTL nadal czeka pod Pomocą");
+  escape(ui.win);
+  assert.equal($(ui.root, ".ttl-view"), null, "drugi Escape zamyka TTL");
+});
+
 test("Pomoc → SAS: nowy widok nie zostaje przykryty starą Pomocą", () => {
   const ui = makeOverlayPanel();
   click(ui.win, $(ui.root, ".menu-btn"));

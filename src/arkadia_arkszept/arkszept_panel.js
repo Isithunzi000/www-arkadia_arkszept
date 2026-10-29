@@ -803,8 +803,7 @@ export function createArkszeptPanel(opts) {
   gearBtn.setAttribute("aria-label", "Ustawienia");
   gearBtn.addEventListener("click", () => {
     if (settingsOpen) {
-      // W31 (D4) 1:1 dg closeSettingsView (L5256-5262): w 1-panel
-      // zamknięcie ustawień wraca do listy rozmów
+      // Zamknięcie przywraca widok sprzed wejścia w ustawienia.
       closeSettingsView();
     } else {
       openSettings();
@@ -1033,6 +1032,7 @@ export function createArkszeptPanel(opts) {
   // W31 (D4): widok renderuje sie w strefie historii (jak Pomoc/TTL/SAS,
   // 1:1 dg renderSettingsView L5124) — nie jako osobny pasek w main
   let settingsOpen = false;
+  let settingsReturnView = "list"; // 1-panel: widok, z ktorego otwarto ustawienia
   let bindCapturing = false;
   let recStartedAt = 0;
 
@@ -1416,7 +1416,6 @@ export function createArkszeptPanel(opts) {
         closeAddForm();
         closeEditForm();
         settingsOpen = false;
-        ttlOpen = false;
         sasOpen = false;
         helpOpen = true;
         renderAll();
@@ -1951,7 +1950,7 @@ export function createArkszeptPanel(opts) {
     closeEditForm();
     settingsOpen = false;
     helpOpen = false;
-    ttlOpen = false;
+    // TTL zostaje zapamiętane pod menu/Pomocą, jak w Dargothu.
     sasOpen = false;
     menuOpen = true;
     menuBtn.setAttribute("aria-expanded", "true");
@@ -3721,18 +3720,20 @@ export function createArkszeptPanel(opts) {
     logic.imageAbort(); // U5: i podglad obrazu
     settingsOpen = true;
     bindCapturing = false;
-    // W28 1:1 dg openSettingsView (L5220): w 1-panel ustawienia otwierają
-    // widok rozmowy (kolumna z ustawieniami żyje w main)
-    if (!twoPane) singlePaneView = "conversation";
+    // W 1-panelu ustawienia żyją w kolumnie rozmowy. Zapamiętujemy jednak
+    // punkt wejścia, aby zamknięcie nie odbierało użytkownikowi aktywnej
+    // rozmowy ani nie wymuszało rozmowy po wejściu z listy.
+    if (!twoPane) {
+      settingsReturnView = singlePaneView;
+      singlePaneView = "conversation";
+    }
     renderAll();
   }
 
-  // W31 (D4) 1:1 dg closeSettingsView (L5256-5262): zamkniecie ustawien;
-  // w 1-panel ustawienia otwiera sie z listy/rozmowy — powrot do listy
   function closeSettingsView() {
     settingsOpen = false;
     bindCapturing = false;
-    if (!twoPane) singlePaneView = "list";
+    if (!twoPane) singlePaneView = settingsReturnView;
     renderAll();
   }
 
@@ -3902,6 +3903,11 @@ export function createArkszeptPanel(opts) {
         renderAll();
         ev.preventDefault(); ev.stopPropagation(); return;
       }
+      if (helpOpen) {
+        helpOpen = false;
+        renderAll();
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
       if (ttlOpen) {
         ttlOpen = false;
         renderAll();
@@ -3909,11 +3915,6 @@ export function createArkszeptPanel(opts) {
       }
       if (settingsOpen) {
         closeSettingsView();
-        ev.preventDefault(); ev.stopPropagation(); return;
-      }
-      if (helpOpen) {
-        helpOpen = false;
-        renderAll();
         ev.preventDefault(); ev.stopPropagation(); return;
       }
       if (editOpen) {

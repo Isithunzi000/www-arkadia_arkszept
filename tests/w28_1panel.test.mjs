@@ -168,7 +168,7 @@ test("W28 1-panel: czysta forma = powrót bez pytania", async () => {
   assert.ok(!$(root, ".side").classList.contains("hidden"), "powrót do listy");
 });
 
-test("W28 1-panel: Ustawienia z menu ⋮ otwierają widok rozmowy; zamknięcie wraca do listy", async () => {
+test("W28 1-panel: Ustawienia z menu ⋮ otwierają widok rozmowy; zamknięcie wraca do rozmowy", async () => {
   const { dom, panel, root } = fixture(500);
   panel.selectContact("Boria");
   await tick();
@@ -182,10 +182,10 @@ test("W28 1-panel: Ustawienia z menu ⋮ otwierają widok rozmowy; zamknięcie w
   assert.ok(!$(root, ".main").classList.contains("hidden"), "ustawienia widoczne w 1-panel");
   assert.ok(!$(root, ".settings").classList.contains("hidden") || $(root, ".settings").style.display !== "none",
     "widok ustawień otwarty");
-  // zamknięcie ustawień (gear toggle w dg closeSettingsView L5226-5230)
   click(dom, $(root, ".gear-btn"));
   await tick();
-  assert.ok(!$(root, ".side").classList.contains("hidden"), "po zamknięciu ustawień powrót do listy");
+  assert.ok($(root, ".side").classList.contains("hidden"), "po zamknięciu ustawień lista zostaje schowana");
+  assert.ok(!$(root, ".main").classList.contains("hidden"), "po zamknięciu ustawień powrót do rozmowy");
 });
 
 test("W28 1-panel: usunięcie aktywnego kontaktu przez logikę wraca do widoku listy", async () => {
