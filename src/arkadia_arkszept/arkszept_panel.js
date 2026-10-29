@@ -13,10 +13,8 @@
 // drutu: zna wyłącznie API logiki (logic.*) i zdarzenia deps.onEvent
 // kierowane tu z arkszept_main.js (handleEvent).
 
-const AVATAR_COLORS = [
-  "#7c5cff", "#00a8a8", "#c86dd7", "#4f9dde",
-  "#e0a03c", "#67b26f", "#d95f76", "#8d9db6",
-];
+// Paleta wylacznie z tokenow UI: accent/ok/dim/text — 1:1 z Dargothem.
+const AVATAR_COLORS = ["#d99a4e", "#6fbf73", "#9aa0ab", "#e6e8ec"];
 
 import { CODEC_LABELS } from "./vos.js";
 import { REACTION_EMOJIS, sasFromFp8 } from "./wire.js";
@@ -217,10 +215,10 @@ export function createArkszeptPanel(opts) {
     /* W31 (D5) 1:1 dg contact-row (L2612-2616): min-height 32px, radius */
     /* 4px, padding 0.35rem 0.4rem, gap 0.5rem=8px; aktywny = tlo surface */
     /* + inset 2px accent (dg row-active, nie border-left); avatar 26px */
-    /* 13px/600 na surface-2 (inline kolor kontaktu nadpisuje tlo) */
+    /* 13px/600 na surface-2, inline kolor kontaktu dotyczy litery */
     .crow { display: flex; gap: 8px; align-items: center; padding: 6px 6px;
       cursor: pointer; border-radius: 4px; min-height: 32px; box-sizing: border-box; }
-    .crow:hover { background: var(--arkszept-surface); }
+    .crow:hover { background: var(--arkszept-surface-2); }
     .crow.on { background: var(--arkszept-surface);
       box-shadow: inset 2px 0 0 var(--arkszept-accent); }
     .avatar { width: 26px; height: 26px; border-radius: 50%; flex: none;
@@ -372,21 +370,23 @@ export function createArkszeptPanel(opts) {
     .emoji-host { position: absolute; inset: 0; pointer-events: none; z-index: 40; }
     .emoji-panel { position: absolute; pointer-events: auto; width: 240px;
       box-sizing: border-box; max-height: 11rem; overflow-y: auto;
-      background: var(--arkszept-surface); border: 1px solid var(--arkszept-border); border-radius: 8px;
-      padding: 8px; z-index: 40; box-shadow: 0 4px 16px rgba(0,0,0,.5); }
-    .emoji-search { width: 100%; box-sizing: border-box; background: var(--arkszept-surface);
-      border: 1px solid var(--arkszept-border); border-radius: 5px; color: var(--arkszept-text);
-      font-size: 12px; padding: 4px 6px; margin-bottom: 6px; outline: none; }
-    .emoji-recent { font-size: 11px; color: var(--arkszept-text-dim); margin-bottom: 4px;
-      display: flex; flex-wrap: wrap; gap: 2px; align-items: center; }
+      background: var(--arkszept-bg); border: 1px solid var(--arkszept-surface-2); border-radius: 0.4rem;
+      padding: 0.4rem 0.5rem; display: flex; flex-direction: column; gap: 0.3rem;
+      z-index: 40; box-shadow: 0 4px 16px rgba(0,0,0,.5); }
+    .emoji-search { background: var(--arkszept-surface); color: var(--arkszept-text);
+      border: 1px solid var(--arkszept-surface-2); border-radius: 0.3rem;
+      padding: 0.25rem 0.4rem; font-size: 12px; }
+    .emoji-recent { display: flex; gap: 0.2rem; flex-wrap: wrap;
+      padding-bottom: 0.25rem; border-bottom: 1px solid var(--arkszept-surface-2); }
     /* W18: sekcje kuratorskiego zestawu (dg arkszept-emoji-head/row) */
     .emoji-head { flex: 0 0 100%; font-size: 10px; color: var(--arkszept-text-dim);
-      margin-top: 4px; }
-    .emoji-row { display: flex; flex-wrap: wrap; gap: 2px; }
-    .emoji-grid { display: flex; flex-wrap: wrap; gap: 2px; }
+      margin-top: 0.2rem; }
+    .emoji-row { display: flex; flex-wrap: wrap; gap: 0.2rem; }
+    .emoji-grid { display: flex; flex-wrap: wrap; gap: 0.2rem; }
     .emoji-item { background: none; border: none; cursor: pointer;
-      font-size: 19px; padding: 3px; border-radius: 4px; line-height: 1; }
-    .emoji-item:hover { background: var(--arkszept-border); }
+      font-size: 16px; padding: 0.15rem; min-width: 1.75rem; min-height: 1.75rem;
+      border-radius: 0.3rem; }
+    .emoji-item:hover { background: var(--arkszept-surface-2); }
     /* licznik linii telepatii (fala W15/S5, dg telepatia 05) */
     /* W31 (D5): mieszka w .meta-row (dg composer-meta) — bez paskowego */
     /* border-top/padding (dg line-counter L2714 ma tylko kolory) */
@@ -487,9 +487,11 @@ export function createArkszeptPanel(opts) {
     .tool-btn.on { color: var(--arkszept-accent); border-color: var(--arkszept-accent); }
     /* W31 (D5) 1:1 dg rec (L2671): inline-flex gap 0.3rem=5px, bez paska; */
     /* mieszka w .meta-row */
-    .rec { display: inline-flex; gap: 5px; align-items: center;
+    .rec { display: inline-flex; gap: 0.3rem; align-items: center;
       color: var(--arkszept-danger); font-size: 11px; }
-    .rec b { color: var(--arkszept-danger); }
+    .rec-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%;
+      background: var(--arkszept-danger); animation: arkszept-rec-pulse 1s infinite; }
+    @keyframes arkszept-rec-pulse { 50% { opacity: 0.35; } }
     .vos-preview { border: 1px solid var(--arkszept-accent); border-radius: 8px; background: var(--arkszept-surface);
       padding: 8px; margin: 4px 0; font-size: 12px; display: flex; flex-direction: column; gap: 6px; }
     .sasview { padding: 14px; text-align: center; display: flex; flex-direction: column;
@@ -2205,16 +2207,13 @@ export function createArkszeptPanel(opts) {
   const recBar = doc.createElement("div");
   recBar.className = "rec";
   recBar.style.display = "none";
-  const recDot = doc.createElement("b");
-  recDot.textContent = "●";
+  const recDot = doc.createElement("span");
+  recDot.className = "rec-dot";
   const recTime = doc.createElement("span");
   recTime.className = "rec-time";
   recTime.textContent = "0:00";
-  const recNote = doc.createElement("span");
-  recNote.textContent = "Nagrywanie…";
   recBar.appendChild(recDot);
   recBar.appendChild(recTime);
-  recBar.appendChild(recNote);
   // W31 (D5) 1:1 dg metaRow (recInd L7915): wskaznik nagrywania w meta-row
   metaRow.appendChild(recBar);
 
@@ -2301,7 +2300,7 @@ export function createArkszeptPanel(opts) {
       row.tabIndex = 0;
       const av = doc.createElement("div");
       av.className = "avatar";
-      av.style.background = avatarColor(c.name);
+      av.style.color = avatarColor(c.name);
       av.textContent = escName(c.name).charAt(0).toUpperCase();
       const meta = doc.createElement("div");
       meta.className = "cmeta";
