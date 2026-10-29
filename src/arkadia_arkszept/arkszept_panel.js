@@ -2276,28 +2276,6 @@ export function createArkszeptPanel(opts) {
     return activeName ? logic.getContact(activeName) : null;
   }
 
-  // fala W15 (S4, kompozer 06): aktywna rozmowa przywracana po reloadzie
-  // klienta (jak dg — okno wraca z otwartą rozmową); klucz per postac,
-  // konwencja jak w logice (currentCharacter + ':')
-  function activeLsKey() {
-    let ch = "";
-    try { ch = localStorage.getItem("currentCharacter") || ""; } catch (err) {}
-    return (ch ? ch + ":" : "") + "arkszept.panel.active";
-  }
-  function persistActive() {
-    try { localStorage.setItem(activeLsKey(), activeName || ""); } catch (err) {}
-  }
-  function restoreActive() {
-    if (activeName) return;
-    try {
-      const n = localStorage.getItem(activeLsKey());
-      if (n && logic.getContact(n)) {
-        activeName = n;
-        peerName.textContent = escName(n);
-      }
-    } catch (err) {}
-  }
-
   // --- lista kontaktow ---
   function renderList() {
     clist.replaceChildren();
@@ -2865,6 +2843,32 @@ export function createArkszeptPanel(opts) {
     return el.scrollHeight - el.scrollTop - el.clientHeight <= 48;
   }
 
+  function scrollHistoryToTarget() {
+    const empty = hist.querySelector(".empty-onboarding");
+    hist.scrollTop = empty ? 0 : hist.scrollHeight;
+    const c = activeContact();
+    if (c) {
+      c.scrollTop = hist.scrollTop;
+      if (atBottomFn(hist)) c.unseenCount = 0;
+    }
+    histSavedScroll = hist.scrollTop;
+    histSavedAtBottom = atBottomFn(hist);
+  }
+
+  function applyScrollForActive() {
+    const c = activeContact();
+    if (!c) return;
+    if (c.scrollTop < 0) {
+      scrollHistoryToTarget();
+      return;
+    }
+    hist.scrollTop = c.scrollTop;
+    c.scrollTop = hist.scrollTop;
+    if (atBottomFn(hist)) c.unseenCount = 0;
+    histSavedScroll = hist.scrollTop;
+    histSavedAtBottom = atBottomFn(hist);
+  }
+
   // W26 (1:1 dg appendHistory L3705-3727): bramka inkrementacji unseen.
   // dg liczy unseen++ wyłącznie gdy okno ZAMKNIĘTE albo kontakt NIEAKTYWNY
   // albo (aktywny i NIE na dole). www logika inkrementowała przy każdej
@@ -2906,6 +2910,7 @@ export function createArkszeptPanel(opts) {
   function onHistoryScrollFn() {
     const c = activeContact();
     if (!c || historyModalOpenFn()) return;
+    c.scrollTop = hist.scrollTop;
     renderNewBelowFn();
     if (atBottomFn(hist)) {
       c.unseenCount = 0;
@@ -4271,7 +4276,6 @@ export function createArkszeptPanel(opts) {
     revokePvUrl();
     imgLast = null;
     activeName = name;
-    persistActive(); // fala W15 (S4): rozmowa wraca po reloadzie klienta
     ttlOpen = false; menuOpen = false; settingsOpen = false;
     helpOpen = false; bearerMenuOpen = false; // W17: warstwy nie przechodza
     sasOpen = false; // B4: widok SAS nie przechodzi miedzy rozmowami
@@ -4287,12 +4291,12 @@ export function createArkszeptPanel(opts) {
     mcMode = "current";
     mcPicked = new Set();
     mcAutoNote = null; // 1d: notka auto-zaznaczenia ginie z pickerem
-    const c = logic.getContact(name);
-    if (c) { c.unseenCount = 0; }
     peerName.textContent = escName(name || "");
     // W28 1:1 dg switchTo (L4683): wybór kontaktu w 1-panel = widok rozmowy
     if (!twoPane) singlePaneView = "conversation";
     renderAll();
+    applyScrollForActive();
+    renderNewBelowFn();
   }
 
   // W16 1:1 z dargoth L4591: pusta lista kontaktow = notka z droga do
@@ -4411,7 +4415,11 @@ export function createArkszeptPanel(opts) {
       return;
     }
     if (name === "history") {
-      if (payload && payload.name === activeName) renderHistory();
+      if (payload && payload.name === activeName) {
+        renderHistory();
+        const c = activeContact();
+        if (c && !historyModalOpenFn()) c.scrollTop = hist.scrollTop;
+      }
       renderList(); // podglad ostatniej wiadomosci + sortowanie
       // W5.5: stan nagrywania/cooldownu może zmienić się bez kliku
       // (twardy stop capu) — gate jak przy zdarzeniu contacts (W5.3)
@@ -4423,13 +4431,38 @@ export function createArkszeptPanel(opts) {
   }
 
   // --- otwarcie / zamkniecie / drag ---
+  function applyOpenLanding() {
+    const names = logic.listContacts();
+    if (!activeName && names.length) {
+      activeName = names[0];
+      peerName.textContent = escName(activeName);
+    }
+    let target = null;
+    for (const name of names) {
+      const c = logic.getContact(name);
+      if (c && c.unseenCount > 0 && (!target || lastActivity(c) > lastActivity(target))) {
+        target = c;
+      }
+    }
+    if (target && target.name !== activeName) {
+      selectContact(target.name);
+    } else if (target) {
+      singlePaneView = "conversation";
+      renderPaneVisibility();
+    }
+  }
+
   function open() {
     if (isOpen) return;
     isOpen = true;
     host.style.display = "";
-    restoreActive(); // fala W15 (S4, kompozer 06): wznawiamy ostatnią rozmowę
+    applyOpenLanding();
     renderAll();
     renderEmptyState(); // W16: notka przy pustej liście też na pierwszym otwarciu
+    scrollHistoryToTarget();
+    renderList();
+    renderNewBelowFn();
+    renderBackBadge();
   }
   function close() {
     // Pending start jest abortem; aktywne nagranie kończy do podglądu.

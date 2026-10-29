@@ -151,7 +151,9 @@ test("W26: aktywna rozmowa przy dole — ZERO inkrementacji unseen 1:1 dg L3711-
 
 test("W26: kontakt nieaktywny — unseen++ 1:1 dg L3725-3726", async () => {
   const { A, B, panel } = await makePanelPair();
-  panel.open(); // zadna rozmowa nieaktywna (activeName = null)
+  A.logic.addContact("Caria", "carii", "carii");
+  panel.open();
+  panel.selectContact("Caria"); // Boria zostaje nieaktywna takze przy fallbacku otwarcia
   await deliverText(B, A, "wiadomosc do nieaktywnego");
   assert.equal(A.logic.getContact("Boria").unseenCount, 1,
     "dg: !isActive -> unseen++ (nieaktywny = nie widzi historii)");

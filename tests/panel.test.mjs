@@ -74,6 +74,7 @@ test("panel: lista kontaktow — sortowanie po aktywnosci, badge, podglad, szuka
   await tick();
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
+  panel.selectContact("Celia");
   const root = panel._root;
   const names = $$($ (root, ".clist"), ".cname").map((e) => e.textContent);
   assert.deepEqual(names, ["Celia", "Boria"], "ostatnia aktywnosc na gorze");

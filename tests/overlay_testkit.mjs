@@ -28,17 +28,22 @@ export function makeOverlayPanel(options = {}) {
     onEvent: () => {},
   });
   logic.init();
-  logic.addContact("Boria", "borii", "borii");
+  const names = options.contacts || ["Boria"];
+  for (const name of names) {
+    const key = name.toLowerCase();
+    logic.addContact(name, key, key);
+    const item = logic.getContact(name);
+    item.machine.state = "sparowany";
+    item.machine.session.kSend = new Uint8Array(32).fill(1);
+    item.machine.session.kRecv = new Uint8Array(32).fill(2);
+    item.machine.verified = true;
+    item.machine.peerCaps = 31;
+    item.machine.fp8 = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+  }
   const contact = logic.getContact("Boria");
-  contact.machine.state = "sparowany";
-  contact.machine.session.kSend = new Uint8Array(32).fill(1);
-  contact.machine.session.kRecv = new Uint8Array(32).fill(2);
-  contact.machine.verified = true;
-  contact.machine.peerCaps = 31;
-  contact.machine.fp8 = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
-  panel.open();
-  panel.selectContact("Boria");
+  if (options.open !== false) panel.open();
+  if (options.autoSelect !== false) panel.selectContact("Boria");
   return { dom, win: dom.window, doc: dom.window.document, logic, contact, panel, root: panel._root, sent };
 }
 
