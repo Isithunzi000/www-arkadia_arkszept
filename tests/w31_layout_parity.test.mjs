@@ -167,7 +167,7 @@ test("W31.5: CSS — chipy naglowka 1:1 dg (L2637)", () => {
 
 test("W31.5: CSS — historia obramowana jak dg (L2757)", () => {
   assert.match(PANEL_SRC, /\.hist \{[^}]*border:\s*1px solid var\(--arkszept-border\)/, "hist border");
-  assert.match(PANEL_SRC, /\.hist \{[^}]*border-radius:\s*4px/, "hist radius 4px");
+  assert.match(PANEL_SRC, /\.hist \{[^}]*border-radius:\s*0\.25rem/, "hist radius 0.25rem");
   assert.match(PANEL_SRC, /\.hist \{[^}]*background:\s*var\(--arkszept-bg\)/, "hist tlo bg");
 });
 

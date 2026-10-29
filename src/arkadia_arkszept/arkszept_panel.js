@@ -162,28 +162,33 @@ export function createArkszeptPanel(opts) {
     /* W25-F5 (lista 128px) odwolany — okno 360px (W31 D1) miesci liste dg */
     [data-layout="two"] .side { flex: 0 0 216px; padding-right: 6px; }
     [data-layout="single"] .side { flex: 1 1 auto; }
-    .search { margin: 6px; padding: 4px 6px; background: var(--arkszept-surface);
-      border: 1px solid var(--arkszept-border); border-radius: 5px; color: var(--arkszept-text);
-      font-size: 12px; outline: none; }
+.search { width: 100%; box-sizing: border-box; padding: 0.3rem 0.5rem;
+      background: var(--arkszept-surface); border: 1px solid var(--arkszept-border);
+      border-radius: 0.25rem; color: var(--arkszept-text); font-size: 13px; outline: none; }
+    .search:focus { border-color: var(--arkszept-accent); }
     /* W31.7 (ellipsis): min-width:0 — .clist to flex-item kolumny .side;
        bez tego min-width:auto (min-content dlugiej nazwy) wypychalo ja szerzej */
-    .clist { flex: 1; overflow-y: auto; min-width: 0; }
+.clist { display: flex; flex-direction: column; gap: 0.15rem; flex: 1 1 auto;
+      overflow-y: auto; min-width: 0; min-height: 0; outline: none; }
     /* W16 1:1 z dargoth arkszept-list-foot (U2): stopka listy z przyciskiem */
     /* dodawania (poza menu — U1) i wejściem do ustawień */
-    .lfoot { display: flex; gap: 4px; padding: 6px; border-top: 1px solid var(--arkszept-border); }
-    .lfoot button { flex: 1; background: var(--arkszept-surface); border: 1px solid var(--arkszept-border);
-      border-radius: 5px; color: var(--arkszept-text); font-size: 11px; padding: 4px 2px;
-      cursor: pointer; }
-    .lfoot button:hover { background: var(--arkszept-surface-2); color: #fff; }
-    .lfoot .gear-btn { flex: 0 0 26px; }
+.lfoot { display: flex; gap: 0.4rem; flex: 0 0 auto; }
+.lfoot .add-btn { flex: 1 1 auto; background: var(--arkszept-accent);
+      border: none; border-radius: 0.25rem; color: var(--arkszept-bg); font-size: 13px;
+      font-weight: 500; padding: 0.3rem 0.75rem; min-height: 28px; cursor: pointer; }
+    .lfoot .add-btn:hover { filter: brightness(0.92); }
+.lfoot .gear-btn { flex: 0 0 auto; background: var(--arkszept-surface-2);
+      border: 1px solid var(--arkszept-border); border-radius: 0.25rem; color: var(--arkszept-text);
+      font-size: 12px; line-height: 1.2; padding: 0.2rem 0.5rem; cursor: pointer;
+      min-width: 32px; min-height: 32px; }
+    .lfoot .gear-btn:hover { filter: brightness(1.15); }
     /* W31 (D3) 1:1 dg .arkszept-add (L2805-2808): formularz dodawania/edycji */
     /* kontaktu to pelny widok w strefie historii; pola rosna na pelna */
     /* szerokosc (flex 1 1 8rem, min 7rem — placeholder "Dopelniacz (kogo? */
     /* czego?)" miesci sie w polu), placeholder 10.5px przy foncie pola 13px */
     /* (dg L2595-2596; rem->px po bazie 16px) */
-    .add-form, .edit-form { display: flex; flex-direction: column; gap: 6px;
-      padding: 4px 2px; }
-    .add-inputs, .edit-inputs { display: flex; flex-wrap: wrap; gap: 6px; }
+.add-form, .edit-form { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.1rem; }
+.add-inputs, .edit-inputs { display: flex; flex-wrap: wrap; gap: 0.4rem; }
     .add-form .add-inputs input { flex: 1 1 8rem; min-width: 7rem; }
     .edit-form .edit-inputs input { flex: 1 1 8rem; min-width: 7rem; }
     .add-form input, .edit-form input { background: var(--arkszept-surface);
@@ -191,11 +196,12 @@ export function createArkszeptPanel(opts) {
       font-size: 13px; padding: 5px 8px; outline: none; }
     .add-form input::placeholder, .edit-form input::placeholder{font-size: 10.5px; color: var(--arkszept-text-dim); }
     .add-form input:focus, .edit-form input:focus { border-color: var(--arkszept-accent); }
-    .add-row, .edit-row { display: flex; gap: 6px; }
-    .add-row button, .edit-row button { background: var(--arkszept-surface);
-      border: 1px solid var(--arkszept-border); border-radius: 5px; color: var(--arkszept-text);
-      font-size: 11px; padding: 3px 8px; cursor: pointer; }
-    .add-row button:hover, .edit-row button:hover { background: var(--arkszept-surface-2); color: #fff; }
+.add-row, .edit-row { display: flex; gap: 0.4rem; }
+.add-row button, .edit-row button { background: var(--arkszept-surface-2);
+      border: 1px solid var(--arkszept-border); border-radius: 0.25rem; color: var(--arkszept-text);
+      font-size: 12px; line-height: 1.2; padding: 0.2rem 0.5rem; cursor: pointer;
+      min-width: 32px; min-height: 32px; }
+.add-row button:hover, .edit-row button:hover { filter: brightness(1.15); }
     .add-ok, .edit-save { border-color: var(--arkszept-ok) !important; }
     .add-err, .edit-err { color: var(--arkszept-danger); font-size: 11px; }
     .edit-title { color: var(--arkszept-text-dim); font-size: 12px; }
@@ -241,8 +247,10 @@ export function createArkszeptPanel(opts) {
       overflow: hidden; text-overflow: ellipsis; }
     .cprev { color: var(--arkszept-text-dim); font-size: 11px; white-space: nowrap;
       overflow: hidden; text-overflow: ellipsis; }
-    .badge { background: var(--arkszept-danger); color: #fff; border-radius: 8px;
-      font-size: 10px; padding: 0 5px; flex: none; }
+.badge { flex: 0 0 auto; min-width: 18px; height: 18px; border-radius: 999px;
+      background: var(--arkszept-accent); color: var(--arkszept-bg); font-size: 11px;
+      font-weight: 600; display: inline-flex; align-items: center; justify-content: center;
+      padding: 0 0.3rem; box-sizing: border-box; }
     /* W31 (D2): .main kotwiczy overlay menu (.menu-host) jak dg convPane */
     /* W31 (D5) 1:1 dg conv-pane (L2605): gap 0.25rem=4px, dzieci nie rosna */
     /* (wyjatek: hist-wrap), puste hosty stref chowaja sie (div:empty) — */
@@ -265,26 +273,33 @@ export function createArkszeptPanel(opts) {
     .bearer-chip:hover, .ttl-chip:hover { border-color: var(--arkszept-accent); color: #fff; }
     /* W17 1:1 z dargoth renderTtlView/renderHelpView: podwidoki w strefie
        historii (naglowek ze strzalka + tytul, tresc czytana od gory) */
-    .ttl-view, .help-view { padding: 8px 10px; display: flex;
-      flex-direction: column; gap: 6px; }
-    .ttl-head { display: flex; align-items: center; gap: 8px; }
+.ttl-view { display: flex; flex-direction: column; align-items: stretch;
+      gap: 0.3rem; padding: 0.4rem; }
+    .help-view { display: flex; flex-direction: column; align-items: flex-start;
+      gap: 0.5rem; padding: 0.4rem; font-size: 12px; line-height: 1.5; }
+.ttl-head { display: flex; align-items: center; gap: 0.4rem; }
     .ttl-view h3, .help-view h3 { margin: 0; color: var(--arkszept-text); font-size: 13px; }
-    .ttl-back, .help-back { background: var(--arkszept-surface); border: 1px solid var(--arkszept-border);
-      border-radius: 5px; color: var(--arkszept-text); cursor: pointer; padding: 2px 8px; }
-    .ttl-note { color: var(--arkszept-text-dim); font-size: 11px; margin: 0; }
-    .ttl-item { text-align: left; background: var(--arkszept-surface); border: 1px solid var(--arkszept-border);
-      border-radius: 5px; color: var(--arkszept-text); font-size: 12px;
-      padding: 5px 8px; cursor: pointer; }
+.ttl-back, .help-back { background: var(--arkszept-surface-2);
+      border: 1px solid var(--arkszept-border); border-radius: 0.25rem; color: var(--arkszept-text);
+      cursor: pointer; padding: 0.2rem 0.5rem; min-width: 32px; min-height: 32px;
+      display: inline-flex; align-items: center; gap: 0.3rem; font-size: 12px; }
+.ttl-note { color: var(--arkszept-text-dim); font-size: 12px; line-height: 1.4; margin: 0 0 0.1rem; }
+.ttl-item { display: flex; align-items: center; width: 100%; min-height: 28px;
+      padding: 0.3rem 0.6rem; border: 1px solid var(--arkszept-border); border-radius: 0.25rem;
+      background: none; color: var(--arkszept-text); font-size: 13px; text-align: left;
+      cursor: pointer; box-sizing: border-box; }
     .ttl-item:hover { background: var(--arkszept-surface-2); }
-    .ttl-item.current { border-color: var(--arkszept-accent); color: #fff; }
-    .help-view p { color: var(--arkszept-text); font-size: 12px; line-height: 1.5; margin: 0; }
-    .pbtn { background: var(--arkszept-surface-2); border: 1px solid var(--arkszept-border); color: var(--arkszept-text);
-      border-radius: 5px; padding: 3px 8px; font-size: 11px; cursor: pointer; }
-    .pbtn:hover:not(:disabled) { background: var(--arkszept-surface-2); }
+.ttl-item.current { border-color: var(--arkszept-accent); color: var(--arkszept-accent); }
+.help-view p { color: var(--arkszept-text-dim); font-size: 12px; line-height: 1.5; margin: 0; }
+.pbtn { background: var(--arkszept-surface-2); border: 1px solid var(--arkszept-border);
+      color: var(--arkszept-text); border-radius: 0.25rem; padding: 0.2rem 0.5rem;
+      font-size: 12px; line-height: 1.2; cursor: pointer; min-width: 32px; min-height: 32px; }
+.pbtn:hover:not(:disabled) { filter: brightness(1.15); }
     .pbtn:disabled { opacity: .45; cursor: default; }
-    .pbtn.primary { background: var(--arkszept-accent); border-color: var(--arkszept-accent); color: #fff; }
-    .pbtn.primary:hover:not(:disabled) { background: var(--arkszept-accent); }
-    .pbtn.danger { border-color: var(--arkszept-danger); color: var(--arkszept-danger); }
+.pbtn.primary { background: var(--arkszept-accent); border: none; color: var(--arkszept-bg);
+      padding: 0.3rem 0.75rem; font-size: 13px; font-weight: 500; min-height: 28px; }
+.pbtn.primary:hover:not(:disabled) { filter: brightness(0.92); }
+.pbtn.danger { background: var(--arkszept-bg); border: 1px solid var(--arkszept-danger); color: var(--arkszept-danger); }
     .pairzone { padding: 6px 10px; color: var(--arkszept-text-dim); font-size: 11px;
       border-bottom: 1px solid var(--arkszept-border); display: flex; gap: 6px;
       align-items: center; flex-wrap: wrap; }
@@ -297,16 +312,17 @@ export function createArkszeptPanel(opts) {
       flex-direction: column; min-height: 0; }
     /* W31 (D5) 1:1 dg history (L2757): obramowanie + radius 4px + tlo bg, */
     /* padding 0.4rem=6px */
-    .hist { flex: 1; overflow-y: auto; padding: 6px; display: flex;
-      flex-direction: column; gap: 4px; border: 1px solid var(--arkszept-border);
-      border-radius: 4px; background: var(--arkszept-bg); }
+.hist { position: relative; flex: 1 1 auto; min-height: 1.5rem; overflow-y: auto;
+      padding: 0.4rem; border: 1px solid var(--arkszept-border); border-radius: 0.25rem;
+      background: var(--arkszept-bg); }
     /* W18 B2 1:1 z dg arkszept-newbelow (L2788-2789) */
-    .newbelow { position: absolute; left: 50%; bottom: 6px;
+.newbelow { position: absolute; left: 50%; bottom: 0.6rem;
       transform: translateX(-50%); display: inline-flex; align-items: center;
-      gap: 4px; background: var(--arkszept-accent); color: var(--arkszept-bg); border-radius: 999px;
-      padding: 3px 10px; font-size: 12px; cursor: pointer; }
-    .newbelow-count { background: rgba(0,0,0,0.25); border-radius: 999px;
-      padding: 0 6px; font-size: 11px; }
+      gap: 0.4rem; background: var(--arkszept-accent); color: var(--arkszept-bg);
+      border: 1px solid var(--arkszept-accent); border-radius: 999px;
+      padding: 0.3rem 0.8rem; font-size: 12px; cursor: pointer; }
+.newbelow-count { background: rgba(0,0,0,0.25); border-radius: 999px;
+      padding: 0 0.45rem; font-size: 11px; }
     /* W31 (D5-B) 1:1 dg msg (L2773-2778): wpis = karta pelnej szerokosci */
     /* (NIE dymek lewo/prawo): radius 12px, padding 0.4rem 0.6rem, */
     /* margin-bottom 0.6rem=10px, border; wlasna=surface (msg-own), */
@@ -402,10 +418,10 @@ export function createArkszeptPanel(opts) {
     /* W31 (D5-B) 1:1 dg mc-status (L2667-2669): styl ma head agregatu */
     /* (www wrap .mc-status bez stylu = dg wrap bez klasy), toggle accent */
     /* min-h 1.25rem=20px, wiersz nogi 11px dim z wcieciem 0.5rem=8px */
-    .mc-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap;
-      font-size: 11px; color: var(--arkszept-text-dim); margin-top: 2px; }
-    .mc-toggle { background: none; border: none; color: var(--arkszept-accent);
-      cursor: pointer; font-size: 11px; padding: 0 3px; min-height: 20px; }
+.mc-head { display: flex; align-items: baseline; gap: 0.4rem; flex-wrap: wrap;
+      font-size: 11px; color: var(--arkszept-text-dim); margin-top: 0.15rem; }
+.mc-toggle { background: none; border: none; color: var(--arkszept-accent);
+      cursor: pointer; font-size: 11px; padding: 0 0.2rem; min-height: 1.25rem; }
     .mc-leg { font-size: 11px; color: var(--arkszept-text-dim); padding-left: 8px; }
     /* picker odbiorcow (W4-krok 5, port rp 4.0.2 U3) */
     /* W31 (D5) 1:1 dg do-btn (L2655): tekstowy (bg/border none), dim 11px, */
@@ -416,23 +432,27 @@ export function createArkszeptPanel(opts) {
     .do-btn:hover { color: var(--arkszept-text); }
     /* W31 (D5) 1:1 dg picker (L2657): karta (border surface-2, radius */
     /* 0.4rem=6px, tlo bg, padding 0.4rem 0.5rem) — nie pasek z border-top */
-    .picker { padding: 6px 8px; border: 1px solid var(--arkszept-surface-2);
-      border-radius: 6px; background: var(--arkszept-bg); }
-    .picker-head { font-size: 11px; color: var(--arkszept-text-dim); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
-    .picker-radio { display: block; width: 100%; text-align: left; background: none; border: none;
-      color: var(--arkszept-text); font-size: 12px; line-height: 1.6; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
-    .picker-radio:hover:not(:disabled) { background: var(--arkszept-surface-2); }
-    .picker-radio:disabled { opacity: .55; cursor: default; }
-    .pick-list { max-height: 120px; overflow-y: auto; margin: 4px 0; }
-    .pick-item { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1.8; padding: 0 4px; cursor: pointer; }
+.picker { border: 1px solid var(--arkszept-surface-2); border-radius: 0.4rem;
+      background: var(--arkszept-bg); padding: 0.4rem 0.5rem; margin-bottom: 0.25rem;
+      display: flex; flex-direction: column; gap: 0.3rem; font-size: 12px; }
+.picker-head { font-weight: 600; color: var(--arkszept-text); }
+.picker-radio { display: flex; align-items: center; gap: 0.3rem;
+      background: none; border: none; color: var(--arkszept-text); cursor: pointer;
+      text-align: left; padding: 0.15rem 0.2rem; font-size: 12px; }
+    .picker-radio[aria-checked="true"] { color: var(--arkszept-accent); }
+.pick-list { display: flex; flex-wrap: wrap; gap: 0.15rem 0.6rem; padding-left: 1rem; }
+.pick-item { display: inline-flex; align-items: center; gap: 0.25rem;
+      color: var(--arkszept-text); cursor: pointer; min-height: 1.5rem; }
+    .pick-item:has(input:disabled) { color: var(--arkszept-text-dim); cursor: not-allowed; }
     .pick-item input { accent-color: var(--arkszept-accent); }
-    .pick-item input:disabled { cursor: not-allowed; }
-    .pick-auto { display: flex; gap: 6px; margin: 4px 0; }
-    .pick-auto button { flex: 1; background: var(--arkszept-surface); border: 1px solid var(--arkszept-border); color: var(--arkszept-text);
-      font-size: 11px; padding: 3px 6px; border-radius: 4px; cursor: pointer; }
-    .pick-auto button:hover { background: var(--arkszept-surface-2); }
-    .pick-count { font-size: 11px; color: var(--arkszept-text-dim); }
-    .picker-note { font-size: 11px; color: var(--arkszept-accent); margin-top: 4px; }
+.pick-auto { display: flex; gap: 0.4rem; padding-left: 1rem; flex-wrap: wrap; }
+.pick-auto button { background: var(--arkszept-surface-2);
+      border: 1px solid var(--arkszept-border); color: var(--arkszept-text); font-size: 12px;
+      padding: 0.2rem 0.5rem; border-radius: 0.25rem; cursor: pointer;
+      min-width: 32px; min-height: 32px; }
+.pick-auto button:hover { filter: brightness(1.15); }
+.pick-count { color: var(--arkszept-text-dim); padding-left: 1rem; }
+.picker-note { color: var(--arkszept-text-dim); }
     /* W31 (D5): pasek .kontrolki rozwiazany — strefy dg: .meta-row */
     /* (composer-meta L2652-2653), .check-row, .bottom-row (row-spread) */
     .meta-row { display: flex; align-items: center; gap: 8px; min-height: 16px;
@@ -466,11 +486,10 @@ export function createArkszeptPanel(opts) {
     /* 1.5.3 1:1 dg .arkszept-menu-q (L2854): pytanie w trybie TYLKO-confirm */
     .menu-host .menu-q{flex: 1 1 auto; padding: 6px 10px; font-size: 13px;
       color: var(--arkszept-text); }
-    .ttl-item, .menu-item { background: none; border: none; color: var(--arkszept-text);
-      font-size: 11px; text-align: left; padding: 5px 10px; cursor: pointer; }
-    .ttl-item:hover:not(:disabled), .menu-item:hover:not(:disabled) { background: var(--arkszept-surface-2); }
-    .ttl-item.current { color: var(--arkszept-accent); }
-    .ttl-item:disabled, .menu-item:disabled { opacity: .45; cursor: default; }
+.menu-item { background: none; border: none; color: var(--arkszept-text);
+      font-size: 13px; text-align: left; cursor: pointer; }
+.menu-item:hover:not(:disabled) { background: var(--arkszept-surface-2); }
+.menu-item:disabled { opacity: .45; cursor: default; }
     /* W31 (D3): legacy reguly .edit-form z paska kontrolek usuniete — */
     /* forma jest widokiem w strefie historii (style przy .add-form wyzej) */
     /* glos (W5-krok 3, port rp U4b/U4c/U6b/U7b) */
@@ -492,51 +511,45 @@ export function createArkszeptPanel(opts) {
     .rec-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%;
       background: var(--arkszept-danger); animation: arkszept-rec-pulse 1s infinite; }
     @keyframes arkszept-rec-pulse { 50% { opacity: 0.35; } }
-    .vos-preview { border: 1px solid var(--arkszept-accent); border-radius: 8px; background: var(--arkszept-surface);
-      padding: 8px; margin: 4px 0; font-size: 12px; display: flex; flex-direction: column; gap: 6px; }
-    .sasview { padding: 14px; text-align: center; display: flex; flex-direction: column;
-      gap: 10px; align-items: center; }
-    .sas-code { font-family: ui-monospace, monospace; font-size: 22px; letter-spacing: 3px;
-      color: var(--arkszept-text); user-select: all; }
+.vos-preview { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.5rem; }
+.sasview { padding: 0.4rem; display: flex; flex-direction: column;
+      gap: 0.6rem; align-items: flex-start; }
+.sas-code { font-family: monospace; font-size: 22px; letter-spacing: 0.12em;
+      color: var(--arkszept-accent); font-weight: 500; user-select: all; }
     .sas-cap { font-size: 12px; color: var(--arkszept-text-dim); max-width: 320px; }
-    .vos-preview h4 { margin: 0; color: var(--arkszept-text); font-size: 12px; }
-    .vos-src, .vos-cut, .vos-meta, .vos-recips, .vos-skipped { font-size: 11px; color: var(--arkszept-text-dim); }
-    .vos-cut { color: var(--arkszept-accent); }
-    .vos-skipped { color: var(--arkszept-danger); }
-    .vos-caprow { display: flex; gap: 6px; align-items: center; }
-    .vos-caprow input { flex: 1; background: var(--arkszept-surface); border: 1px solid var(--arkszept-border);
-      border-radius: 4px; color: var(--arkszept-text); font-size: 12px; padding: 3px 6px; }
-    .vos-capcount { font-size: 10px; color: var(--arkszept-text-dim); }
+.vos-preview h4 { margin: 0; color: var(--arkszept-text); font-size: 12px; }
+.vos-src, .vos-cut, .vos-meta, .vos-recips { font-size: 12px; color: var(--arkszept-text-dim); }
+.vos-caprow { display: flex; gap: 0.4rem; align-items: center; font-size: 12px; color: var(--arkszept-text); }
+.vos-caprow input { flex: 1; background: var(--arkszept-surface);
+      border: 1px solid var(--arkszept-surface-2); border-radius: 0.3rem;
+      color: var(--arkszept-text); padding: 0.25rem 0.4rem; }
+.vos-capcount { font-size: 11px; color: var(--arkszept-text-dim); }
     .vos-capcount.over { color: var(--arkszept-danger); }
-    .vos-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.vos-row { display: flex; gap: 0.4rem; flex-wrap: wrap; }
     /* W31 (D5) 1:1 dg img-cd (L2694): badge odliczania absolute w narozniku */
     /* tool-btn (wczesniej display:block w przeplywie — rozjazd naprawiony) */
     .img-cd { font-size: 9px; color: var(--arkszept-danger); position: absolute; bottom: 0; right: 0; }
-    .img-preview { margin: 6px; padding: 8px; background: var(--arkszept-surface);
-      border: 1px solid var(--arkszept-border); border-radius: 8px; }
-    .img-preview h4 { color: var(--arkszept-text); font-size: 12px; margin-bottom: 6px; }
-    .img-iosnote { color: var(--arkszept-text-dim); font-size: 10px; margin: 4px 0; }
-    .img-pv { max-width: 100%; max-height: 140px; border-radius: 6px;
-      display: block; }
-    .img-info { color: var(--arkszept-text-dim); font-size: 10px; margin: 4px 0; }
-    .img-caprow { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
-    .img-caption { flex: 1; padding: 4px 6px; background: var(--arkszept-surface);
-      border: 1px solid var(--arkszept-border); border-radius: 5px; color: var(--arkszept-text);
-      font-size: 12px; outline: none; }
-    .img-capcount { color: var(--arkszept-text-dim); font-size: 10px; }
+.img-preview { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.5rem; }
+.img-preview h4 { color: var(--arkszept-text); font-size: 12px; margin: 0; }
+.img-iosnote { color: var(--arkszept-accent); font-size: 11px; margin: 0; }
+.img-pv { max-width: 100%; border-radius: 0.4rem; align-self: center; }
+.img-info { color: var(--arkszept-text-dim); font-size: 12px; margin: 0; }
+.img-caprow { display: flex; gap: 0.4rem; align-items: center; font-size: 12px; color: var(--arkszept-text); }
+.img-caption { flex: 1; padding: 0.25rem 0.4rem; background: var(--arkszept-surface);
+      border: 1px solid var(--arkszept-surface-2); border-radius: 0.3rem;
+      color: var(--arkszept-text); outline: none; }
+.img-capcount { color: var(--arkszept-text-dim); font-size: 11px; }
     .img-capcount.over { color: var(--arkszept-danger); font-weight: bold; }
-    .img-gray-row { display: flex; gap: 6px; align-items: center;
-      color: var(--arkszept-text-dim); font-size: 11px; margin: 4px 0; }
-    .img-row { display: flex; gap: 6px; margin-top: 6px; }
-    .img-thumb { max-width: 180px; max-height: 120px; border-radius: 6px;
-      display: block; margin-top: 4px; cursor: zoom-in; }
-    .img-zoom { position: absolute; inset: 0; background: rgba(0,0,0,.88);
-      display: flex; flex-direction: column; align-items: center;
-      justify-content: center; gap: 8px; z-index: 10; border-radius: 10px; }
-    .img-zoom-img { max-width: 95%; max-height: 85%; border-radius: 6px; }
-    .img-zoom-cap { color: var(--arkszept-text); font-size: 12px; }
-    .vos-replay { background: none; border: none; color: var(--arkszept-accent); cursor: pointer;
-      font-size: 11px; padding: 0 0 0 6px; }
+.img-gray-row { display: flex; gap: 0.35rem; align-items: center;
+      color: var(--arkszept-text); font-size: 12px; margin: 0; cursor: pointer; }
+.img-row { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.img-thumb { max-width: 100%; max-height: 9rem; border-radius: 0.35rem;
+      display: block; margin-top: 0.25rem; cursor: zoom-in; }
+.img-zoom { position: absolute; inset: 0; background: rgba(0,0,0,0.85);
+      display: flex; align-items: center; justify-content: center; cursor: zoom-out; z-index: 60; }
+.img-zoom-img { max-width: 96%; max-height: 96%; border-radius: 0.4rem; }
+.vos-replay { background: none; border: none; color: var(--arkszept-accent);
+      cursor: pointer; font-size: 11px; padding: 0 0.2rem; min-height: 1.25rem; }
     /* W7.2/W31 (D5-B) 1:1 dg msg-timed (L2866-2870): przerywana ramka na
        CELEJ karcie (dg nie ma dymkow), radius 0.4rem=6px, hover accent;
        placeholder italic dim z ikona; odliczanie = span accent w META */
@@ -561,27 +574,32 @@ export function createArkszeptPanel(opts) {
     .react-btn { background: none; border: none; color: var(--arkszept-text-dim); cursor: pointer;
       font-size: 11px; padding: 0 2px; min-height: 20px; }
     .react-btn:hover { color: var(--arkszept-text); }
-    .react-row { display: flex; gap: 5px; margin-top: 3px; }
+.react-row { display: flex; gap: 0.3rem; margin-top: 0.2rem; }
     .react-pick { background: var(--arkszept-surface); border: 1px solid var(--arkszept-surface-2); border-radius: 6px;
       font-size: 14px; padding: 2px 6px; cursor: pointer; min-height: 32px; }
     .react-pick:hover { background: var(--arkszept-surface-2); }
-    .reactions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; font-size: 11px; }
-    .reaction { color: var(--arkszept-text); background: var(--arkszept-surface-2);
-      border-radius: 10px; padding: 1px 6px; }
-    .mute-toggle { background: none; border: none; cursor: pointer; font-size: 12px; padding: 0 2px; }
+.reactions { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-top: 0.15rem; font-size: 11px; }
+.reaction { color: var(--arkszept-text); background: var(--arkszept-surface-2);
+      border-radius: 0.6rem; padding: 0.05rem 0.4rem; }
+.mute-toggle { background: none; border: none; color: var(--arkszept-text-dim);
+      cursor: pointer; padding: 0.1rem; min-width: 1.25rem; min-height: 1.25rem; }
+    .mute-toggle:hover { color: var(--arkszept-text); }
+    .mute-toggle[aria-pressed='false'] { color: var(--arkszept-danger); }
     /* W31 (D4) 1:1 dg .arkszept-settings (L2815) + settings-head: widok w
        strefie historii z naglowkiem ze strzalka, bez paskowego chrome */
-    .settings { padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
-    .settings-head { display: flex; align-items: center; gap: 8px; }
-    .settings-back { background: var(--arkszept-surface); border: 1px solid var(--arkszept-border);
-      border-radius: 5px; color: var(--arkszept-text); cursor: pointer; padding: 2px 8px;
-      display: inline-flex; align-items: center; }
-    .settings-back:hover { background: var(--arkszept-surface-2); color: #fff; }
-    .settings h4 { margin: 0; color: var(--arkszept-text); font-size: 12px; }
+.settings { display: flex; flex-direction: column; gap: 0.5rem; }
+.settings-head { display: flex; align-items: center; gap: 0.4rem; }
+.settings-back { background: var(--arkszept-surface-2);
+      border: 1px solid var(--arkszept-border); border-radius: 0.25rem; color: var(--arkszept-text);
+      cursor: pointer; padding: 0.2rem 0.5rem; display: inline-flex; align-items: center;
+      gap: 0.3rem; min-width: 32px; min-height: 32px; font-size: 12px; }
+.settings-back:hover { filter: brightness(1.15); }
+.settings h4 { margin: 0; color: var(--arkszept-text); font-size: 13px; }
     .settings p { color: var(--arkszept-text-dim); font-size: 11px; margin: 0; }
-    .settings label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
-    .settings select { background: var(--arkszept-surface); border: 1px solid var(--arkszept-border); border-radius: 4px;
-      color: var(--arkszept-text); font-size: 11px; padding: 2px 4px; }
+.settings label { display: flex; gap: 0.4rem; align-items: center; cursor: pointer; min-height: 32px; font-size: 13px; }
+.settings select { background: var(--arkszept-surface-2);
+      border: 1px solid var(--arkszept-border); border-radius: 0.25rem; color: var(--arkszept-text);
+      font-size: 12px; padding: 0.2rem 0.4rem; }
     /* W31 (D5) 1:1 dg (L2694 + L4911): odliczanie mic ten sam styl co */
     /* img-cd — absolute w narozniku tool-btn, kolor danger */
     .mic-cd { font-size: 9px; color: var(--arkszept-danger); position: absolute; bottom: 0; right: 0; }
@@ -594,11 +612,11 @@ export function createArkszeptPanel(opts) {
       color: var(--arkszept-text-dim); cursor: pointer; padding: 2px 4px;
       display: inline-flex; align-items: center; }
     .back-btn:hover { color: #fff; }
-    .back-badge { position: absolute; top: -4px; right: -6px;
-      min-width: 14px; height: 14px; border-radius: 999px;
-      background: var(--arkszept-accent); color: var(--arkszept-bg); font-size: 9px; font-weight: 700;
+.back-badge { position: absolute; top: -2px; right: -2px;
+      min-width: 16px; height: 16px; border-radius: 999px;
+      background: var(--arkszept-accent); color: var(--arkszept-bg); font-size: 10px; font-weight: 600;
       display: inline-flex; align-items: center; justify-content: center;
-      padding: 0 3px; }
+      padding: 0 0.25rem; box-sizing: border-box; }
     /* W28 1:1 z dg .arkszept-ic (L2810) + rozmiary kontekstowe
        (mini L2620, shield L2814, menu-btn L2836, msg-chan L2781,
        empty-icon L2858, msg-timed-body L2867, banner L2831) */

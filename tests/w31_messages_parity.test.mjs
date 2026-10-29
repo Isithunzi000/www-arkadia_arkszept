@@ -160,7 +160,7 @@ test("W31.6: CSS — timed na karcie, countdown/del/react/mc 1:1 dg", () => {
     "countdown inline w meta (nie blok pod trescia)");
   assert.match(PANEL_SRC, /\.msg-del\s*\{[^}]*margin-left:\s*auto/, "del odsuniety w prawo meta (dg L2883)");
   assert.match(PANEL_SRC, /\.react-btn\s*\{[^}]*font-size:\s*11px[^}]*min-height:\s*20px/, "react-btn 11px/20px (dg L2696)");
-  assert.match(PANEL_SRC, /\.reaction\s*\{[^}]*background:\s*var\(--arkszept-surface-2\)[^}]*border-radius:\s*10px/,
+  assert.match(PANEL_SRC, /\.reaction\s*\{[^}]*background:\s*var\(--arkszept-surface-2\)[^}]*border-radius:\s*0\.6rem/,
     "reakcja = pigulka surface-2 radius 0.6rem (dg L2699)");
   assert.match(PANEL_SRC, /\.mc-head\s*\{[^}]*align-items:\s*baseline/, "mc agregat baseline (dg L2667)");
   assert.match(PANEL_SRC, /\.mc-leg\s*\{[^}]*padding-left:\s*8px/, "wiersz nogi z wcieciem 0.5rem (dg L2669)");
