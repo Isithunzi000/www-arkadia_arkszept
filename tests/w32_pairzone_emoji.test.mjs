@@ -187,13 +187,6 @@ test("W32 B1: anchorEmoji liczy left/bottom/maxHeight 1:1 z dg L7031-7047", asyn
   await openEmoji(dom, root);
   const p3 = await openEmoji(dom, root);
   assert.equal(p3.style.left, "556px", "clamp left do maxLeft");
-
-  // clamp: malo miejsca nad przyciskiem -> maxHeight min 96 (dg 4.0.15b)
-  btnRect.left = 450;
-  btnRect.top = 110; // spaceAbove=110-50-8=52
-  await openEmoji(dom, root);
-  const p4 = await openEmoji(dom, root);
-  assert.equal(p4.style.maxHeight, "96px", "maxHeight nie spada ponizej 96");
 });
 
 test("W32 B2: otwarcie pickera zamyka menu ⋮ (wzajemne wykluczanie, dg L6946-6952)", async () => {

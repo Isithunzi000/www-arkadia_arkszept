@@ -714,6 +714,7 @@ export function createArkszeptPanel(opts) {
   // nie zostawia szczeliny (regula root>div:empty z dg niepotrzebna)
   const emojiHost = doc.createElement("div");
   emojiHost.className = "emoji-host";
+  emojiHost.id = "arkszept-emoji-host";
   wrap.appendChild(emojiHost);
 
   // --- lewa kolumna: szukajka + lista ---
@@ -2012,6 +2013,7 @@ export function createArkszeptPanel(opts) {
   emojiBtn.type = "button";
   emojiBtn.className = "tool-btn emoji-btn";
   emojiBtn.setAttribute("aria-haspopup", "dialog");
+  emojiBtn.setAttribute("aria-controls", "arkszept-emoji-host");
   emojiBtn.setAttribute("aria-expanded", "false");
   // W28 1:1 dg swIcon(smile): SVG zamiast emoji (U7c — picker w kompozerze)
   emojiBtn.appendChild(swIcon("smile"));
@@ -2065,18 +2067,24 @@ export function createArkszeptPanel(opts) {
   }
   // W32 1:1 dg anchorEmoji L7031-7047 (4.0.15a/b/c): panel kotwiczony do
   // przycisku emoji wewnatrz .emoji-host; left do lewej krawedzi przycisku
-  // z clampem 4..maxLeft; maxHeight clamp 96..176 wg miejsca nad
-  // przyciskiem; pomiar PO doklejeniu panelu (dg 4.0.15a)
+  // z clampem 4..maxLeft; maxHeight do 176 wg miejsca nad przyciskiem;
+  // nieprawidlowa kotwica albo mniej niz 96 px zamyka warstwe jak w dg.
   function anchorEmoji(panel) {
     if (!panel) return;
+    if (!emojiBtn.isConnected) { closeEmoji(); return; }
     const hostRect = emojiHost.getBoundingClientRect();
     const btnRect = emojiBtn.getBoundingClientRect();
+    if (btnRect.bottom < hostRect.top || btnRect.top > hostRect.bottom) {
+      closeEmoji();
+      return;
+    }
+    const spaceAbove = btnRect.top - hostRect.top - 8;
+    if (spaceAbove < 96) { closeEmoji(); return; }
     const panelW = panel.offsetWidth || 240;
     const maxLeft = Math.max(4, hostRect.width - panelW - 4);
     const left = Math.min(Math.max(4, btnRect.left - hostRect.left), maxLeft);
     panel.style.left = left + "px";
-    const spaceAbove = btnRect.top - hostRect.top - 8;
-    panel.style.maxHeight = Math.max(96, Math.min(176, spaceAbove)) + "px";
+    panel.style.maxHeight = Math.min(176, spaceAbove) + "px";
     panel.style.bottom = Math.max(0, hostRect.bottom - btnRect.top + 4) + "px";
   }
   function openEmoji() {
@@ -2121,6 +2129,8 @@ export function createArkszeptPanel(opts) {
         textarea.focus();
         textarea.setSelectionRange(p, p);
         emojiRemember(ch); // ostatnio uzywane (kompozer 06), persist
+        autoGrowTextarea();
+        updateControls();
         renderEmoji();
         // W32: re-kotwiczenie po wstawieniu (autogrow textarei przesuwa
         // przycisk — dg re-kotwiczy przy kazdym renderEmojiPanel)

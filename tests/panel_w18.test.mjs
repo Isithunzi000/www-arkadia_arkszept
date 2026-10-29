@@ -109,6 +109,10 @@ async function setupPaired() {
   await tick();
   panelA.open();
   panelA.selectContact("Boria");
+  const emojiHost = panelA._root.querySelector(".emoji-host");
+  const emojiButton = panelA._root.querySelector(".emoji-btn");
+  emojiHost.getBoundingClientRect = () => ({ left: 0, top: 0, bottom: 600, width: 360 });
+  emojiButton.getBoundingClientRect = () => ({ left: 100, top: 500, bottom: 528 });
   return { A, B, panelA, domA };
 }
 

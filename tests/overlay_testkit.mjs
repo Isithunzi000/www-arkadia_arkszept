@@ -44,6 +44,10 @@ export function makeOverlayPanel(options = {}) {
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   if (options.open !== false) panel.open();
   if (options.autoSelect !== false) panel.selectContact("Boria");
+  const emojiHost = panel._root.querySelector(".emoji-host");
+  const emojiButton = panel._root.querySelector(".emoji-btn");
+  emojiHost.getBoundingClientRect = () => ({ left: 0, top: 0, bottom: 600, width: 360 });
+  emojiButton.getBoundingClientRect = () => ({ left: 100, top: 500, bottom: 528 });
   return { dom, win: dom.window, doc: dom.window.document, logic, contact, panel, root: panel._root, sent };
 }
 
