@@ -3978,10 +3978,18 @@ export function createArkszeptPanel(opts) {
     }
   }
 
-  // Outside-click w capture i przez composedPath (Shadow DOM). Handler
-  // celowo nie woła preventDefault/stopPropagation: docelowy przycisk musi
+  // Outside-click w capture i przez composedPath (Shadow DOM). Handlery
+  // celowo nie wołają preventDefault/stopPropagation: docelowy przycisk musi
   // dostać swoje click. Własne kotwice są wyłączone, więc toggle nie robi
-  // zamknij→otwórz na pointerdown+click.
+  // zamknij→otwórz na pointerdown+click. Picker jest wyjątkiem czasowym:
+  // jego usunięcie zmienia geometrię kompozera, więc zamykamy go dopiero
+  // w click — po ustaleniu celu zdarzenia przez przeglądarkę, nie w pointerdown.
+  function onDocClick(ev) {
+    if (!isOpen || doc.getElementById("arkadia-arkszept-update")) return;
+    const path = typeof ev.composedPath === "function" ? ev.composedPath() : [ev.target];
+    if (pickerOpen && !path.includes(pickerHost) && !path.includes(doBtn)) closePicker();
+  }
+
   function onDocPointerDown(ev) {
     if (!isOpen || doc.getElementById("arkadia-arkszept-update")) return;
     const path = typeof ev.composedPath === "function" ? ev.composedPath() : [ev.target];
@@ -3991,7 +3999,6 @@ export function createArkszeptPanel(opts) {
     if (emojiPanel && !path.includes(emojiPanel) && !path.includes(emojiBtn)) closeEmoji();
     if (menuOpen && !path.includes(menuList) && !path.includes(menuBtn)) closeMenu();
     if (bearerMenuOpen && !path.includes(bearerMenu) && !path.includes(bearerChip)) closeBearerMenu();
-    if (pickerOpen && !path.includes(pickerHost) && !path.includes(doBtn)) closePicker();
     let historyChanged = false;
     if (reactPickerFor && !hasClass("react-row") && !hasClass("react-btn")) {
       reactPickerFor = null;
@@ -4026,6 +4033,7 @@ export function createArkszeptPanel(opts) {
   }
   if (doc.addEventListener) {
     doc.addEventListener("pointerdown", onDocPointerDown, true);
+    doc.addEventListener("click", onDocClick, true);
     doc.addEventListener("keydown", onDocKeydown, true);
     doc.addEventListener("keyup", onDocKeyup, true);
   }

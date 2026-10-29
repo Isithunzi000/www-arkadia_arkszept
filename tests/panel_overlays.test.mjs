@@ -70,13 +70,44 @@ test("picker odbiorców: outside-click i Escape zamykają, ARIA jest spójne", (
   click(ui.win, button);
   assert.ok($(ui.root, ".picker"));
   assert.equal(button.getAttribute("aria-expanded"), "true");
-  pointerdown(ui.win, ui.doc.querySelector("#outside"));
+  click(ui.win, ui.doc.querySelector("#outside"));
   assert.equal($(ui.root, ".picker"), null);
   assert.equal(button.getAttribute("aria-expanded"), "false");
   click(ui.win, button);
   escape(ui.win);
   assert.equal($(ui.root, ".picker"), null);
   assert.equal(button.getAttribute("aria-expanded"), "false");
+});
+
+test("picker odbiorców: nie zamyka się przed click kontrolki TTL", () => {
+  const ui = makeOverlayPanel();
+  click(ui.win, $(ui.root, ".do-btn"));
+  const ttl = $(ui.root, ".ttl-btn");
+  pointerdown(ui.win, ttl);
+  assert.ok($(ui.root, ".picker"),
+    "pointerdown nie może zmieniać układu przed docelowym click");
+  ttl.click();
+  assert.ok($(ui.root, ".ttl-view"));
+  assert.equal($(ui.root, ".picker"), null);
+});
+
+test("picker odbiorców: nie zamyka się przed click kasowania multicastu", () => {
+  const ui = makeOverlayPanel();
+  ui.contact.history.push({
+    dir: "out", text: "grupa", ts: Date.now(), counter: 1,
+    recipients: [{ name: "Boria", status: "delivered" }],
+  });
+  ui.panel.handleEvent("history", { name: "Boria" });
+  click(ui.win, $(ui.root, ".do-btn"));
+  const del = $(ui.root, ".msg-del");
+  pointerdown(ui.win, del);
+  assert.ok($(ui.root, ".picker"),
+    "pointerdown nie może zmieniać układu przed docelowym click");
+  del.click();
+  assert.ok($(ui.root, ".msg-confirm"));
+  assert.ok([...ui.root.querySelectorAll(".msg-confirm button")]
+    .some((b) => b.textContent === "Usuń u wszystkich odbiorców"));
+  assert.equal($(ui.root, ".picker"), null);
 });
 
 test("menu: outside-click zamyka bez przejmowania kliknięcia", () => {
