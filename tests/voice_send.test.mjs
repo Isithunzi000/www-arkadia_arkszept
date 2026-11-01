@@ -54,14 +54,16 @@ function makeFakeAudio(opts = {}) {
     async playWebm() {},
     async encodeOpusWebm() { throw new Error("brak opus w fake"); },
     async decodeAudioFile(bytes) {
+      // kontrakt dg 4.0.19 (fala 1.5.9): {pcm, sampleRate} w PELNEJ
+      // probkowaniu zrodla (resampling do 8k dopiero na sciezce Codec2)
       const head = new TextDecoder().decode(bytes.slice(0, 24));
       const m = head.match(/^FAKEAUD:(\d+)/);
       if (!m) throw new Error("fake decode: nieznany format");
       const sr = 8000;
       const n = Math.round((+m[1] * sr) / 1000);
       const pcm = new Int16Array(n);
-      for (let i = 0; i < n; i++) pcm[i] = Math.round(8000 * Math.sin((2 * Math.PI * 330 * i) / sr));
-      return pcm;
+      for (let i = 0; i < n; i++) pcm[i] = Math.round(8000 * Math.sin((2 * Math.PI) * 330 * i / sr));
+      return { pcm, sampleRate: sr };
     },
   };
 }
@@ -154,11 +156,14 @@ test("W5.1: sama cisza -> 'Za cicho', brak podgladu, zero wysylek", async () => 
   assert.equal(A.sent.length, sentBefore);
 });
 
-test("W5.1: twardy stop solo 30 s / multi 10 s z auto-podgladem", async () => {
+test("W5.1: twardy stop per tier diety (solo 8,72 s / duo 6,32 s) z auto-podgladem", async () => {
+  // fala 1.5.9 (dg 4.0.19): twardy stop liczony od capu tieru diety —
+  // solo 8720 ms (12 kbps), duo 6320 ms (8 kbps); N >= 4 bez zmian
+  // (multi 10 s / solo 30 s, VOICE_HARD_STOP_*)
   const { A, audioA } = await setupThree();
   await A.logic.startVoice("Boria", ["Boria"]);
   const recTimer = A.timers[A.timers.length - 1];
-  assert.equal(recTimer.ms, 30000);
+  assert.equal(recTimer.ms, 8720);
   fireTimers(A.timers);
   await tick();
   assert.ok(A.logic.voicePreview(), "auto-podgląd po twardym stopie");
@@ -167,7 +172,7 @@ test("W5.1: twardy stop solo 30 s / multi 10 s z auto-podgladem", async () => {
 
   await A.logic.startVoice("Boria", ["Boria", "Celia"]);
   const recTimer2 = A.timers[A.timers.length - 1];
-  assert.equal(recTimer2.ms, 10000);
+  assert.equal(recTimer2.ms, 6320);
   fireTimers(A.timers);
   await tick();
   assert.ok(A.logic.voicePreview());
@@ -301,20 +306,27 @@ test("W5.1: peer bez caps bit0 pomijany z powodem (spec 16.4)", async () => {
   assert.equal(A.sent.length, sentBefore + 1, "tylko Boria dostała ramkę");
 });
 
-test("W5.1: cap 10 s multicastu — odmowa PRZED ramka, cooldown NIE startuje (V5/V6)", async () => {
+test("W5.1: cap diety solo 8,72 s — wysyłka multi dozwolona po capie, cooldown startuje (V5/V6)", async () => {
+  // fala 1.5.9 (dg 4.0.19): pipeline capuje NAGRANIE do capu tieru już przy
+  // podglądzie (durationMs = min(nagranie, recCapMs)) — solo zawsze ma plan
+  // diety (cap 8720 ms < 10 s), więc guard odmowy multi (>10 s) nie wchodzi
+  // w gre; cap = deterministyczny, zero odmów. Nagranie 12 s kończone
+  // recznie PRZED timerem capu -> etykieta 8720 ms, wysylka przechodzi.
   const audio = makeFakeAudio({ durationMs: 12000 });
   const { A } = await setupThree({ audio });
-  // nagranie solo (cap 30 s) -> podglad 12 s; wysylka do 2 odbiorcow odmowa
   await A.logic.startVoice("Boria", ["Boria"]);
   await A.logic.finishVoice();
-  assert.equal(A.logic.voicePreview().durationMs, 12000);
+  assert.equal(A.logic.voicePreview().durationMs, 8720, "etykieta capu solo 8,72 s");
   const sentBefore = A.sent.length;
-  const res = await A.logic.sendVoice("Boria", ["Boria", "Celia"]);
-  assert.equal(res.ok, false);
-  assert.equal(A.sent.length, sentBefore, "zero ramek przed odmową");
-  assert.match(lastStatus(A.statuses), /ponad 10 s może iść tylko do jednego odbiorcy/);
-  assert.equal(A.storage.get("arkszept.v3.vos.cooldown"), undefined, "cooldown bez wysyłki");
-  assert.equal(A.logic.voiceCooldownLeft(), 0);
+  const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
+  await tick();
+  assert.ok(A.sent.length > sentBefore, "ramki lecą — brak odmowy");
+  A.logic.onLine("Szepczesz do Boria: " + payloadOf(A.sent[A.sent.length - 1]));
+  await tick();
+  A.logic.onLine("Szepczesz do Celia: " + payloadOf(A.sent[A.sent.length - 1]));
+  const res = await p;
+  assert.equal(res.ok, true);
+  assert.ok(A.logic.voiceCooldownLeft() > 0, "cooldown po wysyłce");
 });
 
 test("W5.1: cooldown 120 s po PIERWSZEJ udanej nodze, .src='mic' w LS (V6)", async () => {
@@ -351,15 +363,18 @@ test("W5.1: noga z brakiem form — leg failed 'zla forma', cooldown i tak start
   assert.equal(entry.recipients.find((l) => l.name === "Celia").status, "failed");
 });
 
-test("W5.1: tor plikowy — FAKEAUD dekoduje, cap multi tnie do 10 s z notka cut", async () => {
+test("W5.1: tor plikowy — FAKEAUD dekoduje, cap duo diety tnie do 6,32 s z notka cut", async () => {
+  // fala 1.5.9 (dg 4.0.19): cap pliku per tier diety — duo 6320 ms (8 kbps
+  // z budzetu 6 linii); plik 12 s tniety przy obróbce z notka (bylo:
+  // cap multi 10 s w v1.5.8)
   const { A } = await setupThree();
   const bytes = new TextEncoder().encode("FAKEAUD:12000");
   await A.logic.voiceProcessFile("Boria", ["Boria", "Celia"], bytes, "nagranie.aud");
   const preview = A.logic.voicePreview();
   assert.ok(preview);
-  assert.equal(preview.durationMs, 10000, "twardy cap multi 10 s");
+  assert.equal(preview.durationMs, 6320, "twardy cap duo 6,32 s");
   assert.equal(preview.cut, true);
-  assert.equal(preview.cutToMs, 10000);
+  assert.equal(preview.cutToMs, 6320);
   assert.equal(preview.sourceName, "z pliku: nagranie.aud");
   assert.equal(preview.diet, null, "encodeOpusWebm fake rzuca -> drabinka Codec2");
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);

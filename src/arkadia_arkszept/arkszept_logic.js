@@ -51,11 +51,14 @@ import {
   whisperCommand,
 } from "./wire.js";
 import {
+  VOICE_DIET_BITRATE_BPS,
   VOICE_HARD_STOP_MS,
   VOICE_HARD_STOP_SOLO_MS,
   cutVoiceCap,
   planMulticastVariants,
+  resampleTo8k,
   trimSilence,
+  voiceDietCapMs,
   voiceTierLines,
 } from "./vos.js";
 import { demuxOpusWebM, muxOpusWebM, packOpusDiet, unpackOpusDiet } from "./webm.js";
@@ -2109,6 +2112,41 @@ export function createArkszeptLogic(deps) {
     return voiceTargets(targetNames).targets.length >= 2 ? "multi" : "solo";
   }
 
+  // fala 1.5.9 (dg 4.0.19, pkt 16.5): drabinka jakosci diety per liczba
+  // odbiorcow — bitrate MediaRecorder/enkodera pliku + twardy cap nagrania
+  // z budzetu linii. null = brak diety (N >= 4 albo budzet, w ktorym
+  // dieta fizycznie nie wchodzi — np. solo-tele cap 2 linie: schody
+  // Codec2 zostaja, cap 1.5.8). Cap liczony dla pustego captiona: caption
+  // wpisany pozniej i tak schodzi z planu drabinki (voicePlan), cap to
+  // limit czasu.
+  function vosDietPlan(n, budgetBytes) {
+    const capMs = voiceDietCapMs(n, budgetBytes);
+    if (capMs === null) return null;
+    const bitrateBps = VOICE_DIET_BITRATE_BPS[n <= 1 ? 1 : n === 2 ? 2 : 3];
+    return { bitrateBps, capMs };
+  }
+
+  // fala 1.5.9 (dg 4.0.19): tor plikowy trzyma PCM w oryginalnej
+  // probkowaniu (pelne pasmo dla Opusa); sciezka Codec2 dostaje tu
+  // dopiero resample 8 k z FIR antyaliasingu. Nagrywanie z mikrofonu:
+  // probkowanie juz 8000 -> passthrough.
+  function vosPreviewPcm8k() {
+    const p = vosPreview;
+    if (!p) return new Int16Array(0);
+    if (p.sampleRate === 8000) return p.pcm;
+    const f32 = new Float32Array(p.pcm.length);
+    for (let i = 0; i < p.pcm.length; i++) f32[i] = p.pcm[i] / 32768;
+    return resampleTo8k(f32, p.sampleRate);
+  }
+
+  // budzet linii glosowki dla planu diety: jak voicePlan — noga tele
+  // solo capowana do TELEPATHY_MAX_LINES, reszta tier z liczby odbiorcow
+  function vosDietLines(n, targets) {
+    if (n === 0) return 1;
+    const soloTele = n === 1 && bearerOf(targets[0]) === "telepatia";
+    return soloTele ? Math.min(voiceTierLines(n), TELEPATHY_MAX_LINES) : voiceTierLines(n);
+  }
+
   async function startVoice(hostName, targetNames) {
     const c = contacts.get(hostName);
     if (!c) return { ok: false, reason: "Brak kontaktu" };
@@ -2127,16 +2165,23 @@ export function createArkszeptLogic(deps) {
     const generation = vosGeneration;
     const pending = { aborted: false, abortPromise: null };
     vosStarting = pending;
+    // plan diety PRZED startem adaptera: bitrate nagrywania i cap musza
+    // byc znane zanim MediaRecorder wystartuje (dg startVosRecording)
+    const dietTargets = voiceTargets(targetNames).targets;
+    const dietN = dietTargets.length;
+    const diet = dietN > 0 ? vosDietPlan(dietN, voiceBudgetBytes(vosDietLines(dietN, dietTargets))) : null;
     try {
-      await vosAudio().start();
+      await vosAudio().start({ bitrateBps: diet ? diet.bitrateBps : 6000 });
       if (pending.aborted || generation !== vosGeneration) {
         if (pending.abortPromise) await pending.abortPromise;
         return { ok: false, reason: "przerwane" };
       }
-      // V2/V5 (v1.8): twardy stop per tryb — solo 30 s, multi 10 s —
-      // z auto-podgladem; tryb z liczby celów pickera (jak rp mcVoiceTargets)
-      const mode = voiceModeOf(targetNames);
-      const capMs = mode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
+      // V2/V5 (1.5.8) + fala 1.5.9 (dg 4.0.19): twardy stop per tier
+      // diety — solo 8,72 s (12 kbps), duo 6,32 s, trio 5,14 s;
+      // N >= 4 zostaje przy capach 1.5.8 (multi 10 s / solo 30 s) —
+      // z auto-podgladem; tryb z liczby celów pickera
+      const mode = dietN >= 2 ? "multi" : "solo";
+      const capMs = diet ? diet.capMs : mode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
       const timer = D.setTimeoutFn(() => {
         // W5.5: twardy stop musi odświeżyć panel (podgląd + pasek rec) —
         // ścieżka klik-stop robi renderAll w handlerze micu, timer nie ma
@@ -2145,8 +2190,9 @@ export function createArkszeptLogic(deps) {
           if (r && r.ok && D.onEvent) D.onEvent("history", { name: hostName });
         });
       }, capMs);
-      vosRecording = { mode: mode, timer: timer };
-      const maxTxt = mode === "multi" ? "max 10 s — wielu odbiorców" : "max 30 s";
+      vosRecording = { mode: mode, timer: timer, capMs: capMs };
+      const capSecTxt = capMs % 1000 === 0 ? String(capMs / 1000) : (capMs / 1000).toFixed(1).replace(".", ",");
+      const maxTxt = mode === "multi" && !diet ? "max " + capSecTxt + " s — wielu odbiorców" : "max " + capSecTxt + " s";
       setStatus(
         loadVoicePtt()
           ? "Nagrywanie… puść klawisz, aby zakończyć (" + maxTxt + ")"
@@ -2175,6 +2221,8 @@ export function createArkszeptLogic(deps) {
     if (!vosRecording) return { ok: false, reason: "Brak nagrywania" };
     const generation = vosGeneration;
     const recMode = vosRecording.mode; // V5: cap per tryb (przed zerowaniem stanu)
+    // fala 1.5.9 (dg 4.0.19): cap per tier diety zapisany przy starcie
+    const recCapMs = vosRecording.capMs;
     D.clearTimeoutFn(vosRecording.timer);
     vosRecording = null;
     const operation = (async () => {
@@ -2194,7 +2242,8 @@ export function createArkszeptLogic(deps) {
       }
       vosPreview = {
         pcm: trimmed.pcm,
-        durationMs: Math.min(trimmed.durationMs, recMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS),
+        sampleRate: res.sampleRate, // nagrywanie zawsze 8000 (adapter)
+        durationMs: Math.min(trimmed.durationMs, recCapMs),
         diet: dietFromWebm(res.webm),
         caption: "",
       };
@@ -2246,13 +2295,23 @@ export function createArkszeptLogic(deps) {
 
   // odsłuch ZDEKODOWANEGO bitstreamu (rp vosPreviewPlay L6137) — słyszysz
   // to, co usłyszy odbiorca
+  // fala 1.5.10: oddech dla UI (macrotask) przy enkodzie — AVIF/Codec2 to
+  // synchroniczny WASM blokujący wątek; bez oddania pętli zdarzeń stan
+  // "Enkodowanie…"/busy jest w DOM, ale nie zdąży się namalować ani dać
+  // zaobserwować (e2e chromium: cała drabinka w jednym zadaniu).
+  // 0 ms wystarcza: placeholder trwa w DOM przez cały czas pracy.
+  function paintYield() {
+    return new Promise((res) => setTimeout(res, 0));
+  }
+
   async function playVoicePreview(codecId) {
     if (!vosPreview) return;
+    await paintYield(); // busy przycisku Odtwórz zdąży się namalować przed enkodem
     try {
       if (codecId === 6) {
         if (vosPreview.diet) await playDietBits(vosPreview.diet);
       } else {
-        const bits = await vosAudio().encodeCodec2(vosPreview.pcm, codecId);
+        const bits = await vosAudio().encodeCodec2(vosPreviewPcm8k(), codecId);
         const pcm = await vosAudio().decodeCodec2(bits, codecId);
         await vosAudio().playPcm(pcm, 8000);
       }
@@ -2291,11 +2350,12 @@ export function createArkszeptLogic(deps) {
     // enkodowanie per wariant (co najwyżej dwa — decyzja 26)
     const bitsByCodec = new Map();
     try {
+      await paintYield(); // busy przycisku zdąży się namalować przed enkodem
       for (const v of plan.variants) {
         if (v.codecId === 6) {
           if (vosPreview.diet) bitsByCodec.set(6, vosPreview.diet);
         } else {
-          bitsByCodec.set(v.codecId, await vosAudio().encodeCodec2(vosPreview.pcm, v.codecId));
+          bitsByCodec.set(v.codecId, await vosAudio().encodeCodec2(vosPreviewPcm8k(), v.codecId));
         }
       }
     } catch {
@@ -2405,36 +2465,47 @@ export function createArkszeptLogic(deps) {
     // dekod/trim/enkod trwaja sekundy, UI do tej pory milczalo
     vosProcessingFile = true;
     emitProcessing();
-    let pcm8k;
+    await paintYield(); // placeholder musi zdążyć się namalować przed dekodem
+    // fala 1.5.9 (dg 4.0.19): dekoder zwraca PCM w oryginalnej probkowaniu
+    // — pelne pasmo dla toru Opus; resample 8 k (FIR) dopiero na sciezce
+    // Codec2 (pickCodec w voicePlan)
+    let decoded;
     try {
-      pcm8k = await vosAudio().decodeAudioFile(bytes);
+      decoded = await vosAudio().decodeAudioFile(bytes);
     } catch {
       vosProcessingFile = false;
       emitProcessing();
       setStatus("Format nieobsługiwany — nie da się zdekodować pliku audio", "error");
       return { ok: false, reason: "format nieobsługiwany" };
     }
-    const trimmed = trimSilence(pcm8k, 8000);
+    const trimmed = trimSilence(decoded.pcm, decoded.sampleRate);
     if (trimmed.durationMs < 1) {
       vosProcessingFile = false;
       emitProcessing();
       setStatus("Za cicho — plik nie zawiera słyszalnego dźwięku", "info");
       return { ok: false, reason: "za cicho" };
     }
-    // V5 (v1.8): cap per tryb z pickera — solo 30 s, multi 10 s
-    const vosMode = voiceModeOf(targetNames);
-    const vosCapMs = vosMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
-    const capped = cutVoiceCap(trimmed.pcm, 8000, vosMode);
+    // V5 (1.5.8) + fala 1.5.9 (dg 4.0.19): cap per tier diety — solo
+    // 8,72 s (12 kbps), duo 6,32 s, trio 5,14 s; N >= 4 / budzet bez
+    // diety: cap 1.5.8 (multi 10 s / solo 30 s)
+    const fileTargets = voiceTargets(targetNames).targets;
+    const dietN = fileTargets.length;
+    const vosMode = dietN >= 2 ? "multi" : "solo";
+    const dietPlan = dietN > 0 ? vosDietPlan(dietN, voiceBudgetBytes(vosDietLines(dietN, fileTargets))) : null;
+    const vosCapMs = dietPlan ? dietPlan.capMs : vosMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
+    const capped = cutVoiceCap(trimmed.pcm, decoded.sampleRate, vosMode, vosCapMs);
     const durationMs = Math.min(
-      Math.round((capped.pcm.length / 8000) * 1000),
+      Math.round((capped.pcm.length / decoded.sampleRate) * 1000),
       vosCapMs
     );
-    // kandydat Opus dla pliku czysto z WASM (bez real-time); liczony tylko
-    // gdy nagranie ma szansę wejść na szczebel Opus (<= ~2,6 s)
+    // kandydat Opus dla pliku czysto z WASM (bez real-time) — ZAWSZE gdy
+    // jest plan diety (fala 1.5.9: przed fala prog ~2,6 s odcinal dluzsze
+    // pliki od Opusa i pchal je w Codec2 — glowna przyczyna fatalnej
+    // jakosci); awaria enkodera = diet null i drabinka spada na Codec2
     let webm = null;
-    if (durationMs <= 2600) {
+    if (dietPlan) {
       try {
-        webm = await vosAudio().encodeOpusWebm(capped.pcm);
+        webm = await vosAudio().encodeOpusWebm(capped.pcm, decoded.sampleRate, dietPlan.bitrateBps);
       } catch {
         webm = null; // drabinka spadnie na Codec2
       }
@@ -2442,6 +2513,7 @@ export function createArkszeptLogic(deps) {
     vosProcessingFile = false;
     vosPreview = {
       pcm: capped.pcm,
+      sampleRate: decoded.sampleRate,
       durationMs: durationMs,
       diet: dietFromWebm(webm),
       caption: "",
@@ -2525,6 +2597,7 @@ export function createArkszeptLogic(deps) {
     // placeholder zamiast milczec do konca drabinki (dg 4.0.21)
     iosEncoding = true;
     emitProcessing();
+    await paintYield(); // placeholder musi zdążyć się namalować przed dekodem
     let decoded;
     if (rescale && iosPreview) {
       // re-enkod juz zdekodowanego zrodla; stary podglad zostaje w lesie
@@ -2552,6 +2625,8 @@ export function createArkszeptLogic(deps) {
     let chosen = null;
     try {
       for (const [maxDim, quality] of presets) {
+        // oddech między rungami: stan widoczny, wątek nie zamrożony
+        await paintYield();
         const encoded = await iosAdapter().encodeImage(decoded, maxDim, quality, format, gray);
         // I1: budżet = frame 25 B + nagłówek + caption + bytes <= 6 linii
         if (imageFits(25 + 8 + capLen + encoded.length) && (!teleCap || imageLines(25 + 8 + capLen + encoded.length) <= TELEPATHY_MAX_LINES)) {
@@ -3147,11 +3222,11 @@ export function createArkszeptLogic(deps) {
     // IoS: tor wysyłki obrazu (W6-krok 1)
     imageProcessFile: imageProcessFile,
     imagePreview: imagePreview,
+    setImageCaption: setImageCaption,
+    imageAbort: imageAbort,
     // fala 1.5.10: stany posrednie enkodu/dekodu dla panelu (placeholdery)
     iosEncoding: function () { return iosEncoding; },
     vosProcessingFile: function () { return vosProcessingFile; },
-    setImageCaption: setImageCaption,
-    imageAbort: imageAbort,
     sendImage: sendImage,
     imageCooldownLeft: imageCooldownLeft,
     iosGray: () => loadIosGray(),

@@ -426,16 +426,17 @@ test("W5.5: twardy stop capu (timer) emituje zdarzenie — panel pokazuje podgl�
   $(panelA._root, ".mic-btn").click();
   await tick();
   assert.equal($(panelA._root, ".rec").style.display, "", "pasek rec widoczny podczas nagrywania");
-  // timer capu = NOWY timer 30 s zarejestrowany przez startVoice (inne
-  // podsystemy też zakładają timery 30 s — bierzemy świeży po kliku)
-  const cap = timersA.slice(capMark).find((t) => t.ms === 30000 && !t.dead);
-  assert.ok(cap, "timer twardego stopu solo 30 s zarejestrowany");
+  // timer capu = NOWY timer 8720 ms zarejestrowany przez startVoice
+  // (fala 1.5.9 / dg 4.0.19: twardy stop per tier diety — solo 8,72 s;
+  // inne podsystemy też zakładają timery — bierzemy świeży po kliku)
+  const cap = timersA.slice(capMark).find((t) => t.ms === 8720 && !t.dead);
+  assert.ok(cap, "timer twardego stopu solo 8,72 s zarejestrowany");
   cap.cb(); // twardy stop zegara
   await tick();
   await tick();
   assert.ok(eventsA.includes("history"), "twardy stop emituje zdarzenie do panelu (jak forwarder main.js)");
   assert.ok($(panelA._root, ".vos-preview"), "podgląd pojawia się bez kliku");
-  assert.ok($(panelA._root, ".vos-preview").textContent.includes("30,0 s"));
+  assert.ok($(panelA._root, ".vos-preview").textContent.includes("8,7 s"));
   assert.equal($(panelA._root, ".rec").style.display, "none", "pasek rec schowany");
 });
 

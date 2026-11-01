@@ -567,7 +567,9 @@ test("MediaRecorder: chunki webm sklejane w stop(); drut = diet (codec 6); B dek
     { kit: kitB });
   await recordFrames(A, [A.kit.sine(4096), A.kit.sine(4096)]);
   assert.equal(A.kit.recorderOpts.mimeType, "audio/webm;codecs=opus");
-  assert.equal(A.kit.recorderOpts.audioBitsPerSecond, 6000);
+  // fala 1.5.9 (dg 4.0.19): nagrywanie pod diet-Opus bierze bitrate tieru
+  // (solo = 12 kbps); bez planu diety zostaje 6000 (N >= 4 / fallback)
+  assert.equal(A.kit.recorderOpts.audioBitsPerSecond, 12000);
   const plan = A.logic.voicePlan("Boria", ["Boria"]);
   assert.equal(plan.variants[0].codecId, 6, "drabinka bierze diet-Opus z nagrania");
   const p = await sendAndDeliver(A, B, "szept");
