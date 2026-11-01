@@ -531,6 +531,10 @@ export function createArkszeptPanel(opts) {
     .img-cd { font-size: 9px; color: var(--arkszept-danger); position: absolute; bottom: 0; right: 0; }
 .img-preview { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.5rem; }
 .img-preview h4 { color: var(--arkszept-text); font-size: 12px; margin: 0; }
+    /* fala 1.5.10 (port dg 4.0.21): notki stanu enkodu/dekodu + busy */
+    .img-encoding-note, .vos-processing-note { color: var(--arkszept-text-dim);
+      font-style: italic; font-size: 12px; margin: 0; padding: 0.25rem 0; }
+    .arkszept-busy { opacity: .55; cursor: wait; }
 .img-iosnote { color: var(--arkszept-accent); font-size: 11px; margin: 0; }
 .img-pv { max-width: 100%; border-radius: 0.4rem; align-self: center; }
 .img-info { color: var(--arkszept-text-dim); font-size: 12px; margin: 0; }
@@ -2848,7 +2852,14 @@ export function createArkszeptPanel(opts) {
         rep.textContent = "Odtwórz ponownie";
         rep.title = "Odtwórz wiadomość głosową jeszcze raz";
         rep.setAttribute("data-vos-codec", String(e.voice.codecId));
-        rep.addEventListener("click", () => { logic.replayVoice(c.name, e); });
+        rep.addEventListener("click", () => {
+          // fala 1.5.10: replay = dekod bitstreamu z kolejki — zajętość
+          // klikniętego przycisku; zdjęcie stanu przez renderHistory po
+          // zdarzeniu "processing" z vosPump (logic), port dg 4.0.21
+          rep.classList.add("arkszept-busy");
+          rep.disabled = true;
+          logic.replayVoice(c.name, e);
+        });
         row.appendChild(rep);
       }
       hist.appendChild(row);
@@ -2957,8 +2968,24 @@ export function createArkszeptPanel(opts) {
   // jakosc, lista odbiorcow, Wyslij/Anuluj
   function renderVoicePreview() {
     const c = activeContact();
+    if (!c || settingsOpen) return;
+    // fala 1.5.10 (port dg 4.0.21): dekod/trim/enkod pliku trwaja sekundy
+    // — placeholder zamiast milczenia od picku do podgladu
+    if (logic.vosProcessingFile && logic.vosProcessingFile()) {
+      const view = doc.createElement("div");
+      view.className = "vos-preview arkszept-vos-processing";
+      const h = doc.createElement("h4");
+      h.textContent = "Wiadomość głosowa — podgląd";
+      view.appendChild(h);
+      const note = doc.createElement("div");
+      note.className = "vos-processing-note";
+      note.textContent = "Przetwarzanie pliku audio…";
+      view.appendChild(note);
+      hist.appendChild(view);
+      return;
+    }
     const preview = logic.voicePreview && logic.voicePreview();
-    if (!c || !preview || settingsOpen) return;
+    if (!preview) return;
     const targets = currentVoiceTargets();
     const plan = logic.voicePlan(c.name, targets);
     const view = doc.createElement("div");
@@ -2993,7 +3020,14 @@ export function createArkszeptPanel(opts) {
     for (const v of plan.variants) {
       const play = mkBtn("", plan.variants.length > 1 ? "Odtwórz (" + (v.codecId === 6 ? "Opus" : "Codec2") + ")" : "Odtwórz",
         "Odsłuch zdekodowanej wiadomości — dokładnie to usłyszy odbiorca", () => {
-          void logic.playVoicePreview(v.codecId);
+          // fala 1.5.10: odsłuch = enkod + dekod przed odtworzeniem —
+          // zajętość przycisku na cały czas (port dg 4.0.21)
+          play.classList.add("arkszept-busy");
+          play.disabled = true;
+          void logic.playVoicePreview(v.codecId).finally(() => {
+            play.classList.remove("arkszept-busy");
+            play.disabled = false;
+          });
         });
       view.appendChild(play);
     }
@@ -3050,7 +3084,15 @@ export function createArkszeptPanel(opts) {
     row.className = "vos-row";
     const capBytes = new TextEncoder().encode(preview.caption).length;
     const sendV = mkBtn("primary", "Wyślij", "Wyślij wiadomość głosową do wskazanych odbiorców", () => {
-      void runBusy(() => logic.sendVoice(c.name, targets));
+      // fala 1.5.10: enkod Codec2 per wariant trwa po kliku — zajętość
+      // przycisku na cały czas (port dg 4.0.21; runBusy blokuje tylko
+      // composer, nie ten przycisk — dlatego ręczny stan na nim)
+      sendV.classList.add("arkszept-busy");
+      sendV.disabled = true;
+      void runBusy(() => logic.sendVoice(c.name, targets)).finally(() => {
+        sendV.classList.remove("arkszept-busy");
+        sendV.disabled = false;
+      });
     });
     sendV.disabled = capBytes > 100 || plan.variants.length === 0;
     row.appendChild(sendV);
@@ -3512,8 +3554,24 @@ export function createArkszeptPanel(opts) {
 
   function renderImagePreview() {
     const c = activeContact();
+    if (!c || settingsOpen) { revokePvUrl(); return; }
+    // fala 1.5.10 (port dg 4.0.21): drabinka AVIF/WebP trwa sekundy —
+    // placeholder od picku/toggla szarosci do konca enkodu
+    if (logic.iosEncoding && logic.iosEncoding()) {
+      const view = doc.createElement("div");
+      view.className = "img-preview arkszept-ios-encoding";
+      const h = doc.createElement("h4");
+      h.textContent = "Obraz — podgląd";
+      view.appendChild(h);
+      const note = doc.createElement("div");
+      note.className = "img-encoding-note";
+      note.textContent = "Enkodowanie obrazu…";
+      view.appendChild(note);
+      hist.appendChild(view);
+      return;
+    }
     const preview = logic.imagePreview && logic.imagePreview();
-    if (!c || !preview || settingsOpen) { revokePvUrl(); return; }
+    if (!preview) { revokePvUrl(); return; }
     const view = doc.createElement("div");
     view.className = "img-preview";
 
@@ -3552,7 +3610,11 @@ export function createArkszeptPanel(opts) {
       logic.setIosGray(gray.checked);
       const last = imgLast;
       if (last) {
-        void logic.imageProcessFile(c.name, last.bytes, last.name).then(() => renderAll());
+        // fala 1.5.10: re-enkod ŻYWEGO podglądu (port dg iosReencodeGray
+        // L7163-7184) — przejazd rescale omija guard "Zajęte", stan
+        // enkodu widoczny od razu; wcześniej toggle działał dopiero od
+        // następnego picku (defekt odnotowany w e2e ladder 02)
+        void logic.imageProcessFile(c.name, last.bytes, last.name, { rescale: true }).then(() => renderAll());
       } else {
         renderAll();
       }
@@ -4475,6 +4537,12 @@ export function createArkszeptPanel(opts) {
     }
     if (name === "status") {
       statusLine.textContent = (payload && payload.text) || "";
+      return;
+    }
+    if (name === "processing") {
+      // fala 1.5.10: przejscia stanu enkodu/dekodu z logiki (placeholder
+      // <-> pelny podglad, replay busy <-> gotowy) — port dg renderHistory
+      renderAll();
       return;
     }
     if (name === "pair") {

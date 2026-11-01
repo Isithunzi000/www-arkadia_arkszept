@@ -238,6 +238,12 @@ export function createArkszeptLogic(deps) {
     if (D.onEvent) D.onEvent("pair", { name: name });
   }
 
+  // fala 1.5.10: przejscia stanu enkodu/dekodu (placeholder <-> pelny
+  // podglad, replay busy <-> gotowy) — panel renderuje na to historie
+  function emitProcessing() {
+    if (D.onEvent) D.onEvent("processing", {});
+  }
+
   // --- storage (klucze 1:1 z index.ts; backend = deps) ---
   function storageGet(key) {
     try {
@@ -1828,6 +1834,10 @@ export function createArkszeptLogic(deps) {
   let vosPreview = null; // { pcm, durationMs, diet, caption, sourceName?, cut?, cutToMs? }
   let iosPreview = null; // { decoded, encoded, format, width, height, quality,
                          //   maxDim, caption, lines, gray } (rp iosPreview L6682)
+  // fala 1.5.10 (port dg 4.0.21): stan enkodu/dekodu widoczny w UI od razu
+  // — panel renderuje placeholder zamiast milczec od picku do konca pracy
+  let iosEncoding = false; // drabinka AVIF/WebP w toku (pick + toggle gray)
+  let vosProcessingFile = false; // dekod/trim/enkod pliku audio w toku
 
   let vosRecording = null; // { mode: "solo"|"multi", timer }
   let vosStarting = null; // { aborted, abortPromise } — gate przed await audio.start()
@@ -1991,6 +2001,9 @@ export function createArkszeptLogic(deps) {
       await vosPlayEntry(next.e);
     } finally {
       vosPlaying = false;
+      // fala 1.5.10: koniec odtwarzania -> replay zdjety z .arkszept-busy
+      // (panel re-renderuje historie na zdarzenie processing)
+      emitProcessing();
     }
     void vosPump();
   }
@@ -2388,15 +2401,23 @@ export function createArkszeptLogic(deps) {
       setStatus("Głos niedostępny — brak adaptera audio", "error");
       return { ok: false, reason: "brak adaptera audio" };
     }
+    // fala 1.5.10 (port dg 4.0.21): stan przetwarzania od razu po picku —
+    // dekod/trim/enkod trwaja sekundy, UI do tej pory milczalo
+    vosProcessingFile = true;
+    emitProcessing();
     let pcm8k;
     try {
       pcm8k = await vosAudio().decodeAudioFile(bytes);
     } catch {
+      vosProcessingFile = false;
+      emitProcessing();
       setStatus("Format nieobsługiwany — nie da się zdekodować pliku audio", "error");
       return { ok: false, reason: "format nieobsługiwany" };
     }
     const trimmed = trimSilence(pcm8k, 8000);
     if (trimmed.durationMs < 1) {
+      vosProcessingFile = false;
+      emitProcessing();
       setStatus("Za cicho — plik nie zawiera słyszalnego dźwięku", "info");
       return { ok: false, reason: "za cicho" };
     }
@@ -2418,6 +2439,7 @@ export function createArkszeptLogic(deps) {
         webm = null; // drabinka spadnie na Codec2
       }
     }
+    vosProcessingFile = false;
     vosPreview = {
       pcm: capped.pcm,
       durationMs: durationMs,
@@ -2427,6 +2449,7 @@ export function createArkszeptLogic(deps) {
       cut: capped.cut,
       cutToMs: vosCapMs,
     };
+    emitProcessing(); // fala 1.5.10: koniec stanu -> pelny podglad
     setStatus("");
     return { ok: true };
   }
@@ -2465,6 +2488,12 @@ export function createArkszeptLogic(deps) {
 
   function imageAbort() {
     iosPreview = null;
+    // fala 1.5.10: abort zdejmuje tez stan enkodu (placeholder nie ma
+    // przyciskow, ale flaga mogla zawisac po bledzie sciezki)
+    if (iosEncoding) {
+      iosEncoding = false;
+      emitProcessing();
+    }
   }
 
   // wejście z pliku albo schowka: dekodowanie -> drabinka -> podgląd
@@ -2478,7 +2507,12 @@ export function createArkszeptLogic(deps) {
     // K2 (dg L6369/6644): podglad IoS wzajemnie rozlaczny z VoS —
     // nagrywanie/podglad glosowy przerywamy bez pytania
     if (vosRecording || vosPreview) voiceAbort();
-    if (iosPreview) return { ok: false, reason: "Zajęte" };
+    const rescale = !!(opts && opts.rescale);
+    // fala 1.5.10: przejazd drabinki z toggle'a szarosci ZASTEPUJE zywy
+    // podglad (dg iosReencodeGray L7163-7184) — guard "Zajęte" tylko dla
+    // zwyklego picku; wczesniej toggle wracal z guardu i dzialal dopiero
+    // od nastepnego picku (defekt odnotowany w e2e ladder 02)
+    if (iosPreview && !rescale) return { ok: false, reason: "Zajęte" };
     if (!c.encryptOut) {
       setStatus("Obrazy wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
       return { ok: false, reason: "szyfrowanie wyłączone" };
@@ -2487,13 +2521,26 @@ export function createArkszeptLogic(deps) {
       setStatus("Obrazy niedostępne — brak adaptera obrazowego", "error");
       return { ok: false, reason: "brak adaptera obrazowego" };
     }
+    // fala 1.5.10: stan enkodu od razu po picku/togglu — panel pokazuje
+    // placeholder zamiast milczec do konca drabinki (dg 4.0.21)
+    iosEncoding = true;
+    emitProcessing();
     let decoded;
-    try {
-      decoded = await iosAdapter().decodeImage(bytes);
-    } catch (err) {
-      console.error("arkszept ios decode error:", err);
-      setStatus("Format nieobsługiwany — nie da się zdekodować obrazu", "error");
-      return { ok: false, reason: "format nieobsługiwany" };
+    if (rescale && iosPreview) {
+      // re-enkod juz zdekodowanego zrodla; stary podglad zostaje w lesie
+      // (podmiana dopiero po sukcesie), wiec porazka = powrot do niego
+      // bez zmian (1:1 dg L7182: "stary podglad zostaje bez zmian")
+      decoded = iosPreview.decoded;
+    } else {
+      try {
+        decoded = await iosAdapter().decodeImage(bytes);
+      } catch (err) {
+        iosEncoding = false;
+        emitProcessing();
+        console.error("arkszept ios decode error:", err);
+        setStatus("Format nieobsługiwany — nie da się zdekodować obrazu", "error");
+        return { ok: false, reason: "format nieobsługiwany" };
+      }
     }
     // I5: format na drucie wg caps bit2 peera (1 -> AVIF, 0 -> WebP)
     const format = (c.machine.peerCaps & 4) !== 0 ? IMAGE_FORMAT_AVIF : IMAGE_FORMAT_WEBP;
@@ -2513,16 +2560,22 @@ export function createArkszeptLogic(deps) {
         }
       }
     } catch (err) {
+      iosEncoding = false;
+      emitProcessing();
       console.error("arkszept ios encode error:", err);
       setStatus("Błąd kompresji obrazu", "error");
       return { ok: false, reason: "błąd kompresji" };
     }
     if (!chosen) {
-      setStatus(opts && opts.rescale
+      iosEncoding = false;
+      emitProcessing();
+      setStatus(rescale
         ? "W tej skali obraz nie mieści się w limicie linii"
         : "Obraz jest za duży — nie mieści się w limicie nawet po kompresji", "error");
       return { ok: false, reason: "za duży obraz" };
     }
+    const prev = rescale ? iosPreview : null;
+    iosEncoding = false;
     const scale = Math.min(1, chosen.maxDim / Math.max(decoded.width, decoded.height));
     iosPreview = {
       decoded: decoded,
@@ -2532,11 +2585,13 @@ export function createArkszeptLogic(deps) {
       height: Math.max(1, Math.round(decoded.height * scale)),
       quality: chosen.quality,
       maxDim: chosen.maxDim,
-      caption: "",
+      // re-enkod z toggle'a zachowuje podpis i zrodlo (1:1 dg: {...p})
+      caption: prev ? prev.caption : "",
       lines: imageLines(25 + 8 + capLen + chosen.encoded.length),
       gray: gray,
-      sourceName: name,
+      sourceName: prev ? prev.sourceName : name,
     };
+    emitProcessing(); // fala 1.5.10: koniec stanu -> pelny podglad
     setStatus("");
     return { ok: true };
   }
@@ -3092,6 +3147,9 @@ export function createArkszeptLogic(deps) {
     // IoS: tor wysyłki obrazu (W6-krok 1)
     imageProcessFile: imageProcessFile,
     imagePreview: imagePreview,
+    // fala 1.5.10: stany posrednie enkodu/dekodu dla panelu (placeholdery)
+    iosEncoding: function () { return iosEncoding; },
+    vosProcessingFile: function () { return vosProcessingFile; },
     setImageCaption: setImageCaption,
     imageAbort: imageAbort,
     sendImage: sendImage,
