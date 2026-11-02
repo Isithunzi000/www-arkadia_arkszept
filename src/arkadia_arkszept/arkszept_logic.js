@@ -2171,7 +2171,28 @@ export function createArkszeptLogic(deps) {
     const dietN = dietTargets.length;
     const diet = dietN > 0 ? vosDietPlan(dietN, voiceBudgetBytes(vosDietLines(dietN, dietTargets))) : null;
     try {
-      await vosAudio().start({ bitrateBps: diet ? diet.bitrateBps : 6000 });
+      // Watchdog startu capture (1.5.11): zawieszony init getUserMedia /
+      // AudioContext (stan OS audio, niestabilny stos przegladarki) nie
+      // moze wiesc UI w nieskonczonosc. Po 10 s twardy abort adaptera +
+      // standardowa sciezka bledu mikrofonu. RED: www=webkit, lane interop
+      // (webkit, firefox, a), run 41349258260 — start capture zawiesil
+      // renderer i test palil 45-min timeout.
+      const startWatchdogMs = 10000;
+      let startWatchdogId = null;
+      const startPromise = vosAudio().start({
+        bitrateBps: diet ? diet.bitrateBps : 6000,
+      }).finally(() => {
+        if (startWatchdogId !== null) D.clearTimeoutFn(startWatchdogId);
+      });
+      await Promise.race([
+        startPromise,
+        new Promise((_, reject) => {
+          startWatchdogId = D.setTimeoutFn(() => {
+            void vosAudio().abort().catch(() => undefined);
+            reject(new Error("start capture watchdog"));
+          }, startWatchdogMs);
+        }),
+      ]);
       if (pending.aborted || generation !== vosGeneration) {
         if (pending.abortPromise) await pending.abortPromise;
         return { ok: false, reason: "przerwane" };

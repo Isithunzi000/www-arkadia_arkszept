@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createArkszeptLogic } from "../src/arkadia_arkszept/arkszept_logic.js";
 import { deferred } from "./audio_worklet_testkit.mjs";
 
-function makeLogic(audio) {
+function makeLogic(audio, clock) {
   const storage = new Map();
   const statuses = [];
   const logic = createArkszeptLogic({
@@ -19,6 +19,7 @@ function makeLogic(audio) {
     randomBytes: (n) => globalThis.crypto.getRandomValues(new Uint8Array(n)),
     cryptoSubtle: globalThis.crypto.subtle,
     onEvent: (name, payload) => { if (name === "status") statuses.push(payload); },
+    ...(clock || {}),
   });
   logic.init();
   logic.addContact("Boria", "borii", "borii");
@@ -95,6 +96,29 @@ test("logika: blad startu zwalnia gate i pozwala ponowic", async () => {
   logic.voiceAbort();
 });
 
+
+test("logika: watchdog startu capture abortuje zawieszony start (10 s)", { timeout: 15000 }, async () => {
+  // RED: www=webkit, lane interop (webkit, firefox, a), run 41349258260 —
+  // zawieszony init getUserMedia/AudioContext palil 45-min timeout testu.
+  // Watchdog (1.5.11) po 10 s przerywa adapter abortem i schodzi standardowa
+  // sciezka bledu mikrofonu. Clock tutaj MUSI realnie wywolywac callback
+  // (domyslny mock z makeLogic zwraca niewywolywalny handle).
+  const audio = pendingAudio();
+  audio.start = () => new Promise(() => {}); // wieczny wiesz
+  const { logic, statuses } = makeLogic(audio, {
+    setTimeoutFn: (cb, ms) => setTimeout(cb, ms),
+    clearTimeoutFn: (t) => clearTimeout(t),
+  });
+  const startedAt = Date.now();
+  const result = await logic.startVoice("Boria", ["Boria"]);
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /mikrofon/i, "standardowa sciezka bledu mikrofonu");
+  assert.ok(audio.aborts >= 1, "adapter.abort() wywolany po watchdogu");
+  assert.ok(Date.now() - startedAt >= 9000, "watchdog poczekal ~10 s");
+  assert.ok(statuses.some((s) => /mikrofon/i.test(s && s.text || "")),
+    "status UI: blad mikrofonu");
+  assert.deepEqual(logic.voiceState(), { recording: false, preview: false });
+});
 
 test("logika: pozny wynik stop po abort nie tworzy podgladu i uzywa adapter abort", async () => {
   const gate = deferred();
