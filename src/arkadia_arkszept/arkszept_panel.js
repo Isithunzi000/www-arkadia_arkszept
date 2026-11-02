@@ -3564,8 +3564,12 @@ export function createArkszeptPanel(opts) {
     const c = activeContact();
     if (!c || settingsOpen) { revokePvUrl(); return; }
     // fala 1.5.10 (port dg 4.0.21): drabinka AVIF/WebP trwa sekundy —
-    // placeholder od picku/toggla szarosci do konca enkodu
-    if (logic.iosEncoding && logic.iosEncoding()) {
+    // placeholder od picku do konca enkodu. Warunek 1:1 z dg
+    // (renderIosPreview: iosEncoding && !iosPreview): z żywym podglądem
+    // (prowizorka 7K-B1 albo stary final przy re-enkodzie szarości B4)
+    // pokazujemy PODGLĄD z notką kontraktową pod spodem, nie placeholder.
+    if (logic.iosEncoding && logic.iosEncoding()
+        && !(logic.imagePreview && logic.imagePreview())) {
       const view = doc.createElement("div");
       view.className = "img-preview arkszept-ios-encoding";
       const h = doc.createElement("h4");
