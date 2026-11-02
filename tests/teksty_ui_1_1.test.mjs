@@ -123,7 +123,9 @@ const POPRAWKI = [
   {id: "P19b", forbidden: null, required: '"Przez telepatię: max 2 linie"'},
   // P20-P26: podgląd obrazu (dg renderIosPreview L7212-7300)
   {id: "P20", forbidden: 'img.alt = "podgląd obrazu"', required: 'img.alt = "Podgląd obrazu po kompresji"'},
-  {id: "P21", forbidden: '" · jakość " + preview.quality', required: '" linii, " + iosEta'},
+  // fala B4: meta przez imagePreviewLabel z ios_state.js (kontrakt:
+  // final «AVIF · W×H · jakość Q»; stara konstrukcja «px q» wykarczowana)
+  {id: "P21", forbidden: 'preview.maxDim + " px q" + preview.quality', required: 'imagePreviewLabel(preview, preview.lines, iosEta(preview.lines))'},
   {id: "P22", forbidden: '"Skala szarości — mniejszy rozmiar"', required: 'Wyślij w skali szarości (mniej linii)'},
   {id: "P23a", forbidden: 'capInput.placeholder = "podpis obrazu (opcjonalny)"', required: '"Podpis (opcjonalny):"'},
   // P23b: VOS zachowuje placeholder (dg L6704); wymagana etykieta VOS

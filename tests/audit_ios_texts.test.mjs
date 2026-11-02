@@ -77,9 +77,11 @@ test('A4: podgląd obrazu — nagłówek i anuluj 1:1 z rp; rozjazdy odnotowane'
   // W19: rozjazdy 1-4 wyrównane — podgląd IoS 1:1 z rp renderIosPreview
   // (L7205-7307): meta z estymatą iosEta, label podpisu, gray, alt,
   // odbiorcy, nota multicast, title wysyłki, status anulowania
+  // fala B4: meta przez imagePreviewLabel (jedno źródło brzmień w obu
+  // klientach); final po kontrakcie "N linii, ~X s · AVIF · W×H · jakość Q"
   assert.ok(
-    panel.includes('preview.lines + " linii, " + iosEta(preview.lines)'),
-    'meta IoS 1:1 rp: "N linii, ~X s · AVIF 480 px q20 · W×H"'
+    panel.includes('imagePreviewLabel(preview, preview.lines, iosEta(preview.lines))'),
+    'meta IoS przez imagePreviewLabel (kontrakt B4)'
   );
   assert.ok(
     panel.includes('function iosEta(lines)'),

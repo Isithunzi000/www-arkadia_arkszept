@@ -18,6 +18,14 @@ const AVATAR_COLORS = ["#d99a4e", "#6fbf73", "#9aa0ab", "#e6e8ec"];
 
 import { CODEC_LABELS } from "./vos.js";
 import { REACTION_EMOJIS, sasFromFp8 } from "./wire.js";
+// fala B4: etykieta podglądu i notki kontraktowe — jedno źródło brzmień
+// w obu klientach (ios_state.js, lustro 1:1 dg)
+import {
+  imagePreviewLabel,
+  IMG_NOTE_PROCESSING,
+  IMG_NOTE_GRAY,
+  IMG_NOTE_SEND_WAIT,
+} from "./ios_state.js";
 // W18: kuratorski zestaw pickera (sekcje + polskie nazwy) — 1:1 z dg,
 // ktory importuje ten sam plik (dg L64); www mialo lokalna krotka liste
 import { EMOJI_SECTIONS } from "./emoji.js";
@@ -3565,7 +3573,7 @@ export function createArkszeptPanel(opts) {
       view.appendChild(h);
       const note = doc.createElement("div");
       note.className = "img-encoding-note";
-      note.textContent = "Enkodowanie obrazu…";
+      note.textContent = IMG_NOTE_PROCESSING; // kontrakt B4 (po ludzku)
       view.appendChild(note);
       hist.appendChild(view);
       return;
@@ -3585,18 +3593,24 @@ export function createArkszeptPanel(opts) {
     img.alt = "Podgląd obrazu po kompresji";
     view.appendChild(img);
 
-    // meta 1:1 dg L7227-7231 (renderIosPreview): "N linii, ~X s · fmt
-    // maxDim px qQ · W×H[ · skala szarości]" — iosEta ~0.65 s/linia
-    // (pomiar ToS, dg L7157-7159)
+    // meta przez imagePreviewLabel (fala B4, kontrakt): prowizorka
+    // "…WebP 480 px q30 · W×H", final "…AVIF · W×H · jakość Q[ · szarości]"
     const info = doc.createElement("div");
     info.className = "img-info";
-    const fmtName = preview.format === 3 ? "AVIF" : "WebP";
-    info.textContent =
-      preview.lines + " linii, " + iosEta(preview.lines) + " · " +
-      fmtName + " " + preview.maxDim + " px q" + preview.quality +
-      " · " + preview.width + "×" + preview.height +
-      (preview.gray ? " · skala szarości" : "");
+    info.textContent = imagePreviewLabel(preview, preview.lines, iosEta(preview.lines));
     view.appendChild(info);
+
+    // fala B4: notka przetwarzania POD podglądem — prowizorka czeka na
+    // final, re-enkod szarości zostawia stary final z notką kontraktową
+    // (regresja 1.5.12: warunek iosEncoding && !preview wyciszał notkę)
+    if (logic.iosEncoding && logic.iosEncoding()) {
+      const note = doc.createElement("div");
+      note.className = "img-encoding-note";
+      note.textContent = (logic.imageGrayRecalc && logic.imageGrayRecalc())
+        ? IMG_NOTE_GRAY
+        : IMG_NOTE_PROCESSING;
+      view.appendChild(note);
+    }
 
     // A3: grayscale = tanie rungi drabinki; persist per postac w logice.
     // Tekst 1:1 dg L7245 (renderIosPreview)
@@ -3672,7 +3686,11 @@ export function createArkszeptPanel(opts) {
     const sendB = mkBtn("primary", "Wyślij", "Wyślij obraz do rozmówcy", () => {
       void runBusy(() => logic.sendImage(c.name));
     });
-    sendB.disabled = capBytes > 100;
+    // fala B4: wysyłka tylko z GOTOWY (final, nie prowizorka, nie w trakcie
+    // przeliczania) — dymek kontraktowy zamiast milczenia
+    const canSend = logic.imageCanSend ? logic.imageCanSend() : true;
+    sendB.disabled = capBytes > 100 || !canSend;
+    if (!canSend) sendB.title = IMG_NOTE_SEND_WAIT;
     row.appendChild(sendB);
     row.appendChild(mkBtn("", "Anuluj", "Porzuć obraz", () => {
       logic.imageAbort();

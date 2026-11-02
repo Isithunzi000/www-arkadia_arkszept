@@ -35,6 +35,7 @@ FILES = [
     "vos.js",
     "webm.js",
     "ios.js",
+    "ios_state.js",
     "emoji.js",
     "arkszept_codec2.js",
     "arkszept_opus.js",

@@ -73,6 +73,13 @@ import {
   imageFits,
   imageLines,
 } from "./ios.js";
+import {
+  createIosPreviewState,
+  imagePreviewLabel,
+  IMG_NOTE_PROCESSING,
+  IMG_NOTE_GRAY,
+  IMG_NOTE_SEND_WAIT,
+} from "./ios_state.js";
 
 // --- stałe 1:1 z index.ts repo A (bez zmian wartości) ---
 const NAME_RE = /^[A-Za-z]+$/;
@@ -1840,6 +1847,14 @@ export function createArkszeptLogic(deps) {
   // fala 1.5.10 (port dg 4.0.21): stan enkodu/dekodu widoczny w UI od razu
   // — panel renderuje placeholder zamiast milczec od picku do konca pracy
   let iosEncoding = false; // drabinka AVIF/WebP w toku (pick + toggle gray)
+  // fala B4: jawna maszyna stanów podglądu obrazu (ios_state.js, lustro
+  // 1:1 dg) — źródło prawdy; iosPreview/iosEncoding = lustro synchronizowane
+  // po każdej tranzycji (API panelu: imagePreview()/iosEncoding() nie zmieniają się)
+  const iosSt = createIosPreviewState();
+  function iosSyncMirror() {
+    iosPreview = iosSt.preview;
+    iosEncoding = iosSt.encoding;
+  }
   // 7K-B1: średni czas enkodu per format (pomiar w imageProcessFile) —
   // adaptacyjny start drabinki: wolny enkoder (np. WASM na WebKitGTK)
   // nie placi za rungi 1024, które i tak przekroczą budżet czasu UI.
@@ -2584,13 +2599,11 @@ export function createArkszeptLogic(deps) {
   }
 
   function imageAbort() {
-    iosPreview = null;
-    // fala 1.5.10: abort zdejmuje tez stan enkodu (placeholder nie ma
-    // przyciskow, ale flaga mogla zawisac po bledzie sciezki)
-    if (iosEncoding) {
-      iosEncoding = false;
-      emitProcessing();
-    }
+    // fala B4: przez maszynę — stan czysty + bieżący enkod unieważniony
+    const hadAny = !!(iosPreview || iosEncoding);
+    iosSt.clear();
+    iosSyncMirror();
+    if (hadAny) emitProcessing();
   }
 
   // wejście z pliku albo schowka: dekodowanie -> drabinka -> podgląd
@@ -2605,11 +2618,9 @@ export function createArkszeptLogic(deps) {
     // nagrywanie/podglad glosowy przerywamy bez pytania
     if (vosRecording || vosPreview) voiceAbort();
     const rescale = !!(opts && opts.rescale);
-    // fala 1.5.10: przejazd drabinki z toggle'a szarosci ZASTEPUJE zywy
-    // podglad (dg iosReencodeGray L7163-7184) — guard "Zajęte" tylko dla
-    // zwyklego picku; wczesniej toggle wracal z guardu i dzialal dopiero
-    // od nastepnego picku (defekt odnotowany w e2e ladder 02)
-    if (iosPreview && !rescale) return { ok: false, reason: "Zajęte" };
+    // fala B4: guard «Zajęte» wykarczowany — nowy pick ZAWSZE wygrywa
+    // (koniec milczących odrzutów; 1:1 dg iosProcessBytes). Przejazd
+    // rescale z toggle'a szarości = re-enkod przez maszynę ze stanu GOTOWY.
     if (!c.encryptOut) {
       setStatus("Obrazy wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
       return { ok: false, reason: "szyfrowanie wyłączone" };
@@ -2618,9 +2629,16 @@ export function createArkszeptLogic(deps) {
       setStatus("Obrazy niedostępne — brak adaptera obrazowego", "error");
       return { ok: false, reason: "brak adaptera obrazowego" };
     }
-    // fala 1.5.10: stan enkodu od razu po picku/togglu — panel pokazuje
-    // placeholder zamiast milczec do konca drabinki (dg 4.0.21)
-    iosEncoding = true;
+    // fala B4: stan enkodu od razu po picku/togglu (1.5.10) — przez maszynę;
+    // licznik generacji odrzuci sieroty poprzedniej drabinki
+    let gen = 0;
+    if (rescale) {
+      gen = iosSt.beginGrayRecalc();
+      if (!gen) return { ok: false, reason: "brak finalnego podglądu" };
+    } else {
+      gen = iosSt.beginPick();
+    }
+    iosSyncMirror();
     emitProcessing();
     await paintYield(); // placeholder musi zdążyć się namalować przed dekodem
     let decoded;
@@ -2633,7 +2651,8 @@ export function createArkszeptLogic(deps) {
       try {
         decoded = await iosAdapter().decodeImage(bytes);
       } catch (err) {
-        iosEncoding = false;
+        iosSt.fail(gen);
+        iosSyncMirror();
         emitProcessing();
         console.error("arkszept ios decode error:", err);
         setStatus("Format nieobsługiwany — nie da się zdekodować obrazu", "error");
@@ -2654,7 +2673,7 @@ export function createArkszeptLogic(deps) {
       try {
         const quick = await iosAdapter().encodeImage(decoded, 480, 30, IMAGE_FORMAT_WEBP, gray);
         const qScale = Math.min(1, 480 / Math.max(decoded.width, decoded.height));
-        iosPreview = {
+        iosSt.publishProvisional(gen, {
           decoded: decoded,
           encoded: quick,
           format: IMAGE_FORMAT_WEBP,
@@ -2667,7 +2686,8 @@ export function createArkszeptLogic(deps) {
           gray: gray,
           sourceName: name,
           provisional: true,
-        };
+        });
+        iosSyncMirror();
         emitProcessing(); // prowizorka widoczna od razu
       } catch {
         // prowizorka best-effort — brak nie blokuje właściwej drabinki
@@ -2700,16 +2720,16 @@ export function createArkszeptLogic(deps) {
         }
       }
     } catch (err) {
-      iosEncoding = false;
-      if (iosPreview && iosPreview.provisional) iosPreview = null; // 7K-B1
+      iosSt.fail(gen);
+      iosSyncMirror();
       emitProcessing();
       console.error("arkszept ios encode error:", err);
       setStatus("Błąd kompresji obrazu", "error");
       return { ok: false, reason: "błąd kompresji" };
     }
     if (!chosen) {
-      iosEncoding = false;
-      if (iosPreview && iosPreview.provisional) iosPreview = null; // 7K-B1
+      iosSt.fail(gen);
+      iosSyncMirror();
       emitProcessing();
       setStatus(rescale
         ? "W tej skali obraz nie mieści się w limicie linii"
@@ -2717,9 +2737,8 @@ export function createArkszeptLogic(deps) {
       return { ok: false, reason: "za duży obraz" };
     }
     const prev = rescale ? iosPreview : null;
-    iosEncoding = false;
     const scale = Math.min(1, chosen.maxDim / Math.max(decoded.width, decoded.height));
-    iosPreview = {
+    const finalPreview = {
       decoded: decoded,
       encoded: chosen.encoded,
       format: format,
@@ -2733,6 +2752,9 @@ export function createArkszeptLogic(deps) {
       gray: gray,
       sourceName: prev ? prev.sourceName : name,
     };
+    if (rescale) iosSt.publishGray(gen, finalPreview);
+    else iosSt.publishFinal(gen, finalPreview);
+    iosSyncMirror();
     emitProcessing(); // fala 1.5.10: koniec stanu -> pelny podglad
     setStatus("");
     return { ok: true };
@@ -2744,16 +2766,18 @@ export function createArkszeptLogic(deps) {
     const c = contacts.get(hostName);
     if (!c) return { ok: false, failed: [{ name: String(hostName), reason: "brak hosta" }] };
     if (!iosPreview) return { ok: false, failed: [], reason: "brak podglądu" };
-    // 7K-B1: prowizorka WebP (natychmiastowy rung-0) NIE jest do wysłania
-    // — wysyłka dopiero po finalnej drabince (UI blokuje, ale guard
-    // logiczny musi być twardy, bo window między prowizorką a finałem
-    // jest realne).
-    if (iosEncoding) return { ok: false, failed: [], reason: "trwa enkodowanie obrazu" };
+    // fala B4: wysyłka tylko z GOTOWY (final, nie prowizorka, nie w trakcie
+    // przeliczania) — guard logiczny twardy, bo okno między prowizorką a
+    // finałem jest realne; napis 1:1 z dg (kontrakt B4)
+    if (!iosSt.canSend()) return { ok: false, failed: [], reason: IMG_NOTE_SEND_WAIT };
     if (imageCooldownLeft() > 0) {
       setStatus("Kolejny obraz możesz wysłać po zakończeniu odliczania", "info");
       return { ok: false, failed: [], reason: "odliczanie cooldownu" };
     }
-    const p = iosPreview;
+    // fala B4: migawka zamrożona w momencie GOTOWY — to, co pokazano,
+    // idzie na drut (dg sendIosPreview snapshot())
+    const p = iosSt.snapshot();
+    if (!p) return { ok: false, failed: [], reason: IMG_NOTE_SEND_WAIT };
     const capBytes = new TextEncoder().encode(p.caption);
     if (capBytes.length > 100) return { ok: false, failed: [], reason: "podpis za długi" }; // guard przycisku (rp L7037)
     const ttlSec = loadTtlSec(c.name);
@@ -2798,7 +2822,8 @@ export function createArkszeptLogic(deps) {
     }
     appendHistory(c, entry);
     c.unseenCount = 0;
-    iosPreview = null;
+    iosSt.clear();
+    iosSyncMirror();
     // IoS 1-do-1: jedna noga; bearer z kontaktu (telepatia dozwolona, 1f)
     const leg = { name: c.name, status: "pending" };
     // W28 1:1 dg sendIosPreview: bramka form PRZED wysyłką (jak sendVoice
@@ -3294,6 +3319,9 @@ export function createArkszeptLogic(deps) {
     // IoS: tor wysyłki obrazu (W6-krok 1)
     imageProcessFile: imageProcessFile,
     imagePreview: imagePreview,
+    // fala B4: bramka stanu i etykieta kontraktowa dla panelu
+    imageCanSend: function () { return iosSt.canSend(); },
+    imageGrayRecalc: function () { return iosSt.grayRecalc; },
     setImageCaption: setImageCaption,
     imageAbort: imageAbort,
     // fala 1.5.10: stany posrednie enkodu/dekodu dla panelu (placeholdery)

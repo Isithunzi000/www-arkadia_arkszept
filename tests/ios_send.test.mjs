@@ -175,14 +175,23 @@ test("W6.1: enkoder rzuca -> 'Blad kompresji obrazu'", async () => {
   assert.ok(!A.logic.imagePreview());
 });
 
-test("W6.1: zajety podglad — drugi proces odmowiony 'Zajete'", async () => {
-  const { A } = await setupPair();
-  const r1 = await A.logic.imageProcessFile("Boria", JPG, "a.png");
-  assert.equal(r1.ok, true);
+test("B4: drugi pick ZAWSZE wygrywa — koniec milczących odrzutów", async () => {
+  // fala B4 (1:1 dg iosProcessBytes): stara zasada «Zajęte» milcząco
+  // odrzucała pick, gdy poprzednia drabinka jeszcze biegła (RED dg-e2e
+  // run 41439426331: wysłano stary podgląd 480×360 zamiast 96×96).
+  // Teraz: nowy pick unieważnia starą drabinkę (licznik generacji),
+  // a jej spóźniony final ląduje w koszu.
+  const iosA = makeFakeIos({ avifDelay: 60, size: 300 });
+  const { A } = await setupPair({ ios: iosA });
+  const p1 = A.logic.imageProcessFile("Boria", JPG, "a.png");
+  await tick(); // pierwsza drabinka w toku
   const r2 = await A.logic.imageProcessFile("Boria", JPG, "b.png");
-  assert.equal(r2.ok, false);
-  assert.match(r2.reason, /Zajęte/);
-  assert.ok(A.logic.imagePreview(), "pierwszy podgląd nietknięty");
+  assert.equal(r2.ok, true, "drugi pick przyjęty, nie odrzucony");
+  await p1;
+  const pv = A.logic.imagePreview();
+  assert.ok(pv, "podgląd istnieje");
+  assert.equal(pv.sourceName, "b.png", "widoczny podgląd drugiego picku");
+  assert.notEqual(pv.provisional, true, "final drugiej drabinki (sierota pierwszej w koszu)");
 });
 
 test("W6.1: caption >100 B — sendImage odmowa bez ramki", async () => {
@@ -302,7 +311,8 @@ test("7K-B1: sendImage odrzucony podczas enkodu — prowizorka nie do wysłania"
   const sentBefore = A.sent.length;
   const r = await A.logic.sendImage("Boria");
   assert.equal(r.ok, false);
-  assert.match(r.reason, /enkod/i, "odmowa: trwa enkodowanie");
+  // fala B4: napis kontraktowy 1:1 z dg (IMG_NOTE_SEND_WAIT)
+  assert.match(r.reason, /Poczekaj na obraz pełnej jakości/, "odmowa: trwa przetwarzanie");
   assert.equal(A.sent.length, sentBefore, "zero linii podczas enkodu");
   await pending;
 });
