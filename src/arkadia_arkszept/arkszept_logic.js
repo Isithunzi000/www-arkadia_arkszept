@@ -1840,6 +1840,10 @@ export function createArkszeptLogic(deps) {
   // fala 1.5.10 (port dg 4.0.21): stan enkodu/dekodu widoczny w UI od razu
   // — panel renderuje placeholder zamiast milczec od picku do konca pracy
   let iosEncoding = false; // drabinka AVIF/WebP w toku (pick + toggle gray)
+  // 7K-B1: średni czas enkodu per format (pomiar w imageProcessFile) —
+  // adaptacyjny start drabinki: wolny enkoder (np. WASM na WebKitGTK)
+  // nie placi za rungi 1024, które i tak przekroczą budżet czasu UI.
+  const iosSpeed = { 0: { avg: 0, n: 0 }, 3: { avg: 0, n: 0 } };
   let vosProcessingFile = false; // dekod/trim/enkod pliku audio w toku
 
   let vosRecording = null; // { mode: "solo"|"multi", timer }
@@ -2640,7 +2644,43 @@ export function createArkszeptLogic(deps) {
     const format = (c.machine.peerCaps & 4) !== 0 ? IMAGE_FORMAT_AVIF : IMAGE_FORMAT_WEBP;
     // A3 (1a): skala szarości wg persistu per postać; drabinka .gray/.color
     const gray = loadIosGray();
-    const presets = IOS_PRESETS[format === IMAGE_FORMAT_AVIF ? "avif" : "webp"][gray ? "gray" : "color"];
+    const allPresets = IOS_PRESETS[format === IMAGE_FORMAT_AVIF ? "avif" : "webp"][gray ? "gray" : "color"];
+    // 7K-B1: natychmiastowy pierwszy rung — zanim wystartuje drabinka
+    // AVIF (ravif WASM = sekundy blokady main thread, szczególnie
+    // WebKitGTK), publikujemy natywny WebP (canvas.toBlob, ~0,1 s) jako
+    // PROWIZORKĘ. Szczera etykieta: format=WebP + provisional=true;
+    // wysyłka zablokowana guardem iosEncoding do końca enkodu.
+    if (format === IMAGE_FORMAT_AVIF && !rescale) {
+      try {
+        const quick = await iosAdapter().encodeImage(decoded, 480, 30, IMAGE_FORMAT_WEBP, gray);
+        const qScale = Math.min(1, 480 / Math.max(decoded.width, decoded.height));
+        iosPreview = {
+          decoded: decoded,
+          encoded: quick,
+          format: IMAGE_FORMAT_WEBP,
+          width: Math.max(1, Math.round(decoded.width * qScale)),
+          height: Math.max(1, Math.round(decoded.height * qScale)),
+          quality: 30,
+          maxDim: 480,
+          caption: "",
+          lines: imageLines(25 + 8 + quick.length),
+          gray: gray,
+          sourceName: name,
+          provisional: true,
+        };
+        emitProcessing(); // prowizorka widoczna od razu
+      } catch {
+        // prowizorka best-effort — brak nie blokuje właściwej drabinki
+      }
+    }
+    // 7K-B1: adaptacyjny start — wolny enkoder (avg > 1200 ms) pomija
+    // rungi > 640 px; pierwszy pomiar zawsze od pełnej drabinki.
+    let presets = allPresets;
+    const speed = iosSpeed[format];
+    if (speed && speed.n > 0 && speed.avg > 1200) {
+      const idx = allPresets.findIndex(([md]) => md <= 640);
+      if (idx > 0) presets = allPresets.slice(idx);
+    }
     const capLen = 0; // caption dopiero w podglądzie; budżet liczony z zapasem
     const teleCap = bearerOf(c) === "telepatia"; // 1f: cap 2 linie
     let chosen = null;
@@ -2648,7 +2688,11 @@ export function createArkszeptLogic(deps) {
       for (const [maxDim, quality] of presets) {
         // oddech między rungami: stan widoczny, wątek nie zamrożony
         await paintYield();
+        const t0 = Date.now();
         const encoded = await iosAdapter().encodeImage(decoded, maxDim, quality, format, gray);
+        const dt = Date.now() - t0;
+        speed.avg = (speed.avg * speed.n + dt) / (speed.n + 1);
+        speed.n += 1;
         // I1: budżet = frame 25 B + nagłówek + caption + bytes <= 6 linii
         if (imageFits(25 + 8 + capLen + encoded.length) && (!teleCap || imageLines(25 + 8 + capLen + encoded.length) <= TELEPATHY_MAX_LINES)) {
           chosen = { encoded: encoded, maxDim: maxDim, quality: quality };
@@ -2657,6 +2701,7 @@ export function createArkszeptLogic(deps) {
       }
     } catch (err) {
       iosEncoding = false;
+      if (iosPreview && iosPreview.provisional) iosPreview = null; // 7K-B1
       emitProcessing();
       console.error("arkszept ios encode error:", err);
       setStatus("Błąd kompresji obrazu", "error");
@@ -2664,6 +2709,7 @@ export function createArkszeptLogic(deps) {
     }
     if (!chosen) {
       iosEncoding = false;
+      if (iosPreview && iosPreview.provisional) iosPreview = null; // 7K-B1
       emitProcessing();
       setStatus(rescale
         ? "W tej skali obraz nie mieści się w limicie linii"
@@ -2698,6 +2744,11 @@ export function createArkszeptLogic(deps) {
     const c = contacts.get(hostName);
     if (!c) return { ok: false, failed: [{ name: String(hostName), reason: "brak hosta" }] };
     if (!iosPreview) return { ok: false, failed: [], reason: "brak podglądu" };
+    // 7K-B1: prowizorka WebP (natychmiastowy rung-0) NIE jest do wysłania
+    // — wysyłka dopiero po finalnej drabince (UI blokuje, ale guard
+    // logiczny musi być twardy, bo window między prowizorką a finałem
+    // jest realne).
+    if (iosEncoding) return { ok: false, failed: [], reason: "trwa enkodowanie obrazu" };
     if (imageCooldownLeft() > 0) {
       setStatus("Kolejny obraz możesz wysłać po zakończeniu odliczania", "info");
       return { ok: false, failed: [], reason: "odliczanie cooldownu" };

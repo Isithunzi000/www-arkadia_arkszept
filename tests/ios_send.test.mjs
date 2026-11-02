@@ -25,6 +25,9 @@ function makeFakeIos(opts = {}) {
     async encodeImage(d, maxDim, quality, format, gray) {
       this.encodings.push({ maxDim, quality, format, gray });
       if (opts.encodeThrows) throw new Error("fake: blad enkodera");
+      // 7K-B1: opóźnienie zależne od formatu (symulacja wolnego ravif AVIF)
+      const delay = format === 3 ? (opts.avifDelay ?? 0) : (opts.webpDelay ?? 0);
+      if (delay) await new Promise((r) => setTimeout(r, delay));
       const size = opts.sizes ? opts.sizes.shift() : (opts.size ?? 400);
       return new Uint8Array(size).fill(0xa5);
     },
@@ -94,8 +97,11 @@ test("W6.1: E2E — procesuj -> podglad AVIF (caps bit2), wyslij -> ramka IMAGE,
   assert.equal(preview.quality, 40);
   assert.equal(preview.width, 800, "skala z maxDim (800<=1024 bez zmian)");
   assert.equal(preview.height, 600);
-  assert.equal(iosA.encodings.length, 1, "jeden enkod (pierwszy rung mieści się)");
-  assert.equal(iosA.encodings[0].format, 3);
+  // 7K-B1: prowizorka WebP rung-0 (natywny, ~0,1 s) + pierwszy rung AVIF
+  assert.equal(iosA.encodings.length, 2, "prowizorka + pierwszy rung AVIF");
+  assert.equal(iosA.encodings[0].format, 0, "rung-0 = WebP 480 (prowizorka)");
+  assert.equal(iosA.encodings[0].maxDim, 480);
+  assert.equal(iosA.encodings[1].format, 3);
   // caption + wysyłka
   A.logic.setImageCaption("zachodnia brama");
   const sentBefore = A.sent.length;
@@ -156,7 +162,9 @@ test("W6.1: drabinka nie miesci sie w 6 liniach — 'Obraz jest za duży'", asyn
   assert.equal(r.ok, false);
   assert.match(lastStatus(statuses), /Obraz jest za duży — nie mieści się w limicie nawet po kompresji/);
   assert.ok(!A.logic.imagePreview());
-  assert.equal(iosA.encodings.length, 10, "wszystkie rungi AVIF color przemierzone");
+  // 7K-B1: prowizorka WebP rung-0 też rejestrowana w fake (best-effort, nie zmienia werdyktu)
+  assert.equal(iosA.encodings.filter((e) => e.format === 0).length, 1, "prowizorka WebP enkodowana");
+  assert.equal(iosA.encodings.filter((e) => e.format === 3).length, 10, "wszystkie rungi AVIF color przemierzone");
 });
 
 test("W6.1: enkoder rzuca -> 'Blad kompresji obrazu'", async () => {
@@ -259,4 +267,57 @@ test("W6.1: imageAbort zwalnia podglad bez wysylki", async () => {
   assert.ok(!A.logic.imagePreview(), "podgląd zwolniony");
   assert.equal(A.sent.length, sentAfterPair, "nic nowego na drucie");
   assert.equal(A.logic.getContact("Boria").history.filter((e) => e.dir === "out").length, 0, "zero wpisów out");
+});
+
+// ---------------------------------------------------------------------------
+// 7K-B1 (fala B): progressive preview — natychmiastowy WebP rung-0,
+// twardy guard wysyłki podczas enkodu, adaptacyjny start drabinki.
+// RED: stara logika publikuje podgląd dopiero po całej drabince (brak
+// prowizorki), sendImage nie zna stanu iosEncoding, drabinka zawsze
+// startuje od runga 1024.
+// ---------------------------------------------------------------------------
+
+test("7K-B1: AVIF — natychmiastowy WebP rung-0 publikuje prowizorkę przed końcem enkodu", async () => {
+  const iosA = makeFakeIos({ avifDelay: 150, size: 300 });
+  const { A } = await setupPair({ ios: iosA });
+  const pending = A.logic.imageProcessFile("Boria", JPG, "foto.jpg");
+  await tick(); // webp rung-0 (natywny) powinien już być, AVIF wisi 150 ms
+  const prov = A.logic.imagePreview();
+  assert.ok(prov, "prowizorka widoczna DURING enkodu");
+  assert.equal(prov.provisional, true, "flaga prowizorki");
+  assert.equal(prov.format, 0, "prowizorka = WebP (szczera etykieta MIME)");
+  const r = await pending;
+  assert.equal(r.ok, true);
+  const final = A.logic.imagePreview();
+  assert.ok(final, "finalny podgląd");
+  assert.notEqual(final.provisional, true, "final bez flagi prowizorki");
+  assert.equal(final.format, 3, "final = AVIF (caps bit2)");
+});
+
+test("7K-B1: sendImage odrzucony podczas enkodu — prowizorka nie do wysłania", async () => {
+  const iosA = makeFakeIos({ avifDelay: 200, size: 300 });
+  const { A } = await setupPair({ ios: iosA });
+  const pending = A.logic.imageProcessFile("Boria", JPG, "foto.jpg");
+  await tick(); // prowizorka, enkod w toku
+  const sentBefore = A.sent.length;
+  const r = await A.logic.sendImage("Boria");
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /enkod/i, "odmowa: trwa enkodowanie");
+  assert.equal(A.sent.length, sentBefore, "zero linii podczas enkodu");
+  await pending;
+});
+
+test("7K-B1: adaptacyjny start drabinki — wolny enkoder skacze do maxDim <= 640", async () => {
+  const iosA = makeFakeIos({ avifDelay: 1300, size: 300 });
+  const { A } = await setupPair({ ios: iosA });
+  await A.logic.imageProcessFile("Boria", JPG, "a.jpg");
+  const firstAvif = iosA.encodings.filter((e) => e.format === 3);
+  assert.equal(firstAvif[0].maxDim, 1024, "pierwszy obraz zawsze od runga 1024 (pomiar)");
+  const n0 = iosA.encodings.length; // snapshot po 1. wywołaniu — filtr poniżej dotyczy tylko 2.
+  await A.logic.imageAbort();
+  await A.logic.imageProcessFile("Boria", JPG, "b.jpg");
+  const second = iosA.encodings.slice(n0).filter((e) => e.format === 3);
+  assert.ok(second.length >= 1);
+  assert.ok(second[0].maxDim <= 640,
+    "drugi obraz startuje adaptacyjnie (avg > 1200 ms): " + second[0].maxDim);
 });

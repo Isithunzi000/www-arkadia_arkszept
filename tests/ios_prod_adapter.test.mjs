@@ -18,8 +18,15 @@
 // deterministyczny.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createArkszeptLogic } from "../src/arkadia_arkszept/arkszept_logic.js";
 import { createWebIosAdapter } from "../src/arkadia_arkszept/arkszept_ios.js";
+// 7K-B1: referencja do PRAWDZIWEGO ravif po stronie "worker-side" mocka —
+// fake Worker enkoduje tym samym WASM co produkcja, wiec bitstream
+// worker-vs-main-thread musi byc bajt-identyczny (determinizm ravif)
+import createAvifEncRef from "../src/arkadia_arkszept/avif_enc.js";
+import { AVIF_WASM_B64 } from "../src/arkadia_arkszept/avif_wasm.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
 const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
@@ -59,7 +66,9 @@ function installGlobals() {
   URL.createObjectURL = (blob) => {
     const k = env.kit;
     k.objectUrlBlobs.push(blob);
-    return "node-blob://ios-" + ++k.urlCounter;
+    const u = "node-blob://ios-" + ++k.urlCounter;
+    k.blobByUrl[u] = blob;
+    return u;
   };
 }
 function restoreGlobals() {
@@ -74,6 +83,92 @@ function restoreGlobals() {
 installGlobals();
 after(() => restoreGlobals());
 function useKit(kit) { env.kit = kit; }
+
+// ---------------- mock Workera (7K-B1) ----------------
+// FakeWorker emuluje semantyke classic workera z Blob URL: adapter buduje
+// zrodlo z POBRANEGO tekstu glue (fetch z dysku — realny plik), wiec test
+// widzi dokladnie to, co trafiloby do przegladarki. Strona "worker-side"
+// enkoduje PRAWDZIWYM ravif (ten sam bundel co main-thread), wiec asercja
+// bajt-parzystosci z referencja main-thread jest w 100% uczciwa.
+const hadWorker = "Worker" in globalThis;
+const hadFetch = "fetch" in globalThis;
+const origWorker = globalThis.Worker;
+const origFetch = globalThis.fetch;
+function restoreWorkerFetch() {
+  if (hadWorker) globalThis.Worker = origWorker;
+  else delete globalThis.Worker;
+  if (hadFetch) globalThis.fetch = origFetch;
+  else delete globalThis.fetch;
+}
+after(() => restoreWorkerFetch());
+
+function wasmFromB64Ref(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function installWorkerMock(opts = {}) {
+  const calls = { fetches: [], messages: [], workerSource: null, sourceSettled: null };
+  calls.sourceSettled = new Promise((resolve) => { calls.__resolveSource = resolve; });
+  globalThis.Worker = class FakeWorker {
+    constructor(url) {
+      const blob = env.kit.blobByUrl[url];
+      if (!blob) throw new Error("fake worker: nieznany blob URL " + url);
+      blob.text().then((t) => { calls.workerSource = t; calls.__resolveSource(t); });
+      this.onmessage = null;
+      this.onerror = null;
+      // asynchroniczny dispatch jak w prawdziwym workerze
+      setTimeout(() => {}, 0);
+    }
+    postMessage(msg, transfer) {
+      calls.messages.push({ msg, transfer: transfer || null });
+      setTimeout(() => { this.__dispatch(msg); }, 0);
+    }
+    async __dispatch(msg) {
+      const emit = (m) => this.onmessage && this.onmessage({ data: m });
+      try {
+        if (msg.type === "init") {
+          if (opts.initFails) {
+            emit({ type: "error", id: "__init__", message: "fake: init padl" });
+            return;
+          }
+          const M = await createAvifEncRef({
+            wasmBinary: new Uint8Array(msg.wasm), locateFile: (p) => p,
+          });
+          this.__enc = M.encode;
+          emit({ type: "ready" });
+        } else if (msg.type === "encode") {
+          if (opts.encodeFails) {
+            emit({ type: "error", id: msg.id, message: "fake: encode padl" });
+            return;
+          }
+          const out = this.__enc(new Uint8Array(msg.rgba), msg.w, msg.h, msg.opts);
+          if (!out) throw new Error("fake: encode null");
+          const buf = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
+          emit({ type: "encoded", id: msg.id, buf });
+        }
+      } catch (e) {
+        emit({ type: "error", id: msg.id, message: String((e && e.message) || e) });
+      }
+    }
+  };
+  globalThis.fetch = async (url) => {
+    calls.fetches.push(String(url));
+    // realny glue z dysku — adapter ma szanse wykonac PRAWDZIWA transformacje
+    const txt = readFileSync(fileURLToPath(url), "utf8");
+    return { text: async () => txt };
+  };
+  return calls;
+}
+
+const AVIF_OPTS_Q40 = {
+  quality: 40, qualityAlpha: 40, denoiseLevel: 0,
+  tileRowsLog2: 0, tileColsLog2: 0, speed: 8,
+  subsample: 1, chromaDeltaQ: false, sharpness: 0,
+  enableSharpYUV: false, tune: 0, bitDepth: 8,
+};
 
 // deterministyczny gradient RGBA (gladki — dobrze sie kompresuje AVIF)
 function gradient(w, h) {
@@ -125,6 +220,7 @@ function makeImageKit(opts = {}) {
     webpBytes: opts.webpBytes || null, // skryptowane bajty z canvas.toBlob
     pixelGen: opts.pixelGen || null, // (w,h)=>Uint8ClampedArray zamiast gradientu
     canvases: [], bitmaps: [], objectUrlBlobs: [], toBlobCalls: [],
+    blobByUrl: {}, // 7K-B1: mapa blob URL -> Blob (lookup po stronie mock Workera)
     urlCounter: 0,
   };
 
@@ -493,4 +589,100 @@ test("drabinka AVIF: obraz za ciezki zjezdza przez wszystkie 10 szczebli do 480q
   assert.ok(bEntry, "wpis obrazu u B");
   assert.ok(bytesEqual(bEntry.image.bytes, pv.encoded),
     "bajty u B === bajty ze szczebla 480q20");
+});
+
+// ---------------- 7K-B1: ravif AVIF w Web Workerze ----------------
+
+test("7K-B1: AVIF enkodowany w Workerze — init/encode protokol, transformacja glue ESM->classic, bajt-parzystosc z main-thread", async () => {
+  const calls = installWorkerMock();
+  const { A } = await setupPair({ kit: { dims: { width: 300, height: 150 } } });
+
+  const r = await A.logic.imageProcessFile("Boria", secretFile().bytes, "fota.png");
+  assert.equal(r.ok, true, "imageProcessFile ok przez worker");
+  const pv = A.logic.imagePreview();
+  assert.ok(pv, "podglad po enkodzie workerem");
+  assert.equal(pv.format, 3, "AVIF");
+  const magic = latin1(pv.encoded.slice(0, 16));
+  assert.ok(magic.includes("ftypavif"), `realny AVIF, magic: ${magic}`);
+
+  // adapter pobral PRZEZ fetch tekst glue i zbudowal Blob URL workera
+  assert.ok(calls.fetches.some((u) => u.endsWith("avif_enc.js")),
+    "fetch glue avif_enc.js: " + calls.fetches.join(","));
+  await calls.sourceSettled;
+  const src = calls.workerSource;
+  assert.ok(src.includes("arkszept avif worker dispatch"),
+    "zrodlo workera = glue + dispatch");
+  assert.ok(!src.includes("export default Module;"),
+    "strip eksportu ESM (classic worker)");
+  assert.ok(!src.includes("import.meta"),
+    "import.meta zastapione self.location.href (classic worker)");
+
+  // protokol: init z transferem WASM, potem encode z transferem RGBA
+  const initMsg = calls.messages.find((m) => m.msg.type === "init");
+  assert.ok(initMsg, "wiadomosc init");
+  assert.ok(initMsg.transfer && initMsg.transfer.includes(initMsg.msg.wasm),
+    "wasm przekazany transferem (zero-copy)");
+  const encMsgs = calls.messages.filter((m) => m.msg.type === "encode");
+  assert.ok(encMsgs.length >= 1, "co najmniej jeden enkod przez workera");
+  for (const m of encMsgs) {
+    assert.equal(m.msg.w * m.msg.h * 4, m.msg.rgba.byteLength, "RGBA 4 bajty/px");
+    assert.ok(m.transfer && m.transfer.includes(m.msg.rgba),
+      "RGBA przekazane transferem");
+    assert.equal(m.msg.opts.speed, 8, "ravif speed 8 w workerze");
+  }
+
+  // bajt-parzystosc z main-thread: ten sam bundel, te same pixele+opts
+  const M = await createAvifEncRef({
+    wasmBinary: wasmFromB64Ref(AVIF_WASM_B64), locateFile: (p) => p,
+  });
+  const ref = M.encode(new Uint8Array(gradient(300, 150).buffer), 300, 150, AVIF_OPTS_Q40);
+  assert.ok(bytesEqual(pv.encoded, ref),
+    `worker bitstream === main-thread (${pv.encoded.length} B vs ${ref.length} B)`);
+});
+
+test("7K-B1: worker init pada -> plan B main-thread, wynik identyczny jak bez workera", async () => {
+  const calls = installWorkerMock({ initFails: true });
+  const { A } = await setupPair({ kit: { dims: { width: 300, height: 150 } } });
+
+  const r = await A.logic.imageProcessFile("Boria", secretFile().bytes, "fota.png");
+  assert.equal(r.ok, true, "fallback main-thread daje ok");
+  const pv = A.logic.imagePreview();
+  assert.ok(pv, "podglad po fallbacku");
+  assert.equal(pv.format, 3, "AVIF (nie prowizorka WebP)");
+  const magic = latin1(pv.encoded.slice(0, 16));
+  assert.ok(magic.includes("ftypavif"), "realny AVIF z fallbacku: " + magic);
+
+  const M = await createAvifEncRef({
+    wasmBinary: wasmFromB64Ref(AVIF_WASM_B64), locateFile: (p) => p,
+  });
+  const ref = M.encode(new Uint8Array(gradient(300, 150).buffer), 300, 150, AVIF_OPTS_Q40);
+  assert.ok(bytesEqual(pv.encoded, ref), "fallback === referencja main-thread");
+  // init faktycznie probowany (worker byl, zmarl w init) — encode NIE poszedl workera
+  assert.ok(calls.messages.some((m) => m.msg.type === "init"), "init wyslany");
+  assert.ok(!calls.messages.some((m) => m.msg.type === "encoded"),
+    "zero encoded z workera — padl w init");
+});
+
+test("7K-B1: worker pada MID-ENCODE -> plan B main-thread, obraz dostarczalny", async () => {
+  const calls = installWorkerMock({ encodeFails: true });
+  const { A, B } = await setupPair({ kit: { dims: { width: 300, height: 150 } } });
+
+  const r = await A.logic.imageProcessFile("Boria", secretFile().bytes, "fota.png");
+  assert.equal(r.ok, true, "mid-encode error zjedzony, fallback daje ok");
+  const pv = A.logic.imagePreview();
+  assert.ok(pv, "podglad po fallbacku mid-encode");
+  assert.equal(pv.format, 3, "AVIF");
+  const magic = latin1(pv.encoded.slice(0, 16));
+  assert.ok(magic.includes("ftypavif"), "realny AVIF z fallbacku: " + magic);
+  // init przeszedl (ready), encode dostal error z workera — fallback zrealizowany
+  assert.ok(calls.messages.some((m) => m.msg.type === "init"), "init wyslany");
+  assert.ok(calls.messages.some((m) => m.msg.type === "encode"), "encode do workera wyslany");
+
+  // koniec-lanca: wysylka dziala (fallback daje pelnowartosciowy podglad)
+  clearIosCooldown(A);
+  A.logic.setImageCaption("brama");
+  const wires = await sendAndDeliverImage(A, B);
+  assert.ok(wires.length >= 1, "obraz z fallbacku idzie na drut");
+  assert.ok(bytesEqual(lastImageEntry(B).image.bytes, pv.encoded),
+    "bajty u B === bajty z fallbacku");
 });
