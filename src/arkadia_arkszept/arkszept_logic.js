@@ -2633,8 +2633,14 @@ export function createArkszeptLogic(deps) {
     // licznik generacji odrzuci sieroty poprzedniej drabinki
     let gen = 0;
     if (rescale) {
-      gen = iosSt.beginGrayRecalc();
-      if (!gen) return { ok: false, reason: "brak finalnego podglądu" };
+      // fala B5: cel = zapisana preferencja (handler panelu zapisuje przed
+      // wywołaniem); ten sam cel w toku = no-op maszyny — stan żyje w
+      // maszynie, nic nie ruszamy (inaczej każdy klik restartował enkod)
+      gen = iosSt.beginGrayRecalc(loadIosGray());
+      if (!gen) {
+        if (iosSt.grayRecalc) return { ok: true };
+        return { ok: false, reason: "brak finalnego podglądu" };
+      }
     } else {
       gen = iosSt.beginPick();
     }
