@@ -2743,6 +2743,13 @@ export function createArkszeptLogic(deps) {
       return { ok: false, reason: "za duży obraz" };
     }
     const prev = rescale ? iosPreview : null;
+    // fala B6: final świeżego picku przejmuje podpis z prowizorki tej samej
+    // generacji — na wolnej drabince AVIF użytkownik wpisuje podpis na
+    // prowizorce, a final z pustym captionem ją nadpisywał i kasował tekst
+    // (RED: e2e image 03, lane firefox×firefox CI run 41562347927).
+    const liveProv = !rescale && iosPreview && iosPreview.provisional
+      ? iosPreview
+      : null;
     const scale = Math.min(1, chosen.maxDim / Math.max(decoded.width, decoded.height));
     const finalPreview = {
       decoded: decoded,
@@ -2752,8 +2759,9 @@ export function createArkszeptLogic(deps) {
       height: Math.max(1, Math.round(decoded.height * scale)),
       quality: chosen.quality,
       maxDim: chosen.maxDim,
-      // re-enkod z toggle'a zachowuje podpis i zrodlo (1:1 dg: {...p})
-      caption: prev ? prev.caption : "",
+      // re-enkod z toggle'a zachowuje podpis i zrodlo (1:1 dg: {...p});
+      // świeży pick zachowuje podpis wpisany na prowizorce (B6 wyżej)
+      caption: prev ? prev.caption : (liveProv ? liveProv.caption : ""),
       lines: imageLines(25 + 8 + capLen + chosen.encoded.length),
       gray: gray,
       sourceName: prev ? prev.sourceName : name,

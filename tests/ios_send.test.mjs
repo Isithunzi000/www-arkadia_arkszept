@@ -194,6 +194,31 @@ test("B4: drugi pick ZAWSZE wygrywa — koniec milczących odrzutów", async () 
   assert.notEqual(pv.provisional, true, "final drugiej drabinki (sierota pierwszej w koszu)");
 });
 
+test("B6: podpis wpisany na prowizorce przetrwa final wolnej drabinki AVIF", async () => {
+  // fala B6 (RED: e2e image 03, lane firefox×firefox CI run 41562347927):
+  // final publikowany z caption: "" nadpisywał prowizorkę — podpis wpisany
+  // w trakcie enkodu znikał z pola (0/100 B), Wyślij wracał enabled.
+  // Fix: final przejmuje caption prowizorki bieżącej generacji (1:1 dg
+  // iosProcessBytes — tam ta sama konstrukcja).
+  const { A } = await setupPair({ ios: makeFakeIos({ avifDelay: 150, size: 300 }) });
+  const p = A.logic.imageProcessFile("Boria", JPG, "wolny.png");
+  // prowizorka WebP rung-0 leci bez opóźnienia — czekamy na nią przed
+  // końcem drabinki AVIF (avifDelay symuluje wolny ravif)
+  let prov = null;
+  for (let i = 0; i < 200 && !prov; i++) {
+    const pv = A.logic.imagePreview();
+    if (pv && pv.provisional) prov = pv;
+    else await tick();
+  }
+  assert.ok(prov, "prowizorka widoczna przed końcem drabinki");
+  A.logic.setImageCaption("wpisane w trakcie enkodu");
+  const r = await p;
+  assert.equal(r.ok, true, "procesowanie ok");
+  const pv = A.logic.imagePreview();
+  assert.ok(pv && !pv.provisional, "final po zakończeniu drabinki");
+  assert.equal(pv.caption, "wpisane w trakcie enkodu", "podpis przetrwał final");
+});
+
 test("W6.1: caption >100 B — sendImage odmowa bez ramki", async () => {
   const { A, statuses } = await setupPair();
   await A.logic.imageProcessFile("Boria", JPG, "a.png");
