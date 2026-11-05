@@ -32,3 +32,8 @@ jobs:
 
       - name: Run tests (node:test)
         run: node --test tests/*.test.mjs
+
+      - name: Straznik komunikatu commita
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: node --test tests/commit_msg.test.mjs
