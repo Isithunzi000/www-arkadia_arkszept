@@ -539,10 +539,14 @@ export function createArkszeptLogic(deps) {
       }
       if (meta.kind === "mc-del-leg") {
         // C2: echo DELETE nogi = odbiorca dostał zadanie kasowania
-        mcDelLegDelivered(meta);
-        // nadpisujemy ewentualny wcześniejszy błąd ("Niedoręczono
-        // usunięcie do X") czystym sukcesem po ponowieniu
-        setStatus("Usunięto u " + (meta.contactName || "?") + " — dostarczono do serwera", "success");
+        const completed = mcDelLegDelivered(meta);
+        // fala B: sukces komunikujemy tylko przy domkniętym wpisie
+        // grupowym albo świadomym kasowaniu pojedynczej nogi
+        // (announce); sukces jednej nogi przy niedomkniętym wpisie
+        // nigdy nie zasłania błędu transportu innej nogi
+        if (completed || meta.announce) {
+          setStatus("Usunięto u " + (meta.contactName || "?") + " — dostarczono do serwera", "success");
+        }
         if (meta.resolve) meta.resolve(true);
       } else if (meta.kind === "del") {
         const host = meta.contactName ? contacts.get(meta.contactName) : null;
@@ -2932,7 +2936,7 @@ export function createArkszeptLogic(deps) {
   // nogi (C1). Sukces = echo ramki (onDelivered mc-del-leg): noga oznaczona
   // "usunięto u odbiorcy"; wpis kasuje dopiero mcDeleteAll, gdy wszystkie
   // dostarczone nogi oznaczono.
-  async function mcDeleteLeg(host, entry, leg) {
+  async function mcDeleteLeg(host, entry, leg, announce = true) {
     if (leg.counter === undefined || leg.deleted) return false;
     const rc = contacts.get(leg.name);
     if (!rc || !rc.machine.session.active) return false;
@@ -2953,7 +2957,8 @@ export function createArkszeptLogic(deps) {
         };
         controlEcho.register(ctlKey(msgId), {
           kind: "mc-del-leg", contactName: rc.name,
-          hostName: host.name, entry: entry, leg: leg, resolve: finish,
+          hostName: host.name, entry: entry, leg: leg,
+          announce: announce, resolve: finish,
         });
         lastSentAt = now();
         lastSentRef = {
@@ -2981,22 +2986,30 @@ export function createArkszeptLogic(deps) {
     if (!host || !entry.recipients) return;
     for (const leg of entry.recipients) {
       if (leg.status !== "delivered" || leg.deleted || leg.counter === undefined) continue;
-      await mcDeleteLeg(host, entry, leg);
+      // fala B: "Usuń u wszystkich" nie ogłasza sukcesu per noga —
+      // komunikat końcowy dopiero przy domkniętym wpisie; błąd jednej
+      // nogi ma pierwszeństwo przed sukcesem innej
+      await mcDeleteLeg(host, entry, leg, false);
     }
   }
 
   // C2: po echu DELETE nogi — oznacz noga; jeśli wszystkie dostarczone
   // nogi wpisu grupowego oznaczono, wpis znika lokalnie (razem ze statusem)
   function mcDelLegDelivered(meta) {
-    if (!meta.leg || !meta.entry) return;
+    if (!meta.leg || !meta.entry) return false;
     meta.leg.deleted = true;
     mcAggregate(meta.entry);
     const legs = meta.entry.recipients || [];
-    if (legs.every((l) => l.deleted || l.status !== "delivered")) {
+    // fala B: domknięty = wszystkie dostarczone nogi oznaczone — wynik
+    // decyduje, czy echo nogi wolno komunikować jako sukces (pierwszeństwo
+    // błędu innej nogi)
+    const completed = legs.every((l) => l.deleted || l.status !== "delivered");
+    if (completed) {
       const host = meta.hostName ? contacts.get(meta.hostName) : null;
       if (host) removeEntry(host, meta.entry);
     }
     emitHistory(meta.hostName || (meta.entry && meta.viewName) || "");
+    return completed;
   }
 
   // --- TTL (F9) ---
@@ -3036,6 +3049,9 @@ export function createArkszeptLogic(deps) {
   async function sendReaction(name, entry, emojiId) {
     const c = typeof name === "string" ? contacts.get(name) : name;
     if (!c || entry.counter === undefined) return false;
+    // fala B: bramka jak dla każdej kontrolki (transport = bearerOf);
+    // bez niej brak wymaganej formy wypuszczał na drut niezłożoną komendę
+    if (!gateForms(c, bearerOf(c), "reakcja")) return false;
     toggleReactionLocal(entry, emojiId, "ja");
     emitHistory(c.name);
     let sealed;

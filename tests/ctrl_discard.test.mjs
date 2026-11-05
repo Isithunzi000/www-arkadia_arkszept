@@ -91,13 +91,17 @@ test('CTRL_ERROR_MSGS zawiera statusy dla resetu i reakcji', () => {
 });
 
 // D4: po udanym kasowaniu nogi multicastu ma być status sukcesu,
-// nie wiszący wcześniejszy błąd
+// nie wiszący wcześniejszy błąd. Fala B: sukces warunkowy — dopiero
+// przy domkniętym wpisie grupowym albo świadomym kasowaniu pojedynczej
+// nogi (announce); sukces jednej nogi nie zasłania błędu innej.
 test('onDelivered mc-del-leg nadpisuje wcześniejszy błąd sukcesem', () => {
   const i = SRC.indexOf('meta.kind === "mc-del-leg"');
   assert.ok(i >= 0, 'brak gałęzi mc-del-leg w controlEcho');
-  const body = SRC.slice(i, i + 400);
+  const body = SRC.slice(i, i + 800);
   assert.ok(body.includes('setStatus('), 'onDelivered mc-del-leg bez statusu sukcesu');
   assert.ok(body.includes('"success"'), 'onDelivered mc-del-leg bez statusu success');
+  assert.ok(body.includes('completed || meta.announce'),
+    'onDelivered mc-del-leg bez warunku pierwszeństwa błędu');
 });
 
 // D3: komentarze nieprawdziwe o stałym msgId AAA dla DELETE
