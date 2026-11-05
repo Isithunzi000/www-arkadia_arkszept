@@ -90,6 +90,16 @@ test('CTRL_ERROR_MSGS zawiera statusy dla resetu i reakcji', () => {
   assert.ok(decl.includes('"react"'), 'CTRL_ERROR_MSGS bez statusu dla reakcji');
 });
 
+// D4: po udanym kasowaniu nogi multicastu ma być status sukcesu,
+// nie wiszący wcześniejszy błąd
+test('onDelivered mc-del-leg nadpisuje wcześniejszy błąd sukcesem', () => {
+  const i = SRC.indexOf('meta.kind === "mc-del-leg"');
+  assert.ok(i >= 0, 'brak gałęzi mc-del-leg w controlEcho');
+  const body = SRC.slice(i, i + 400);
+  assert.ok(body.includes('setStatus('), 'onDelivered mc-del-leg bez statusu sukcesu');
+  assert.ok(body.includes('"success"'), 'onDelivered mc-del-leg bez statusu success');
+});
+
 // D3: komentarze nieprawdziwe o stałym msgId AAA dla DELETE
 test('komentarze bez nieprawdziwego stałego AAA dla ramek kasowania', () => {
   assert.ok(!SRC.includes('ramki DELETE mają msgId "AAA"'),

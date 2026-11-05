@@ -540,6 +540,9 @@ export function createArkszeptLogic(deps) {
       if (meta.kind === "mc-del-leg") {
         // C2: echo DELETE nogi = odbiorca dostał zadanie kasowania
         mcDelLegDelivered(meta);
+        // nadpisujemy ewentualny wcześniejszy błąd ("Niedoręczono
+        // usunięcie do X") czystym sukcesem po ponowieniu
+        setStatus("Usunięto u " + (meta.contactName || "?") + " — dostarczono do serwera", "success");
         if (meta.resolve) meta.resolve(true);
       } else if (meta.kind === "del") {
         const host = meta.contactName ? contacts.get(meta.contactName) : null;
