@@ -147,6 +147,8 @@ const CTRL_ERROR_MSGS = {
   // handleSendError (rollback maszyny + wpis w historii) — tu zostaje
   // tylko pair-reject
   "pair-reject": "Niedoręczono odrzucenie parowania do ",
+  "reset": "Niedoręczono żądanie naprawy do ",
+  "react": "Niedoręczono reakcję do ",
 };
 
 // --- pomocnicze czyste (1:1 z index.ts) ---
@@ -1072,12 +1074,16 @@ export function createArkszeptLogic(deps) {
     const entry = lastSentRef.entry;
     const mcLeg = lastSentRef.mcLeg;
     const ctrl = lastSentRef.ctrl;
+    const msgId = lastSentRef.msgId;
     const resolve = lastSentRef.resolve;
     lastSentRef = null; // jednorazowe: kolejny blad w oknie = kolejna wysylka
     if (ctrl === "del-leg") {
       // C2: blad gry przy DELETE per noga — NIE ruszamy statusu nogi
       // wysylki (noga zostaje delivered), tylko dedykowany status;
       // retry zostaje dostepny
+      // ramki odrzucone przez gre nie dostana echa — kasujemy oczekiwanie
+      // od razu (symetria pair-offer/accept)
+      controlEcho.discard(ctlKey(msgId || "AAA"));
       setStatus("Niedoręczono usunięcie do " + contactName, "error");
       if (resolve) resolve(false);
       return true;
@@ -1125,6 +1131,11 @@ export function createArkszeptLogic(deps) {
       return true;
     }
     if (ctrl && CTRL_ERROR_MSGS[ctrl]) {
+      // ramki odrzucone przez gre nie dostana echa — kasujemy oczekiwanie
+      // od razu. Klucz "AAA" dla ramek pozasesyjnych (pair-reject/reset),
+      // msgId dla szyfrowanych (wipe/unpair/react — unikalny z licznika
+      // sesji).
+      controlEcho.discard(ctlKey(msgId || "AAA"));
       setStatus(CTRL_ERROR_MSGS[ctrl] + contactName, "error");
       // fala rp 4.0.9/2: dotyczy tu juz tylko pair-reject — reject()
       // po await musi wiedziec, zeby nie nadpisac statusu neutralnym
@@ -1564,16 +1575,19 @@ export function createArkszeptLogic(deps) {
   async function unpair(name) {
     const c = typeof name === "string" ? contacts.get(name) : name;
     if (!c) return { ok: false, reason: "Brak kontaktu" };
-    if (!gateForms(c, "szept", "usunięcie parowania")) return { ok: false, reason: "Brak form" };
+    if (!gateForms(c, bearerOf(c), "usunięcie parowania")) return { ok: false, reason: "Brak form" };
     stirEntropy("unpair");
     const sealed = await c.machine.clickUnpair();
-    controlEcho.register(ctlKey("AAA"), { kind: "unpair", contactName: c.name });
-    lastSentAt = now();
-    lastSentRef = { contactName: c.name, ctrl: "unpair" };
-    const sent = await sendFrameLines(c, sealed.frame, "AAA", "szept");
-    if (!sent.ok) {
-      setStatus("Nie wysłano: " + humanizeSealReason(sent.reason), "error");
-      return { ok: false, reason: sent.reason };
+    if (sealed.frame) {
+      const msgId = msgIdOfMsgFrame(sealed.frame);
+      controlEcho.register(ctlKey(msgId), { kind: "unpair", contactName: c.name });
+      lastSentAt = now();
+      lastSentRef = { contactName: c.name, ctrl: "unpair", msgId: msgId };
+      const sent = await sendFrameLines(c, sealed.frame, msgId);
+      if (!sent.ok) {
+        setStatus("Nie wysłano: " + humanizeSealReason(sent.reason), "error");
+        return { ok: false, reason: sent.reason };
+      }
     }
     deleteMachineSnapshot(c.name);
     appendHistory(c, {
@@ -1604,10 +1618,13 @@ export function createArkszeptLogic(deps) {
   async function repair(name) {
     const c = typeof name === "string" ? contacts.get(name) : name;
     if (!c) return { ok: false, reason: "Brak kontaktu" };
-    if (!gateForms(c, "szept", "naprawa szyfrowania")) return { ok: false, reason: "Brak form" };
+    if (!gateForms(c, bearerOf(c), "naprawa szyfrowania")) return { ok: false, reason: "Brak form" };
     stirEntropy("repair");
     const r = c.machine.clickResetNotify();
-    const sent = await sendFrameLines(c, r.frame, "AAA", "szept");
+    controlEcho.register(ctlKey("AAA"), { kind: "reset", contactName: c.name });
+    lastSentAt = now();
+    lastSentRef = { contactName: c.name, ctrl: "reset" };
+    const sent = await sendFrameLines(c, r.frame, "AAA");
     if (!sent.ok) {
       setStatus("Nie wysłano: " + humanizeSealReason(sent.reason), "error");
       return { ok: false, reason: sent.reason };
@@ -1633,7 +1650,7 @@ export function createArkszeptLogic(deps) {
     const c = typeof name === "string" ? contacts.get(name) : name;
     if (!c) return { ok: false, reason: "Brak kontaktu" };
     if (!c.machine.session.active) return { ok: false, reason: "Brak aktywnej sesji" };
-    if (!gateForms(c, "szept", "wyczyszczenie rozmowy")) return { ok: false, reason: "Brak form" };
+    if (!gateForms(c, bearerOf(c), "wyczyszczenie rozmowy")) return { ok: false, reason: "Brak form" };
     stirEntropy("wipe");
     // teardown A5: wipe zwalnia blob URL-e czyszczonych wpisów (obraz)
     for (const e of c.history) revokeImageUrl(e);
@@ -1651,7 +1668,7 @@ export function createArkszeptLogic(deps) {
       const msgId = msgIdOfMsgFrame(sealed.frame);
       controlEcho.register(ctlKey(msgId), { kind: "wipe", contactName: c.name });
       lastSentAt = now();
-      lastSentRef = { contactName: c.name, ctrl: "wipe" };
+      lastSentRef = { contactName: c.name, ctrl: "wipe", msgId: msgId };
       const sent = await sendFrameLines(c, sealed.frame, msgId);
       if (!sent.ok) {
         setStatus("Błąd wysyłki żądania: " + humanizeSealReason(sent.reason), "error");
@@ -2861,8 +2878,9 @@ export function createArkszeptLogic(deps) {
   }
 
   // --- zdalne kasowanie (fala D 1:1 + C2 per noga, port rp 4.0.2) ---
-  // Guard jednego kasowania wpisu w locie (msgId "AAA" kontrolek
-  // nadpisują się w controlEcho, więc mcDeleteAll czeka na echo/fail nogi
+  // Guard jednego kasowania wpisu w locie. Ramka DELETE szyfrowana
+  // w FRAME_MSG — msgId unikalny z licznika sesji, więc kolejne próby
+  // nie gryzą się w controlEcho (mcDeleteAll czeka na echo/fail nogi
   // przed wysyłką kolejnej — kolejka jak przy wysyłce U3).
   const deletingEntries = new Set();
 
@@ -2872,7 +2890,7 @@ export function createArkszeptLogic(deps) {
     const c = typeof name === "string" ? contacts.get(name) : name;
     if (!c || entry.counter === undefined || !c.machine.session.active) return false;
     if (deletingEntries.has(entry)) return false;
-    if (!gateForms(c, "szept", "usunięcie wiadomości")) return false;
+    if (!gateForms(c, bearerOf(c), "usunięcie wiadomości")) return false;
     deletingEntries.add(entry);
     try {
       const sealed = await c.machine.session.seal(buildDeleteInner([entry.counter]));
@@ -2890,7 +2908,7 @@ export function createArkszeptLogic(deps) {
         };
         controlEcho.register(ctlKey(msgId), { kind: "del", contactName: c.name, entry: entry, resolve: finish });
         lastSentAt = now();
-        lastSentRef = { contactName: c.name, entry: entry, ctrl: "del", resolve: finish };
+        lastSentRef = { contactName: c.name, entry: entry, ctrl: "del", msgId: msgId, resolve: finish };
         void sendFrameLines(c, sealed.frame, msgId).then((r) => {
           if (!r.ok) {
             controlEcho.discard(ctlKey(msgId));
@@ -2915,7 +2933,7 @@ export function createArkszeptLogic(deps) {
     if (leg.counter === undefined || leg.deleted) return false;
     const rc = contacts.get(leg.name);
     if (!rc || !rc.machine.session.active) return false;
-    if (!gateForms(rc, "szept", "usunięcie wiadomości")) return false;
+    if (!gateForms(rc, bearerOf(rc), "usunięcie wiadomości")) return false;
     try {
       const sealed = await rc.machine.session.seal(buildDeleteInner([leg.counter]));
       if (!sealed.ok) {
@@ -2937,7 +2955,7 @@ export function createArkszeptLogic(deps) {
         lastSentAt = now();
         lastSentRef = {
           contactName: rc.name, entry: entry, mcLeg: leg,
-          ctrl: "del-leg", resolve: finish,
+          ctrl: "del-leg", msgId: msgId, resolve: finish,
         };
         void sendFrameLines(rc, sealed.frame, msgId).then((r) => {
           if (!r.ok) {
@@ -3030,6 +3048,8 @@ export function createArkszeptLogic(deps) {
     }
     const msgId = msgIdOfMsgFrame(sealed.frame);
     controlEcho.register(ctlKey(msgId), { kind: "react", contactName: c.name });
+    lastSentAt = now();
+    lastSentRef = { contactName: c.name, ctrl: "react", msgId: msgId };
     const r = await sendFrameLines(c, sealed.frame, msgId);
     if (!r.ok) {
       setStatus("Błąd wysyłki reakcji: " + humanizeSealReason(r.reason), "error");

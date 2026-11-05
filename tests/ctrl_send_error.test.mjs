@@ -30,7 +30,7 @@ function fnBody(name) {
 }
 
 test('fala D: wszystkie akcje kontrolne ustawiają ctrl w lastSentRef', () => {
-  for (const ctrl of ['"del"', '"del-leg"', '"wipe"', '"unpair"', '"pair-offer"', '"pair-accept"', '"pair-reject"']) {
+  for (const ctrl of ['"del"', '"del-leg"', '"wipe"', '"unpair"', '"pair-offer"', '"pair-accept"', '"pair-reject"', '"reset"', '"react"']) {
     assert.ok(SRC.includes('ctrl: ' + ctrl),
       `akcja kontrolna bez ctrl ${ctrl} w lastSentRef`);
   }
@@ -41,11 +41,42 @@ test('fala D: CTRL_ERROR_MSGS kompletne + gałąź ctrl w handleSendError', () =
   assert.ok(i >= 0, 'brak CTRL_ERROR_MSGS');
   const decl = SRC.slice(i, i + 500);
   for (const frag of ['Niedoręczono usunięcie do ', 'Niedoręczono wyczyszczenie do ',
-    'Niedoręczono usunięcie parowania do ']) {
+    'Niedoręczono usunięcie parowania do ',
+    'Niedoręczono żądanie naprawy do ', 'Niedoręczono reakcję do ']) {
     assert.ok(decl.includes(frag), `CTRL_ERROR_MSGS bez „${frag}”`);
   }
   assert.ok(SRC.includes('if (ctrl && CTRL_ERROR_MSGS[ctrl])'),
     'handleSendError bez gałęzi ctrl');
+});
+
+test('bramki form akcji kontrolnych zgodne z transportem (nośnik kontaktu)', () => {
+  // Akcje kontrolne docierają do rozmówcy nośnikiem kontaktu — bramka
+  // form musi wymagać form tego samego nośnika co transport ramki.
+  // Parowanie pozostaje wymuszone szeptem (osoba na lokacji).
+  for (const [name, arg, what] of [
+    ['unpair', 'c', 'usunięcie parowania'],
+    ['repair', 'c', 'naprawa szyfrowania'],
+    ['wipe', 'c', 'wyczyszczenie rozmowy'],
+    ['deleteRemote', 'c', 'usunięcie wiadomości'],
+    ['mcDeleteLeg', 'rc', 'usunięcie wiadomości'],
+  ]) {
+    const body = fnBody(name);
+    assert.notEqual(body, '', `brak ${name}`);
+    assert.ok(body.includes(`gateForms(${arg}, bearerOf(${arg}), "${what}")`),
+      `${name}: bramka form nie zgodna z transportem (oczekiwano bearerOf(${arg}) dla „${what}”)`);
+    assert.ok(!body.includes(`gateForms(${arg}, "szept"`),
+      `${name}: bramka sztywno na szept, a transport nośnikiem kontaktu`);
+  }
+  for (const [name, what] of [
+    ['pair', 'parowanie'],
+    ['accept', 'parowanie'],
+    ['reject', 'odrzucenie oferty'],
+  ]) {
+    const body = fnBody(name);
+    assert.notEqual(body, '', `brak ${name}`);
+    assert.ok(body.includes(`gateForms(c, "szept", "${what}")`),
+      `${name}: parowanie ma być wymuszone szeptem`);
+  }
 });
 
 test('fala D: deleteRemote nie kasuje optymistycznie (potwierdzenie echem)', () => {
