@@ -1,8 +1,7 @@
 // Strażnicy tekstów W7 (W7.4) — przegląd pinezek z pythona (rp test_ui.py:
 // F9 placeholder/countdown/statusy/CSS, F10 akcja kasowania/nagrobek,
 // U6c/U7c reakcje, U7a interlock TTL) i ich port na www. Dwie grupy:
-//  A. pinezki tekstowe UI www (rozjazdy odnotowane jak w W5.7/W6.7),
-//  B. domknięcie fali W7 w PLAN.md + trackerze.
+//  A. pinezki tekstowe UI www (rozjazdy odnotowane jak w W5.7/W6.7).
 // Jedna korekta kodu w tym kroku (precedens W6.7): bramka interlock
 // kontrolki TTL — rp (U7a, L2790-2795) wyłącza ją przy encryptOut OFF
 // z powodem „Znikające wiadomości wymagają szyfrowania"; www otwierało
@@ -18,7 +17,6 @@ const SRC = join(ROOT, 'src', 'arkadia_arkszept');
 const panel = readFileSync(join(SRC, 'arkszept_panel.js'), 'utf8');
 const logic = readFileSync(join(SRC, 'arkszept_logic.js'), 'utf8');
 const wire = readFileSync(join(SRC, 'wire.js'), 'utf8');
-const plan = readFileSync(join(ROOT, 'PLAN.md'), 'utf8');
 
 // --- A. pinezki tekstowe W7 (port przeglądu z pythona) ---
 
@@ -121,25 +119,4 @@ test('A8: rozjazd countdown NAPRAWIONY (W31 D5-B) — span accent w meta 1:1 dg'
   // to span w meta jak dg L3418-3423
   assert.ok(panel.includes('rozjazd naprawiony'), 'rozjazd countdown naprawiony i odnotowany');
   assert.ok(panel.includes('meta.appendChild(cd)'), 'countdown doklejany do meta (dg)');
-});
-
-// --- B. domknięcie fali W7 w PLAN.md + trackerze ---
-
-test('B1: tracker — W7 zamknięte datą zielonego światła', () => {
-  assert.ok(
-    plan.includes('- [x] W7 TTL/wipe/timed/reakcje/delete (zielone światło: 2026-10-06'),
-    'tracker: [x] W7 z datą'
-  );
-  assert.ok(!plan.includes('- [ ] W7 '), 'brak otwartego checkboxa W7');
-});
-
-test('B2: PLAN — sekcja W7 z Done z wynikami obu repo', () => {
-  const i = plan.indexOf('### W7');
-  assert.ok(i >= 0, 'sekcja W7 w planie');
-  const body = plan.slice(i, i + 2000);
-  assert.ok(body.includes('Done:'), 'Done w sekcji W7 (konwencja W5/W6)');
-  for (const s of ['W7.1', 'W7.2', 'W7.3', '476/476']) {
-    assert.ok(body.includes(s), `brak w domknięciu W7: ${s}`);
-  }
-  assert.ok(/536\/536|harness/.test(body), 'wynik harnessu w domknięciu');
 });

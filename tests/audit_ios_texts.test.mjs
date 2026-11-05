@@ -4,9 +4,7 @@
 // grupy:
 //  A. pinezki tekstowe pinujące brzmienia UI www (audyt tekstów rp:
 //     żargon wyparty z user-facing, jedno brzmienie per komunikat;
-//     rozjazdy nazewnicze odnotowane w komentarzach, jak w W5.7),
-//  B. pinezki domknięcia fali W6 w PLAN.md + trackerze (red→green:
-//     grupa B pada na planie sprzed zamknięcia fali).
+//     rozjazdy nazewnicze odnotowane w komentarzach, jak w W5.7).
 // Jedna korekta kodu w tym kroku (precedens: checkbox W4 doklejony w
 // W5.7): aria-label przycisku obrazu — www miał samo emoji 🖼 bez
 // etykiety (luka dostępności). fala W15: "Dodaj obraz" zamiast rp-
@@ -23,7 +21,6 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = join(ROOT, 'src', 'arkadia_arkszept');
 const panel = readFileSync(join(SRC, 'arkszept_panel.js'), 'utf8');
 const logic = readFileSync(join(SRC, 'arkszept_logic.js'), 'utf8');
-const plan = readFileSync(join(ROOT, 'PLAN.md'), 'utf8');
 
 // --- A. pinezki tekstowe IoS (port przeglądu z pythona) ---
 
@@ -154,23 +151,4 @@ test('A8: odliczanie na ikonie img-cd (W1) — rozjazd CSS odnotowany', () => {
   // kroku (zmiana CSS = ryzyko regresji wizualnej poza zakresem audytu)
   assert.ok(panel.includes('imgCd.className = "img-cd"'), 'licznik cooldownu na ikonie obrazu');
   assert.ok(panel.includes('.img-cd {'), 'reguła .img-cd istnieje');
-});
-
-// --- B. domknięcie fali W6 (red→green: pada na planie sprzed W6.7) ---
-
-test('B1: tracker — W6 zielone światło odnotowane', () => {
-  assert.ok(
-    plan.includes('- [x] W6 IoS (zielone światło: 2026-10-05'),
-    'tracker: fala W6 ma być odhaczona ze światłem 2026-10-05'
-  );
-});
-
-test('B2: sekcja W6 w PLAN ma Done z domknięciem W6.7', () => {
-  const i = plan.indexOf('### W6 — IoS');
-  assert.ok(i >= 0, 'sekcja W6 istnieje');
-  const j = plan.indexOf('### W7', i);
-  const sec = plan.slice(i, j > 0 ? j : undefined);
-  assert.ok(sec.includes('- Done:'), 'sekcja W6 ma linię Done');
-  assert.ok(sec.includes('W6.7'), 'Done W6 odwołuje się do kroku zamykającego W6.7');
-  assert.ok(sec.includes('450'), 'Done W6 pinezkuje pełny zielony zestaw (450 testów)');
 });

@@ -3,9 +3,7 @@
 // port na www. Dwie grupy:
 //  A. pinezki tekstowe pinujące brzmienia UI www 1:1 z rp (audyt
 //     tekstów rp 2026-09-20: żargon wyparty z user-facing, jedno
-//     brzmienie per komunikat),
-//  B. pinezki domknięcia fali W5 w PLAN.md + trackerze (red→green:
-//     grupa B pada na planie sprzed zamknięcia fali).
+//     brzmienie per komunikat).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -17,7 +15,6 @@ const SRC = join(ROOT, 'src', 'arkadia_arkszept');
 const panel = readFileSync(join(SRC, 'arkszept_panel.js'), 'utf8');
 const logic = readFileSync(join(SRC, 'arkszept_logic.js'), 'utf8');
 const vos = readFileSync(join(SRC, 'vos.js'), 'utf8');
-const plan = readFileSync(join(ROOT, 'PLAN.md'), 'utf8');
 
 // --- A. pinezki tekstowe VoS (port przeglądu z pythona) ---
 
@@ -106,30 +103,3 @@ test('A8: pauza (caesura) — notka o ramkach PAIR bez caps', () => {
   assert.ok(logic.includes('starszej wersji'), 'brak notki o ramkach PAIR bez caps (twarda cesura)');
 });
 
-// --- B. domknięcie fali W5 (red→green: pada na planie sprzed W5.7) ---
-
-test('B1: tracker — W5 zielone światło odnotowane', () => {
-  assert.ok(
-    plan.includes('- [x] W5 głosówki (zielone światło: 2026-10-04'),
-    'tracker: fala W5 ma być odhaczona ze światłem 2026-10-04'
-  );
-});
-
-test('B2: tracker — W4 odhaczone (korekta zaległości z zamknięcia W4)', () => {
-  // W4 krok 7 zamknął falę w kodzie i PLAN, ale checkbox trackera
-  // nie został przestawiony — korekta w tym samym commicie co W5.7
-  assert.ok(
-    plan.includes('- [x] W4 echo resolution + kontrolki (zielone światło: 2026-10-04'),
-    'tracker: W4 zamknięte 2026-10-04 (korekta zaległości)'
-  );
-});
-
-test('B3: sekcja W5 w PLAN ma Done z domknięciem W5.7', () => {
-  const i = plan.indexOf('### W5 — głosówki');
-  assert.ok(i >= 0, 'sekcja W5 istnieje');
-  const j = plan.indexOf('### W6', i);
-  const sec = plan.slice(i, j > 0 ? j : undefined);
-  assert.ok(sec.includes('- Done:'), 'sekcja W5 ma linię Done');
-  assert.ok(sec.includes('W5.7'), 'Done W5 odwołuje się do kroku zamykającego W5.7');
-  assert.ok(sec.includes('404'), 'Done W5 pinezkuje pełny zielony zestaw (404 testów)');
-});

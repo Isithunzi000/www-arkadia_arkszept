@@ -18,7 +18,7 @@
   // zero logiki pluginu. Akumulacja per type = port semantyki
   // flushMessageBuffer/pendingMsgTails Dargotha; bramkowanie = ramki
   // gmcp_msgs type 'comm' NIE trafiaja do oryginalnego parsera — shim
-  // sklebia je sam i drukuje werdykty logiki (PLAN.md §3.3, D1):
+  // sklebia je sam i drukuje werdykty logiki:
   // pass = do Output.buffer jako 'comm' (identycznie jak klient www),
   // mask = zjedzona, replace = podmiana tresci. Bez handlera logiki
   // (modul ESM laduje chwile po skrypcie klasycznym) ramki comm sa
@@ -265,7 +265,7 @@
     }
   }
 
-  // Wysylka z tlumionym echem (PLAN.md §3.3): preferowany window.client
+  // Wysylka z tlumionym echem: preferowany window.client
   // (wzór truwera; w obecnym buildzie klienta nie istnieje), zywy build =
   // Client.send (surowy zapis do socketu + CRLF — echo z warstwy klienta
   // w ogole nie jest ruszane), fallback = Input.send (z echem, degraded).
