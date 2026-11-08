@@ -111,7 +111,11 @@ Poniższe pozycje planu **nie zostały potwierdzone ani wykluczone** w analizie 
 4. Każdą pozycję portować z lokalnym dowodem RED→GREEN i testami behawioralnymi wg sekcji 7 planu; bez przenoszenia statusów delivered/read/auto-send do www.
 5. Po zakończeniu całości: usunąć tymczasowe dokumenty analityczne z repo www; norma i zaktualizowana dokumentacja produktu zostają.
 
-## 8. Ograniczenia
+## 8. Konwencja komunikatów commitów w tym repozytorium
+
+`tests/commit_msg.test.mjs` uruchamia w CI strażnik opisu commita (ten sam zestaw reguł co w repo Dargoth). Wymogi: wyłącznie ASCII, pierwsza linia najwyżej 100 znaków, zakaz żargonu wewnętrznego (m.in. słowa: fala, red, green, hunt, lustro, interop, mirror, e2e, dg, www, harness, spec), zakaz numerów przebiegów, kodów etapów, identyfikatorów commitów i nazw camelCase. Reguła dotyczy całego opisu, także ciała. Przy commitach dokumentów analitycznych nie używać w opisie nazw skróconych klientów ani identyfikatorów technicznych; przykład poprawnego opisu: `docs: dodaje tymczasowe analizy porownawcze klientow`.
+
+## 9. Ograniczenia
 
 - Porównanie dotyczy dokumentów dg i analizy różnic; nie wykonano nowych odczytów kodu www dla pozycji z sekcji 6 — są one jawnie oznaczone jako nieweryfikowane.
 - Plan opisuje naprawy dg zakończone przed 4.1.1; analiza www dotyczy HEAD `6effc0be`. Stan www może się zmienić — przed portem odświeżyć HEAD i powtórzyć weryfikację pozycji z sekcji 6.
