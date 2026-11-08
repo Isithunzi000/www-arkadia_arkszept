@@ -49,8 +49,8 @@ async function makePaired() {
   const A = makeLogic("adal");
   const B = makeLogic("boria");
   await tick(); await tick(); // refillSpareKeyPair
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adalowa");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adalowa");
   await A.logic.pair("Boria");
   const offer = payloadOf(A.sent[A.sent.length - 1]);
   A.logic.onLine("Szepczesz do Boria: " + offer);
@@ -83,7 +83,7 @@ function makePanel(B) {
 
 async function setupTimedIncoming() {
   const { A, B } = await makePaired();
-  A.logic.setDisappearing("Boria", 30);
+  await A.logic.setDisappearing("Boria", 30);
   await A.logic.sendText("Boria", "paragon tajny");
   await deliverLast(A, B);
   const ui = makePanel(B);

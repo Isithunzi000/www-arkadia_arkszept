@@ -54,10 +54,10 @@ function makeLogic(charName) {
   return logic;
 }
 
-function fixture(entries) {
+async function fixture(entries) {
   const dom = makeDom();
   const logic = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
   const c = logic.getContact("Boria");
@@ -72,9 +72,9 @@ const $$ = (root, sel) => [...root.querySelectorAll(sel)];
 const PANEL_SRC = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), "../src/arkadia_arkszept/arkszept_panel.js"), "utf8");
 
-test("W31.6: karta 1:1 dg — meta NAD trescia, tresc czysta, info z czasem", () => {
+test("W31.6: karta 1:1 dg — meta NAD trescia, tresc czysta, info z czasem", async () => {
   storeMap.clear();
-  const { root } = fixture([
+  const { root } = await fixture([
     { dir: "out", text: "hej-borio", ts: Date.now(), status: "delivered", counter: 3 },
     { dir: "in", text: "czesc-adal", ts: Date.now() },
     { dir: "info", text: "Cos poszlo nie tak", kind: "error", ts: Date.now() },
@@ -98,9 +98,9 @@ test("W31.6: karta 1:1 dg — meta NAD trescia, tresc czysta, info z czasem", ()
   assert.ok(inn.classList.contains("in"), "przychodzaca = .row.in (msg-in)");
 });
 
-test("W31.6: countdown i del w META (dg L3418/L3428), nie w tresci", () => {
+test("W31.6: countdown i del w META (dg L3418/L3428), nie w tresci", async () => {
   storeMap.clear();
-  const { root } = fixture([
+  const { root } = await fixture([
     { dir: "out", text: "mc-count", ts: Date.now(), status: "delivered", counter: 7,
       expiresAt: Date.now() + 30_000 },
   ]);
@@ -111,9 +111,9 @@ test("W31.6: countdown i del w META (dg L3418/L3428), nie w tresci", () => {
   assert.ok(!row.querySelector(".bubble .msg-del"), "del NIE w tresci");
 });
 
-test("W31.6: confirm kasowania ZAMIAST tresci (dg L3493-3540)", () => {
+test("W31.6: confirm kasowania ZAMIAST tresci (dg L3493-3540)", async () => {
   storeMap.clear();
-  const { dom, root } = fixture([
+  const { dom, root } = await fixture([
     { dir: "out", text: "do-kasacji", ts: Date.now(), status: "delivered", counter: 7 },
   ]);
   const row = $(root, ".hist .row");

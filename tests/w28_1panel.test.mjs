@@ -80,19 +80,19 @@ function makePanel(dom, logic) {
 const $ = (root, sel) => root.querySelector(sel);
 const click = (dom, el) => el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
 
-function fixture(width = 800) {
+async function fixture(width = 800) {
   const dom = makeDom(width);
   trackRo(dom);
   const logic = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
-  logic.addContact("Caria", "carii", "carii");
+  await logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Caria", "carii", "carii");
   const panel = makePanel(dom, logic);
   setWidth(dom, panel, width);
   return { dom, logic, panel, root: panel._root };
 }
 
 test("W28 1-panel: <640 px = lista na start, rozmowa po wyborze kontaktu, strzałka powrotna", async () => {
-  const { dom, logic, panel, root } = fixture(500);
+  const { dom, logic, panel, root } = await fixture(500);
   assert.equal(root.host.dataset.layout, "single", "layout single poniżej 640 px (dg L4722)");
   // start na liście (dg singlePaneView='list')
   assert.ok(!$(root, ".side").classList.contains("hidden"), "side widoczne na starcie");
@@ -114,7 +114,7 @@ test("W28 1-panel: <640 px = lista na start, rozmowa po wyborze kontaktu, strza�
 });
 
 test("W28 1-panel: >=640 px = two-pane, brak strzałki (regresja)", async () => {
-  const { root } = fixture(800);
+  const { root } = await fixture(800);
   assert.equal(root.host.dataset.layout, "two", "layout two od 640 px");
   assert.ok(!$(root, ".side").classList.contains("hidden"), "side widoczne");
   assert.ok(!$(root, ".main").classList.contains("hidden"), "main widoczne");
@@ -122,7 +122,7 @@ test("W28 1-panel: >=640 px = two-pane, brak strzałki (regresja)", async () => 
 });
 
 test("W28 1-panel: badge nieprzeczytanych na strzale (suma poza aktywną rozmową)", async () => {
-  const { dom, logic, panel, root } = fixture(500);
+  const { dom, logic, panel, root } = await fixture(500);
   panel.selectContact("Boria");
   await tick();
   // Caria pisze do Adala — widok rozmowy z Borią, więc unseen Carii
@@ -139,7 +139,7 @@ test("W28 1-panel: badge nieprzeczytanych na strzale (suma poza aktywną rozmow�
 });
 
 test("W28 1-panel: brudna forma blokuje powrót strzałą (guard jak przy zmianie rozmowy)", async () => {
-  const { dom, logic, panel, root } = fixture(500);
+  const { dom, logic, panel, root } = await fixture(500);
   panel.selectContact("Boria");
   await tick();
   click(dom, $(root, ".add-btn"));
@@ -157,7 +157,7 @@ test("W28 1-panel: brudna forma blokuje powrót strzałą (guard jak przy zmiani
 });
 
 test("W28 1-panel: czysta forma = powrót bez pytania", async () => {
-  const { dom, panel, root } = fixture(500);
+  const { dom, panel, root } = await fixture(500);
   panel.selectContact("Boria");
   await tick();
   click(dom, $(root, ".add-btn"));
@@ -169,7 +169,7 @@ test("W28 1-panel: czysta forma = powrót bez pytania", async () => {
 });
 
 test("W28 1-panel: Ustawienia z menu ⋮ otwierają widok rozmowy; zamknięcie wraca do rozmowy", async () => {
-  const { dom, panel, root } = fixture(500);
+  const { dom, panel, root } = await fixture(500);
   panel.selectContact("Boria");
   await tick();
   click(dom, $(root, ".menu-btn"));
@@ -194,12 +194,12 @@ test("W28 1-panel: usunięcie aktywnego kontaktu przez logikę wraca do widoku l
   // klasy .hidden zostawały na .side/.main z poprzedniego widoku rozmowy.
   // Wykryte e2e (views: remove-all + reseed → wiersz niewidoczny mimo
   // pustej listy). 1:1 dg: pusta lista = widok listy, natychmiast.
-  const { logic, panel, root } = fixture(500);
+  const { logic, panel, root } = await fixture(500);
   panel.selectContact("Boria");
   await tick();
   assert.ok($(root, ".side").classList.contains("hidden"), "rozmowa po wyborze kontaktu");
-  logic.removeContact("Boria");
-  logic.removeContact("Caria");
+  await logic.removeContact("Boria");
+  await logic.removeContact("Caria");
   // w tym harnessie zdarzenia dostarcza main.js — tu ręcznie (jak test
   // badge'a powyżej): logika już emitowała, panel ma dostać 'contacts'
   panel.handleEvent("contacts");
@@ -209,7 +209,7 @@ test("W28 1-panel: usunięcie aktywnego kontaktu przez logikę wraca do widoku l
 });
 
 test("W28 1-panel: przejście RO przez próg 640 px przełącza layout na żywo", async () => {
-  const { dom, panel, root } = fixture(800);
+  const { dom, panel, root } = await fixture(800);
   assert.equal(root.host.dataset.layout, "two");
   setWidth(dom, panel, 500);
   await tick();

@@ -55,10 +55,10 @@ function makeDom() {
   return dom;
 }
 
-function fixture() {
+async function fixture() {
   const dom = makeDom();
   const logic = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   // version podana, zeby stopka .ver-foot sie renderowala (panelVersion
   // z opts.version; bez niej bottom-row nie ma stopki — dg zawsze ma)
   const panel = createArkszeptPanel({ logic, doc: dom.window.document, version: "9.9.9-test" });
@@ -73,7 +73,7 @@ const PANEL_SRC = readFileSync(
 
 test("W31.5: kolejnosc stref .main 1:1 dg convPane (L7967-7978)", async () => {
   storeMap.clear();
-  const { root } = fixture();
+  const { root } = await fixture();
   $(root, ".crow").click();
   await tick();
   const main = $(root, ".main");
@@ -94,7 +94,7 @@ test("W31.5: kolejnosc stref .main 1:1 dg convPane (L7967-7978)", async () => {
 
 test("W31.5: kompozer 1:1 dg — tools | textarea | ttl | Wyślij (L7890-7893)", async () => {
   storeMap.clear();
-  const { root } = fixture();
+  const { root } = await fixture();
   $(root, ".crow").click();
   await tick();
   const tools = $(root, ".composer .composer-tools");
@@ -114,7 +114,7 @@ test("W31.5: kompozer 1:1 dg — tools | textarea | ttl | Wyślij (L7890-7893)",
 
 test("W31.5: meta-row = licznik + Odbiorcy + rec (dg L7898-7915)", async () => {
   storeMap.clear();
-  const { dom, logic, root } = fixture();
+  const { dom, logic, root } = await fixture();
   $(root, ".crow").click();
   await tick();
   assert.ok($(root, ".meta-row .do-btn"), "Odbiorcy w meta-row");
@@ -135,7 +135,7 @@ test("W31.5: meta-row = licznik + Odbiorcy + rec (dg L7898-7915)", async () => {
 
 test("W31.5: check-row = Szyfruj + Enter; bottom-row = status + stopka", async () => {
   storeMap.clear();
-  const { root } = fixture();
+  const { root } = await fixture();
   assert.ok($(root, ".check-row .enc-label"), "Szyfruj w check-row");
   assert.ok($(root, ".check-row .enter-label"), "Enter wysyła w check-row");
   assert.ok($(root, ".bottom-row .status"), "status w bottom-row");

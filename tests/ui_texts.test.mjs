@@ -67,7 +67,7 @@ function makeLogic(charName) {
 test("W11: wysylka z szyfrowaniem bez sesji = odmowa + ujednolicony status", async () => {
   const { logic, sent } = makeLogic("adal");
   await new Promise((r) => setTimeout(r, 20));
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   // encryptOut domyslnie ON (brak jawnego wylaczenia)
   const r = await logic.sendText("Boria", "tajny tekst");
   assert.equal(r.ok, false, "wysylka szyfrowana bez sesji odmówiona");

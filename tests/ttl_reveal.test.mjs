@@ -58,8 +58,8 @@ async function makePaired(optsA = {}, optsB = {}) {
   A.setNow = (v) => { fakeNow = v; };
   B.setNow = (v) => { fakeNow = v; };
   await tick(); await tick(); // refillSpareKeyPair
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adalowa");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adalowa");
   await A.logic.pair("Boria");
   const offer = payloadOf(A.sent[A.sent.length - 1]);
   A.logic.onLine("Szepczesz do Boria: " + offer);
@@ -83,7 +83,7 @@ async function deliverLast(A, B) {
 
 test("W7.1: odbiór TTL bez odsłonięcia — ttlSec na wpisie, bez expiresAt; sweep NIE zabiera (non-retroactive)", async () => {
   const { A, B } = await makePaired();
-  A.logic.setDisappearing("Boria", 30);
+  await A.logic.setDisappearing("Boria", 30);
   await A.logic.sendText("Boria", "paragon na 30 s");
   await deliverLast(A, B);
 
@@ -102,7 +102,7 @@ test("W7.1: odbiór TTL bez odsłonięcia — ttlSec na wpisie, bez expiresAt; s
 
 test("W7.1: revealTimed — expiresAt od odsłonięcia, sweep zabiera po wygaśnięciu", async () => {
   const { A, B } = await makePaired();
-  A.logic.setDisappearing("Boria", 30);
+  await A.logic.setDisappearing("Boria", 30);
   await A.logic.sendText("Boria", "tajny paragon");
   await deliverLast(A, B);
 
@@ -137,7 +137,7 @@ test("W7.1: revealTimed — expiresAt od odsłonięcia, sweep zabiera po wygaśn
 
 test("W7.1: revealTimed idempotentne — drugie odsłonięcie nie przesuwa expiresAt", async () => {
   const { A, B } = await makePaired();
-  A.logic.setDisappearing("Boria", 30);
+  await A.logic.setDisappearing("Boria", 30);
   await A.logic.sendText("Boria", "raz");
   await deliverLast(A, B);
   const e = B.logic.getContact("Adal").history.filter((x) => x.dir === "in").pop();
@@ -162,7 +162,7 @@ test("W7.1: revealTimed na wpisie bez TTL — no-op", async () => {
 
 test("W7.1: obraz TTL — revealTimed odsłania, sweep po wygaśnięciu zabiera wpis z URL-em", async () => {
   const { A, B } = await makePaired({ ios: makeFakeIos() }, { ios: makeFakeIos() });
-  A.logic.setDisappearing("Boria", 30);
+  await A.logic.setDisappearing("Boria", 30);
   const r = await A.logic.imageProcessFile("Boria", new Uint8Array([1, 2, 3]), "f.png");
   assert.equal(r.ok, true);
   A.logic.setImageCaption("zachod");
@@ -207,7 +207,7 @@ test("W7.1: obraz TTL — revealTimed odsłania, sweep po wygaśnięciu zabiera 
 // kontaktu z tykajacym TTL, a panel sam bramkuje po activeName.
 test("1.5.2: sweep z żyjącym odsłoniętym TTL emituje historię co cykl (countdown tyka)", async () => {
   const { A, B } = await makePaired();
-  A.logic.setDisappearing("Boria", 30);
+  await A.logic.setDisappearing("Boria", 30);
   await A.logic.sendText("Boria", "tajny paragon");
   await deliverLast(A, B);
 
@@ -245,7 +245,7 @@ test("1.5.2: sweep bez tykającego TTL NIE emituje historii (cisza jak dotychcza
 
   // nieodsłonięty TTL (ttlSec bez expiresAt) — też cisza (odliczanie
   // jeszcze nie wystartowało, F9 non-retroactive)
-  A.logic.setDisappearing("Boria", 30);
+  await A.logic.setDisappearing("Boria", 30);
   await A.logic.sendText("Boria", "tajny paragon");
   await deliverLast(A, B);
   B.events.length = 0;

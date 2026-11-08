@@ -41,18 +41,18 @@ function makeDom(width = 800) {
   return dom;
 }
 
-function fixture(panelOpts = {}) {
+async function fixture(panelOpts = {}) {
   const dom = makeDom(800);
   const logic = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document, ...panelOpts });
   panel.open();
   const style = panel._root.querySelector("style");
   return { dom, logic, panel, root: panel._root, css: style ? style.textContent : "" };
 }
 
-test("W30: tokeny dg zdefiniowane w CSS panelu (ARKSZEPT_CSS_VARS 1:1)", () => {
-  const { css } = fixture();
+test("W30: tokeny dg zdefiniowane w CSS panelu (ARKSZEPT_CSS_VARS 1:1)", async () => {
+  const { css } = await fixture();
   const tokens = {
     "--arkszept-bg": "#14161a",
     "--arkszept-surface": "#1d2026",
@@ -69,15 +69,15 @@ test("W30: tokeny dg zdefiniowane w CSS panelu (ARKSZEPT_CSS_VARS 1:1)", () => {
   }
 });
 
-test("W30: stara fioletowa skorka wyeliminowana z CSS chrome", () => {
-  const { css } = fixture();
+test("W30: stara fioletowa skorka wyeliminowana z CSS chrome", async () => {
+  const { css } = await fixture();
   assert.ok(!css.includes("#7c5cff"), "fiolet #7c5cff precz z chrome (accent = amber)");
   assert.ok(!css.includes("#d95f76"), "roz #d95f76 precz (danger = dg token)");
   assert.ok(!/#[0-9a-f]{6}/i.test(css.match(/\.pill-plain\s*\{[^}]*\}/)?.[0] || ""), "pill-plain bez surowego heksa");
 });
 
-test("W30: .wrap dziedzczy font (zero monospace w font shorthand)", () => {
-  const { css } = fixture();
+test("W30: .wrap dziedzczy font (zero monospace w font shorthand)", async () => {
+  const { css } = await fixture();
   const wrapRule = css.match(/\.wrap\s*\{[^}]*\}/)?.[0] || "";
   assert.ok(!/monospace/.test(wrapRule), ".wrap bez monospace (dg: inherit)");
   // monospace wylacznie dla kodu SAS (dg .arkszept-sas L2804)
@@ -87,8 +87,8 @@ test("W30: .wrap dziedzczy font (zero monospace w font shorthand)", () => {
   }
 });
 
-test("W30: ikony obrys 1.5 (dg UI-v2 par. 6)", () => {
-  const { css, panel } = fixture();
+test("W30: ikony obrys 1.5 (dg UI-v2 par. 6)", async () => {
+  const { css, panel } = await fixture();
   // swIcon ustawia stroke-width na SVG — po W30 ma byc 1.5
   const anySvg = panel._root.querySelector("svg");
   assert.ok(anySvg, "jakies svg w panelu");
@@ -96,13 +96,13 @@ test("W30: ikony obrys 1.5 (dg UI-v2 par. 6)", () => {
 });
 
 test("W30: stopka wersji 1:1 dg (vX.Y.Z | DD-MM-RRRR)", async () => {
-  const { root } = fixture({ version: "1.5.4", buildDate: "22-10-2026" });
+  const { root } = await fixture({ version: "1.5.4", buildDate: "22-10-2026" });
   const foot = root.querySelector(".ver-foot");
   assert.ok(foot, "stopka .ver-foot istnieje");
   assert.equal(foot.textContent, "v1.5.4 | 22-10-2026", "tresc 1:1 dg L7959");
 });
 
-test("W30: stopka bez wersji = brak elementu (tryb e2e/inject)", () => {
-  const { root } = fixture();
+test("W30: stopka bez wersji = brak elementu (tryb e2e/inject)", async () => {
+  const { root } = await fixture();
   assert.ok(!root.querySelector(".ver-foot"), "bez opts.version brak stopki");
 });

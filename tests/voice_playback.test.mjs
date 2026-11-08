@@ -105,8 +105,8 @@ async function setupPair(optsA = {}, optsB = {}) {
   const A = makeLogic("adal", null, { audio: audioA });
   const B = makeLogic("boria", null, { audio: audioB });
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adalowi");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adalowi");
   await A.logic.pair("Boria");
   const offer = payloadOf(A.sent[A.sent.length - 1]);
   A.logic.onLine("Szepczesz do Boria: " + offer);
@@ -150,7 +150,7 @@ test("W5.2: autoplay OFF — brak auto-odtwarzania, replay reczny dziala", async
 
 test("W5.2: wyciszony kontakt — brak autoplay, wpis z replay zostaje; odciszenie przywraca", async () => {
   const { A, B, audioB } = await setupPair();
-  B.logic.setVoiceMuted("Adal", true);
+  await B.logic.setVoiceMuted("Adal", true);
   await sendVoiceToB(A, B, "pierwsza");
   await tick();
   assert.equal(audioB.played.length, 0);
@@ -159,7 +159,7 @@ test("W5.2: wyciszony kontakt — brak autoplay, wpis z replay zostaje; odciszen
   await tick();
   assert.equal(audioB.played.length, 1, "replay działa mimo mute");
   audioB.played.length = 0;
-  B.logic.setVoiceMuted("Adal", false);
+  await B.logic.setVoiceMuted("Adal", false);
   await sendVoiceToB(A, B, "druga");
   await tick();
   assert.equal(audioB.played.length, 1, "odciszenie przywraca autoplay");
@@ -170,7 +170,7 @@ test("W5.2: wyciszony kontakt — brak autoplay, wpis z replay zostaje; odciszen
 
 test("W5.2: persist mute=true w zapisie kontaktow", async () => {
   const { B } = await setupPair();
-  B.logic.setVoiceMuted("Adal", true);
+  await B.logic.setVoiceMuted("Adal", true);
   const raw = JSON.parse(B.storage.get("arkszept.contacts"));
   assert.equal(raw[0].voiceMuted, true);
 });

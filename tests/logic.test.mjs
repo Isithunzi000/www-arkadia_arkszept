@@ -54,8 +54,8 @@ async function makePaired() {
   const A = makeLogic("adal");
   const B = makeLogic("boria");
   await tick(); // ustabilizowanie asynchronicznych operacji inicjalizacji
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adali");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adali");
 
   const r1 = await A.logic.pair("Boria");
   assert.equal(r1.ok, true, "oferta A->B");
@@ -178,7 +178,7 @@ test("persistence: nowa instancja na tym samym storage widzi kontakt i sesje", a
 
 test("TTL: znikajaca wiadomosc dostaje expiresAt i znika po sweepie", async () => {
   const { A, B } = await makePaired();
-  A.logic.setDisappearing("Boria", 30);
+  await A.logic.setDisappearing("Boria", 30);
   await A.logic.sendText("Boria", "paragon na 30 s");
   const entry = A.logic.getContact("Boria").history.filter((e) => e.dir === "out").pop();
   assert.equal(entry.ttlSec, 30);
@@ -220,11 +220,11 @@ test("nieprzeczytane: dostawa przychodzaca +1, wysylka zeruje", async () => {
 // bez nadpisania form), L5612-5627 (confirmEditContact), L2473
 // (findContactCi). RED e2e: www-e2-contacts-form.spec.ts padał 10/11
 // na starym kodzie (forma dodawania nie istniała, addContact nadpisywał).
-test("W16: addContact create-only — duplikat nie nadpisuje form", () => {
+test("W16: addContact create-only — duplikat nie nadpisuje form", async () => {
   const A = makeLogic("adal");
-  const r1 = A.logic.addContact("Boria", "borii", "borii");
+  const r1 = await A.logic.addContact("Boria", "borii", "borii");
   assert.equal(r1.ok, true, "pierwszy zapis ok");
-  const r2 = A.logic.addContact("Boria", "zmiana", "zmiana");
+  const r2 = await A.logic.addContact("Boria", "zmiana", "zmiana");
   assert.equal(r2.ok, false, "duplikat odrzucony");
   assert.equal(r2.reason, "exists", "powód = exists (UI: przełącz + notka)");
   const c = A.logic.getContact("Boria");
@@ -232,24 +232,24 @@ test("W16: addContact create-only — duplikat nie nadpisuje form", () => {
   assert.equal(c.dative, "borii");
 });
 
-test("W16: editContact — zapis form istniejącego kontaktu, mianownik read-only", () => {
+test("W16: editContact — zapis form istniejącego kontaktu, mianownik read-only", async () => {
   const A = makeLogic("adal");
-  A.logic.addContact("Boria", "borii", "borii");
-  const r = A.logic.editContact("Boria", "borisia", "borisi");
+  await A.logic.addContact("Boria", "borii", "borii");
+  const r = await A.logic.editContact("Boria", "borisia", "borisi");
   assert.equal(r.ok, true);
   const c = A.logic.getContact("Boria");
   assert.equal(c.genitive, "borisia", "dopełniacz zapisany (małe litery)");
   assert.equal(c.dative, "borisi");
-  const missing = A.logic.editContact("Celia", "celii", "celii");
+  const missing = await A.logic.editContact("Celia", "celii", "celii");
   assert.equal(missing.ok, false, "brak kontaktu = odmowa");
-  const bad = A.logic.editContact("Boria", "Bo ris", "borisi");
+  const bad = await A.logic.editContact("Boria", "Bo ris", "borisi");
   assert.equal(bad.ok, false, "nieprawidłowe znaki = odmowa");
   assert.equal(A.logic.getContact("Boria").genitive, "borisia", "forma nietknięta po odmowie");
 });
 
-test("W16: findContactCi — dopasowanie bez względu na wielkość liter", () => {
+test("W16: findContactCi — dopasowanie bez względu na wielkość liter", async () => {
   const A = makeLogic("adal");
-  A.logic.addContact("Boria", "borii", "borii");
+  await A.logic.addContact("Boria", "borii", "borii");
   assert.equal(A.logic.findContactCi("boria").name, "Boria", "małe litery");
   assert.equal(A.logic.findContactCi("BORIA").name, "Boria", "wielkie litery");
   assert.equal(A.logic.findContactCi("Celia"), null, "brak = null");

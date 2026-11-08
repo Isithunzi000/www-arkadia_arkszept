@@ -56,10 +56,10 @@ function makeDom() {
   return dom;
 }
 
-function fixture() {
+async function fixture() {
   const dom = makeDom();
   const logic = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
   return { dom, logic, panel, root: panel._root };
@@ -72,7 +72,7 @@ const PANEL_SRC = readFileSync(
 
 test("W31.4: menu ⋮ w naglowku rozmowy (.peer .menu-btn), nie w kontrolkach", async () => {
   storeMap.clear();
-  const { root } = fixture();
+  const { root } = await fixture();
   $(root, ".crow").click();
   await tick();
   assert.ok($(root, ".peer .menu-btn"), "menu-btn w naglowku peer");
@@ -86,7 +86,7 @@ test("W31.4: menu ⋮ w naglowku rozmowy (.peer .menu-btn), nie w kontrolkach", 
 
 test("W31.4: menu nosnika otwiera sie w overlayu .menu-host pod naglowkiem", async () => {
   storeMap.clear();
-  const { root } = fixture();
+  const { root } = await fixture();
   $(root, ".crow").click();
   await tick();
   $(root, ".bearer-chip").click();
@@ -102,7 +102,7 @@ test("W31.4: menu nosnika otwiera sie w overlayu .menu-host pod naglowkiem", asy
 
 test("W31.4: menu ⋮ otwiera sie w overlayu .menu-host pod naglowkiem", async () => {
   storeMap.clear();
-  const { root } = fixture();
+  const { root } = await fixture();
   $(root, ".crow").click();
   await tick();
   $(root, ".peer .menu-btn").click();
@@ -116,7 +116,7 @@ test("W31.4: menu ⋮ otwiera sie w overlayu .menu-host pod naglowkiem", async (
 
 test("W31.4: .menu-host to overlay 1:1 dg (CSS) i dziecko .main pod .peer", async () => {
   storeMap.clear();
-  const { root } = fixture();
+  const { root } = await fixture();
   // dg L2582: position:absolute; top:2.45rem(=39px); left/right 0.45rem(=7px);
   // bottom:0.3rem(=5px); z-index:30; pointer-events:none — dzieci auto
   assert.match(PANEL_SRC, /\.menu-host\{[^}]*position:\s*absolute/, "menu-host absolute");
@@ -141,7 +141,7 @@ test("W31.4: pozycje menu 13px / min-height 32px (dg .arkszept-menu-item L2843)"
 
 test("W31.4: regresja — Esc zamyka menu, menu ⋮ i nosnika wzajemnie rozlaczne", async () => {
   storeMap.clear();
-  const { dom, root } = fixture();
+  const { dom, root } = await fixture();
   $(root, ".crow").click();
   await tick();
   // nosnik otwarty -> klik ⋮ zamyka nosnik, otwiera ⋮

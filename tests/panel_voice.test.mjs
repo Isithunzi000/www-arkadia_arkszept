@@ -93,8 +93,8 @@ async function setupPaired(optsA = {}, optsB = {}) {
   const panelB = createArkszeptPanel({ logic: B.logic, doc: domB.window.document });
   A.panel = panelA; B.panel = panelB;
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adalowi");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adalowi");
   await A.logic.pair("Boria");
   const offer = payloadOf(A.sent[A.sent.length - 1]);
   A.logic.onLine("Szepczesz do Boria: " + offer);
@@ -118,7 +118,7 @@ const rootA = (x) => (x.panelA ? x.panelA._root : x.panel._root);
 test("W5.3: mic w kompozerze — sparowany enabled; niesparowany disabled z powodem", async () => {
   const dom = makeDom();
   const L = makeLogic("adal");
-  L.logic.addContact("Boria", "borii", "borii");
+  await L.logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic: L.logic, doc: dom.window.document });
   panel.open();
   panel.selectContact("Boria");
@@ -374,7 +374,7 @@ test("W5.3: cooldown po wysyłce — mic disabled z odliczaniem", async () => {
 test("W5.3: przełączenie kontaktu w trakcie nagrywania przerywa (voiceAbort)", async () => {
   const ctx = await setupPaired();
   const { A, audioA } = ctx;
-  A.logic.addContact("Celia", "celii", "celii");
+  await A.logic.addContact("Celia", "celii", "celii");
   A.panel.handleEvent("contacts", {});
   $(rootA(A), ".mic-btn").click();
   await tick();
@@ -405,9 +405,9 @@ test("W5.5: twardy stop capu (timer) emituje zdarzenie — panel pokazuje podgl�
   });
   panelA = createArkszeptPanel({ logic: A.logic, doc: domA.window.document });
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
+  await A.logic.addContact("Boria", "borii", "borii");
   const B = makeLogic("boria");
-  B.logic.addContact("Adal", "adala", "adalowa");
+  await B.logic.addContact("Adal", "adala", "adalowa");
   await A.logic.pair("Boria");
   const offer = payloadOf(A.sent[A.sent.length - 1]);
   A.logic.onLine("Szepczesz do Boria: " + offer);

@@ -1820,7 +1820,19 @@ export class ContactMachine2 {
     }
 
     persist() {
-        return this.persistFn(this.snapshot()) !== false;
+        return this.persistCandidate(this.snapshot());
+    }
+
+    persistCandidate(snapshot) {
+        try {
+            return this.persistFn(snapshot) !== false;
+        } catch {
+            return false;
+        }
+    }
+
+    persistFailure() {
+        return { ok: false, reason: "awaria zapisu stanu — wysylka przerwana" };
     }
 
     /**
@@ -1830,12 +1842,20 @@ export class ContactMachine2 {
      */
     clickPair() {
         const kp = this.generateKeyPair();
+        const previousPending = this.pending.slice();
+        const previousState = this.state;
+        const previousOfferFrame = this.lastOfferFrame;
         this.pending.push({ pub: kp.pub, priv: kp.priv });
         while (this.pending.length > PENDING_OFFERS_CAP) this.pending.shift();
         if (this.state === "niesparowany") this.state = "oczekuje";
         this.lastOfferFrame = buildPairOfferFrame(kp.pub, this.caps);
-        this.persist();
-        return { frame: this.lastOfferFrame };
+        if (!this.persist()) {
+            this.pending = previousPending;
+            this.state = previousState;
+            this.lastOfferFrame = previousOfferFrame;
+            return { ok: false, reason: "awaria zapisu stanu — wysylka przerwana" };
+        }
+        return { ok: true, frame: this.lastOfferFrame };
     }
 
     /**
@@ -1884,15 +1904,8 @@ export class ContactMachine2 {
                 if (isAllZeroSharedSecretError(err)) return { ok: false, reason: "invalid-peer-key" };
                 throw err;
             }
-            this.pending.pop();
             const frame = buildPairAcceptFrame(own.pub, this.incoming.slice(0, 8), this.caps);
-            this.session.rekey(keys.kSend, keys.kRecv);
-            this.fp8 = keys.fp8;
-            this.state = "sparowany";
-            this.verified = false;
-            this.incoming = null;
-            this.persist();
-            return { ok: true, frame };
+            return this.commitAccept(frame, keys, true);
         }
 
         const kp = this.generateKeyPair();
@@ -1907,12 +1920,31 @@ export class ContactMachine2 {
             throw err;
         }
         const frame = buildPairAcceptFrame(kp.pub, this.incoming.slice(0, 8), this.caps);
-        this.session.rekey(keys.kSend, keys.kRecv); // w P: re-pair; w N: swieza sesja
+        return this.commitAccept(frame, keys, false);
+    }
+
+    // Persist kandydata poprzedza rekey i konsumpcje oferty. Sukces nie moze
+    // oznaczac sesji istniejacej wylacznie w RAM.
+    commitAccept(frame, keys, consumePending) {
+        const candidate = this.snapshot();
+        if (consumePending) candidate.pending.pop();
+        candidate.state = "sparowany";
+        candidate.verified = false;
+        candidate.incoming = null;
+        candidate.fp8 = keys.fp8;
+        candidate.session = {
+            kSend: keys.kSend,
+            kRecv: keys.kRecv,
+            nextSend: 0,
+            lastRecv: -1,
+        };
+        if (!this.persistCandidate(candidate)) return this.persistFailure();
+        if (consumePending) this.pending.pop();
+        this.session.rekey(keys.kSend, keys.kRecv);
         this.fp8 = keys.fp8;
         this.state = "sparowany";
         this.verified = false;
         this.incoming = null;
-        this.persist();
         return { ok: true, frame };
     }
 

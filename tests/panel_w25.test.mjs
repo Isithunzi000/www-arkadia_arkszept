@@ -59,8 +59,8 @@ async function makePair(onEventA) {
   const A = makeLogic("adal", null, onEventA);
   const B = makeLogic("boria");
   await tick(); // entropy pool (jak w panel.test.mjs)
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adali");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adali");
   const r = await A.logic.pair("Boria");
   assert.equal(r.ok, true);
   const offer = A.sent[A.sent.length - 1].split(" ").pop();
@@ -77,7 +77,7 @@ async function makePair(onEventA) {
 test("F1: blur okna konczy nagrywanie glosowki (PTT bez keyupu)", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
   panel.selectContact("Boria");
@@ -96,7 +96,7 @@ test("F1: blur okna konczy nagrywanie glosowki (PTT bez keyupu)", async () => {
 test("F1: blur bez nagrywania nie wywoluje finishVoice", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
   panel.selectContact("Boria");
@@ -112,7 +112,7 @@ test("F1: blur bez nagrywania nie wywoluje finishVoice", async () => {
 test("F2: niesparowany + pusta historia = onboarding 1:1 dg", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
   panel.selectContact("Boria");
@@ -130,7 +130,7 @@ test("F2: niesparowany + pusta historia = onboarding 1:1 dg", async () => {
 test("F2: onboarding znika gdy historia niepusta / kontakt sparowany", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   logic.setEncryptOut("Boria", false);
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
@@ -146,8 +146,8 @@ test("F2: onboarding znika gdy historia niepusta / kontakt sparowany", async () 
 test("F3: wpis multicast = agregat + rozwin/zwin + wiersze per noga", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
-  logic.addContact("Celina", "celiny", "celinie");
+  await logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Celina", "celiny", "celinie");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
   panel.selectContact("Boria");
@@ -183,7 +183,7 @@ test("F3: wpis multicast = agregat + rozwin/zwin + wiersze per noga", async () =
 test("F3: noga jawna i usunieta — sufiksy 1:1 dg", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
   panel.selectContact("Boria");
@@ -286,7 +286,7 @@ test("F5: niesparowany wiersz = klikalna pigulka 'sparuj' 1:1 dg", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
   await tick(); // entropy pool (parowanie zaraz po starcie)
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
   const root = panel._root;
@@ -304,7 +304,7 @@ test("F5: niesparowany wiersz = klikalna pigulka 'sparuj' 1:1 dg", async () => {
 test("F5: pigulka 'bez szyfr.' przy wylaczonym szyfrowaniu — klik wlacza z powrotem", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   logic.setEncryptOut("Boria", false);
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
@@ -330,7 +330,7 @@ test("F5: wiersz sparowany = zegarek TTL (gdy TTL) + pigulka telepatii", async (
   panel.open();
   const root = panel._root;
   assert.ok(!$(root, ".crow .ico-ttl"), "bez TTL brak zegarka (dg L3119)");
-  A.logic.setDisappearing("Boria", 30);
+  await A.logic.setDisappearing("Boria", 30);
   panel.selectContact("Boria");
   const ico = $(root, ".crow .ico-ttl");
   assert.ok(ico, "zegarek TTL przy wlaczonym TTL i szyfrowaniu (dg L3119-3121)");
@@ -350,7 +350,7 @@ test("F5: wiersz sparowany = zegarek TTL (gdy TTL) + pigulka telepatii", async (
 test("F5: CSS pigulek 1:1 dg + cmeta 1:1 dg row-main (lista 216px, W31 D5)", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   const css = panel._root.querySelector("style").textContent;
   assert.match(css, /\.pill\s*\{[^}]*font-size:\s*9\.5px/, "port .arkszept-pill dg L2623 (9.5px)");
@@ -439,7 +439,7 @@ test("F7: zweryfikowany — banneru nie ma (priorytet: desync > oferta > SAS)", 
 test("F8: kompozer rosnie z trescia (autogrow 1:1 dg)", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
   panel.selectContact("Boria");
@@ -457,7 +457,7 @@ test("F8: kompozer rosnie z trescia (autogrow 1:1 dg)", async () => {
 test("F8: puste pole po wyslaniu = kasowanie inline height (rows=1 rzadzi)", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
   panel.selectContact("Boria");
@@ -477,7 +477,7 @@ test("F8: puste pole po wyslaniu = kasowanie inline height (rows=1 rzadzi)", asy
 test("D1: licznik linii telepatii — prefix 'linie: ' jak w dg L4837", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   logic.setBearer("Boria", "telepatia");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
@@ -534,7 +534,7 @@ test("D5: bind PTT gdy mic disabled = status z tytulu / 'Nagrywanie niedostępne
   const dom = makeDom();
   const { logic } = makeLogic("adal");
   await tick(); // entropy pool
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   logic.setVoiceBind({ code: "F2", ctrl: false, alt: false, shift: false });
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
@@ -556,7 +556,7 @@ test("D5: bind PTT gdy mic disabled = status z tytulu / 'Nagrywanie niedostępne
 test("D2: aria-labels — mic, menu, lista kontaktow (dg L7571/L7725/L7647)", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
   const root = panel._root;

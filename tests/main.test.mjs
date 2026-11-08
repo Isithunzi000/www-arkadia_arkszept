@@ -60,9 +60,9 @@ test("main: /arkszept otwiera i zamyka panel (toggle przez bramke komend)", () =
   assert.equal(onCmd("szepnij ktos cos"), false, "zwykla komenda przechodzi");
 });
 
-test("main: zdarzenie logiki przerysowuje otwarty panel", () => {
+test("main: zdarzenie logiki przerysowuje otwarty panel", async () => {
   onCmd("/arkszept"); // otwarcie: lista render
-  core.logic.addContact("Boria", "borii", "borii");
+  await core.logic.addContact("Boria", "borii", "borii");
   core.panel.handleEvent("contacts", { names: core.logic.listContacts() });
   const list = core.panel._root.querySelector(".clist");
   assert.ok(list.textContent.includes("Boria"), "kontakt na liscie po evencie");

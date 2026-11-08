@@ -95,8 +95,8 @@ async function setupPaired() {
   refA.panel = panelA;
   A.panel = panelA;
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adalowa");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adalowa");
   await A.logic.pair("Boria");
   const offer = payloadOf(A.sent[A.sent.length - 1]);
   A.logic.onLine("Szepczesz do Boria: " + offer);

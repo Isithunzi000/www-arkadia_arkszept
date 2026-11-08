@@ -45,8 +45,8 @@ async function makeOffered() {
   const A = makeLogic("adal");
   const B = makeLogic("boria");
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adali");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adali");
   const r = await A.logic.pair("Boria");
   assert.equal(r.ok, true);
   const offerCmd = A.sent[A.sent.length - 1];
@@ -60,7 +60,7 @@ async function makeOffered() {
 test("W10: sukces oferty dopiero na echo — przed echem brak wpisu", async () => {
   const A = makeLogic("adal");
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
+  await A.logic.addContact("Boria", "borii", "borii");
   const r = await A.logic.pair("Boria");
   assert.equal(r.ok, true);
   const hist = A.logic.getContact("Boria").history;
@@ -85,7 +85,7 @@ test("W10: sukces oferty dopiero na echo — przed echem brak wpisu", async () =
 test("W10: blad gry w trakcie await oferty — rollback, zero klamliwego sukcesu", async () => {
   const A = makeLogic("adal", { gameErrorOnSend: true });
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
+  await A.logic.addContact("Boria", "borii", "borii");
   const r = await A.logic.pair("Boria");
   assert.equal(r.ok, false, "pair ma zwrocic porazke po bledzie gry");
   const m = A.logic.getContact("Boria").machine;
@@ -135,8 +135,8 @@ test("W10: pairCtrlSendFailed — blad gry mid-flight przy akceptacji", async ()
   const A = makeLogic("adal");
   const B = makeLogic("boria", { gameErrorOnSend: true });
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adali");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adali");
   const r = await A.logic.pair("Boria");
   assert.equal(r.ok, true);
   const offerCmd = A.sent[A.sent.length - 1];
@@ -190,8 +190,8 @@ test("W10: odrzucenie — blad gry w trakcie await, status z tabeli, bez printu"
   const A = makeLogic("adal");
   const B = makeLogic("boria", { gameErrorOnSend: true });
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adali");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adali");
   const r = await A.logic.pair("Boria");
   assert.equal(r.ok, true);
   const offerCmd = A.sent[A.sent.length - 1];
@@ -212,7 +212,7 @@ test("W10: odrzucenie — blad gry w trakcie await, status z tabeli, bez printu"
 test("W10: onTimeout oferty — wpis w historii (brak potwierdzenia)", async () => {
   const A = makeLogic("adal");
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
+  await A.logic.addContact("Boria", "borii", "borii");
   await A.logic.pair("Boria");
   // timeout echa kontrolnego: odpal wszystkie zywe timery (jak multicast.test.mjs)
   const pending = A.timers.filter((t) => !t.dead);

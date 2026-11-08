@@ -51,10 +51,10 @@ async function setupThree() {
   const B = makeLogic("boria");
   const C = makeLogic("celia");
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adalowi");
-  A.logic.addContact("Celia", "celii", "celii");
-  C.logic.addContact("Adal", "adala", "adalowi");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adalowi");
+  await A.logic.addContact("Celia", "celii", "celii");
+  await C.logic.addContact("Adal", "adala", "adalowi");
   const pairOne = async (peer, other, otherName, gen) => {
     await A.logic.pair(peer);
     const offer = payloadOf(A.sent[A.sent.length - 1]);

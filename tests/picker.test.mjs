@@ -79,7 +79,7 @@ function openPanelWith(dom, logic, name) {
 
 test("panel: picker Do: — checklista alfabetyczna, niesparowane disabled", async () => {
   const { A } = await setupA();
-  A.logic.addContact("Dagmara", "dagmary", "dagmarze");
+  await A.logic.addContact("Dagmara", "dagmary", "dagmarze");
   const dom = makeDom();
   const panel = openPanelWith(dom, A.logic, "Boria");
   const root = panel._root;

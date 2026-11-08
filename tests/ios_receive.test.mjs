@@ -73,8 +73,8 @@ async function setupPair(optsA = {}) {
   const A = makeLogic("adal", null, { ios: iosA });
   const B = makeLogic("boria", null, { ios: makeFakeIos() });
   await tick(); await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adalowa");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adalowa");
   const pr = await A.logic.pair("Boria");
   assert.equal(pr.ok, true, "pair: " + JSON.stringify(pr));
   const offer = payloadOf(A.sent[A.sent.length - 1]);
@@ -141,7 +141,7 @@ test("W6.2: odbiór — pełny wpis image{format,width,height,caption,bytes}, la
 
 test("W6.2: TTL z ramki (U5) — ttlSec na wpisie, expiresAt dopiero po odsłonięciu", async () => {
   const { A, B } = await setupPair();
-  A.logic.setDisappearing("Boria", 30);
+  await A.logic.setDisappearing("Boria", 30);
   const wire = await sendImageWire(A);
   await B.logic.onLine("Adal szepcze do ciebie: " + wire);
   await tick();

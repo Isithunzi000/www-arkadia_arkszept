@@ -63,6 +63,7 @@ import {
   voiceTierLines,
 } from "./vos.js";
 import { demuxOpusWebM, muxOpusWebM, packOpusDiet, unpackOpusDiet } from "./webm.js";
+import { createStorageAdapter } from "./storage.js";
 
 import {
   IMAGE_FORMAT_AVIF,
@@ -254,6 +255,11 @@ export function createArkszeptLogic(deps) {
   }
 
   // --- storage (klucze 1:1 z index.ts; backend = deps) ---
+  const checkedStorage = createStorageAdapter({
+    setItem: (key, value) => D.storageSet(key, value),
+    removeItem: (key) => D.storageRemove(key),
+  });
+
   function storageGet(key) {
     try {
       return D.storageGet(key);
@@ -263,20 +269,19 @@ export function createArkszeptLogic(deps) {
   }
 
   function storageSet(key, value) {
-    try {
-      D.storageSet(key, value);
-      return true;
-    } catch {
-      return false;
-    }
+    return checkedStorage.setSync(key, value);
   }
 
   function storageRemove(key) {
-    try {
-      D.storageRemove(key);
-    } catch {
-      // ignore
-    }
+    return checkedStorage.removeSync(key);
+  }
+
+  function storageSetAsync(key, value) {
+    return checkedStorage.set(key, value);
+  }
+
+  function storageRemoveAsync(key) {
+    return checkedStorage.remove(key);
   }
 
   function contactsKey() {
@@ -336,7 +341,7 @@ export function createArkszeptLogic(deps) {
   }
 
   function deleteMachineSnapshot(name) {
-    storageRemove(machineStorageKey(name));
+    return storageRemove(machineStorageKey(name));
   }
 
   // --- entropia: kazdy nowy klucz prywatny pochodzi wylacznie z CSPRNG ---
@@ -391,14 +396,14 @@ export function createArkszeptLogic(deps) {
     return c;
   }
 
-  function saveContacts() {
-    const list = Array.from(contacts.values()).map((c) => ({
+  function saveContacts(source) {
+    const list = Array.from((source || contacts).values()).map((c) => ({
       name: c.name,
       genitive: c.genitive,
       dative: c.dative,
       voiceMuted: c.voiceMuted === true ? true : undefined,
     }));
-    storageSet(contactsKey(), JSON.stringify(list));
+    return storageSetAsync(contactsKey(), JSON.stringify(list));
   }
 
   function loadContacts() {
@@ -1437,7 +1442,12 @@ export function createArkszeptLogic(deps) {
     }
     let frame;
     try {
-      frame = c.machine.clickPair().frame;
+      const offered = c.machine.clickPair();
+      if (!offered.ok) {
+        setStatus(offered.reason, "error");
+        return { ok: false, reason: offered.reason };
+      }
+      frame = offered.frame;
     } catch {
       setStatus(MSG_KEYGEN_FAIL, "error");
       return { ok: false, reason: MSG_KEYGEN_FAIL };
@@ -1879,7 +1889,7 @@ export function createArkszeptLogic(deps) {
   }
 
   function saveVoicePtt(v) {
-    storageSet(charPrefix() + LS_VOICE_PTT_KEY, v ? "1" : "0");
+    return storageSetAsync(charPrefix() + LS_VOICE_PTT_KEY, v ? "1" : "0");
   }
 
   // U6b: bind nagrywania — wlasny key-capture w Ustawieniach (NIE slot
@@ -1897,13 +1907,9 @@ export function createArkszeptLogic(deps) {
   }
 
   function setVoiceBind(b) {
-    try {
-      if (b) storageSet(LS_VOICE_BIND_KEY, JSON.stringify(b));
-      else storageRemove(LS_VOICE_BIND_KEY);
-      return true;
-    } catch {
-      return false;
-    }
+    return b
+      ? storageSetAsync(LS_VOICE_BIND_KEY, JSON.stringify(b))
+      : storageRemoveAsync(LS_VOICE_BIND_KEY);
   }
 
   function voiceState() {
@@ -1959,7 +1965,7 @@ export function createArkszeptLogic(deps) {
   }
 
   function saveVoiceAutoplay(v) {
-    storageSet(LS_VOICE_AUTOPLAY_KEY, v ? "1" : "0");
+    return storageSetAsync(LS_VOICE_AUTOPLAY_KEY, v ? "1" : "0");
   }
 
   // W26-5 (dg loadEnterSends L2130-2141 / saveEnterSends L2142-2148):
@@ -1971,7 +1977,7 @@ export function createArkszeptLogic(deps) {
   }
 
   function saveEnterSends(v) {
-    storageSet(LS_ENTER_SENDS_KEY, v ? "1" : "0");
+    return storageSetAsync(LS_ENTER_SENDS_KEY, v ? "1" : "0");
   }
 
   // --- odtwarzanie odebranych (U4b, port rp L6490-6544) ---
@@ -2049,11 +2055,18 @@ export function createArkszeptLogic(deps) {
   }
 
   // W3e/U7b: wyciszenie per kontakt (persist w zapisie kontaktów 1:1 z rp)
-  function setVoiceMuted(contactName, muted) {
+  async function setVoiceMuted(contactName, muted) {
     const c = contacts.get(contactName);
     if (!c) return { ok: false, reason: "Brak kontaktu" };
-    c.voiceMuted = !!muted;
-    saveContacts();
+    const nextMuted = !!muted;
+    const candidate = new Map(contacts);
+    candidate.set(c.name, { ...c, voiceMuted: nextMuted });
+    if (!(await saveContacts(candidate))) {
+      const text = "Nie zapisano ustawienia wyciszenia dla " + c.name;
+      setStatus(text, "error");
+      return { ok: false, reason: text };
+    }
+    c.voiceMuted = nextMuted;
     emitContacts();
     return { ok: true };
   }
@@ -2084,9 +2097,10 @@ export function createArkszeptLogic(deps) {
   }
 
   // start dopiero PO pierwszej udanej nodze wysyłki (spec 16.3 V6)
-  function vosCooldownStart(src) {
-    storageSet(VOS_COOLDOWN_KEY, String(now()));
-    storageSet(VOS_COOLDOWN_SRC_KEY, src);
+  async function vosCooldownStart(src) {
+    const srcSaved = await storageSetAsync(VOS_COOLDOWN_SRC_KEY, src);
+    if (!srcSaved) return false;
+    return storageSetAsync(VOS_COOLDOWN_KEY, String(now()));
   }
 
   // cele głosówki (rp mcVoiceTargets L5991): tylko sparowani + encryptOut;
@@ -2412,6 +2426,7 @@ export function createArkszeptLogic(deps) {
 
     const failed = [];
     let vosCdStarted = false;
+    let vosCooldownSaveFailed = false;
     for (const { rc, leg, codecId } of legsAll) {
       const bits = bitsByCodec.get(codecId);
       if (!bits) {
@@ -2450,7 +2465,7 @@ export function createArkszeptLogic(deps) {
       // V6: cooldown globalny 120 s — start PO pierwszej udanej nodze
       if (leg.status !== "failed" && !vosCdStarted) {
         vosCdStarted = true;
-        vosCooldownStart(vosSrc);
+        if (!(await vosCooldownStart(vosSrc))) vosCooldownSaveFailed = true;
       }
     }
     if (entry.recipients) mcAggregate(entry);
@@ -2461,6 +2476,8 @@ export function createArkszeptLogic(deps) {
       parts.push("Pominięto: " + plan.skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
     if (failed.length)
       parts.push("Niedoręczono do " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+    if (vosCooldownSaveFailed)
+      parts.push("Nie zapisano blokady czasowej wiadomości głosowej — przed kolejną wysyłką odczekaj 120 sekund");
     setStatus(parts.join(" · "), parts.length ? "error" : "info");
     return { ok: failed.length === 0, skipped: plan.skipped, failed };
   }
@@ -2555,7 +2572,7 @@ export function createArkszeptLogic(deps) {
   }
 
   function saveIosGray(v) {
-    storageSet(charPrefix() + LS_IOS_GRAY_KEY, v ? "1" : "0");
+    return storageSetAsync(charPrefix() + LS_IOS_GRAY_KEY, v ? "1" : "0");
   }
 
   function imageCooldownLeft() {
@@ -2565,7 +2582,7 @@ export function createArkszeptLogic(deps) {
   // F-7 (rp L7092): start dopiero za pierwszym pomyślnym fragmentem;
   // timestamp PRZED pierwszym fragmentem (decyzja 28: reload nie resetuje)
   function iosCooldownStart() {
-    storageSet(IOS_COOLDOWN_LS_KEY, String(now()));
+    return storageSetAsync(IOS_COOLDOWN_LS_KEY, String(now()));
   }
 
   function imagePreview() {
@@ -2596,6 +2613,9 @@ export function createArkszeptLogic(deps) {
     // nagrywanie/podglad glosowy przerywamy bez pytania
     if (vosRecording || vosPreview) voiceAbort();
     const rescale = !!(opts && opts.rescale);
+    const rescaleGray = rescale && opts && typeof opts.gray === "boolean"
+      ? opts.gray
+      : loadIosGray();
     // fala B4: guard «Zajęte» wykarczowany — nowy pick ZAWSZE wygrywa
     // (koniec milczących odrzutów; 1:1 dg iosProcessBytes). Przejazd
     // rescale z toggle'a szarości = re-enkod przez maszynę ze stanu GOTOWY.
@@ -2614,7 +2634,7 @@ export function createArkszeptLogic(deps) {
       // fala B5: cel = zapisana preferencja (handler panelu zapisuje przed
       // wywołaniem); ten sam cel w toku = no-op maszyny — stan żyje w
       // maszynie, nic nie ruszamy (inaczej każdy klik restartował enkod)
-      gen = iosSt.beginGrayRecalc(loadIosGray());
+      gen = iosSt.beginGrayRecalc(rescaleGray);
       if (!gen) {
         if (iosSt.grayRecalc) return { ok: true };
         return { ok: false, reason: "brak finalnego podglądu" };
@@ -2646,7 +2666,7 @@ export function createArkszeptLogic(deps) {
     // I5: format na drucie wg caps bit2 peera (1 -> AVIF, 0 -> WebP)
     const format = (c.machine.peerCaps & 4) !== 0 ? IMAGE_FORMAT_AVIF : IMAGE_FORMAT_WEBP;
     // A3 (1a): skala szarości wg persistu per postać; drabinka .gray/.color
-    const gray = loadIosGray();
+    const gray = rescale ? rescaleGray : loadIosGray();
     const allPresets = IOS_PRESETS[format === IMAGE_FORMAT_AVIF ? "avif" : "webp"][gray ? "gray" : "color"];
     // 7K-B1: natychmiastowy pierwszy rung — zanim wystartuje drabinka
     // AVIF (ravif WASM = sekundy blokady main thread, szczególnie
@@ -2748,8 +2768,13 @@ export function createArkszeptLogic(deps) {
     else iosSt.publishFinal(gen, finalPreview);
     iosSyncMirror();
     emitProcessing(); // fala 1.5.10: koniec stanu -> pelny podglad
-    setStatus("");
-    return { ok: true };
+    const graySaved = rescale ? await saveIosGray(gray) : true;
+    if (!graySaved) {
+      setStatus("Podgląd obrazu jest gotowy, ale nie zapisano ustawienia skali szarości", "error");
+    } else {
+      setStatus("");
+    }
+    return { ok: true, graySaved };
   }
 
   // wysyłka podglądu (rp sendIosPreview L7027): caption <= 100 B,
@@ -2830,10 +2855,13 @@ export function createArkszeptLogic(deps) {
     }
     await sendMulticastLeg(c, c, entry, leg, inner, undefined);
     entry.status = leg.status;
-    if (leg.status !== "failed") iosCooldownStart(); // F-7
+    const cooldownSaved = leg.status !== "failed" ? await iosCooldownStart() : true; // F-7
     if (leg.status === "failed") {
       setStatus("Niedoręczono do " + c.name + " (" + humanizeSealReason(leg.reason) + ")", "error");
       return { ok: false, failed: [{ name: c.name, reason: leg.reason || "niedoręczono" }] };
+    }
+    if (!cooldownSaved) {
+      setStatus("Nie zapisano blokady czasowej obrazu — przed kolejną wysyłką odczekaj 120 sekund", "error");
     }
     return { ok: true, failed: [] };
   }
@@ -2979,8 +3007,9 @@ export function createArkszeptLogic(deps) {
   }
 
   function saveTtlSec(contactName, sec) {
-    if (sec === null) storageRemove(ttlKey(contactName));
-    else storageSet(ttlKey(contactName), String(sec));
+    return sec === null
+      ? storageRemoveAsync(ttlKey(contactName))
+      : storageSetAsync(ttlKey(contactName), String(sec));
   }
 
   // Reakcje (W7.2) 1:1 rp L7142: tylko wpisy bieżącej epoki sesji
@@ -3098,7 +3127,7 @@ export function createArkszeptLogic(deps) {
   // CREATE-ONLY — duplikat nie nadpisuje form (nadpisanie = edycja, a ta
   // jest osobną operacją przez editContact, zeby nie zabijac parowania
   // przypadkowym zapisem). UI rozpoznaje duplikat po reason "exists".
-  function addContact(nameRaw, genitiveRaw, dativeRaw) {
+  async function addContact(nameRaw, genitiveRaw, dativeRaw) {
     const name = normalizeName(trimEdges(nameRaw));
     if (!NAME_RE.test(name)) return { ok: false, reason: "Nieprawidłowe imię" };
     const genitive =
@@ -3112,16 +3141,23 @@ export function createArkszeptLogic(deps) {
     if (contacts.has(name)) {
       return { ok: false, reason: "exists", contact: contacts.get(name) };
     }
-    contacts.set(name, newContact(name, genitive, dative, "szept"));
-    saveContacts();
+    const contact = newContact(name, genitive, dative, "szept");
+    const candidate = new Map(contacts);
+    candidate.set(name, contact);
+    if (!(await saveContacts(candidate))) {
+      const text = "Nie zapisano kontaktu " + name + ". Spróbuj ponownie.";
+      setStatus(text, "error");
+      return { ok: false, reason: text };
+    }
+    contacts.set(name, contact);
     emitContacts();
-    return { ok: true, contact: contacts.get(name) };
+    return { ok: true, contact };
   }
 
   // W16 1:1 z dargoth confirmEditContact (L5612-5627): zapis wyłącznie
   // dopełniacza i celownika istniejącego kontaktu (mianownik read-only —
   // maszyna v2 jest snapshotowana pod nazwą).
-  function editContact(nameRaw, genitiveRaw, dativeRaw) {
+  async function editContact(nameRaw, genitiveRaw, dativeRaw) {
     const name = normalizeName(trimEdges(nameRaw));
     const c = contacts.get(name);
     if (!c) return { ok: false, reason: "Brak kontaktu" };
@@ -3130,9 +3166,17 @@ export function createArkszeptLogic(deps) {
     if (!NAME_RE.test(genitive) || !NAME_RE.test(dative)) {
       return { ok: false, reason: "Nieprawidłowe formy" };
     }
-    c.genitive = genitive.toLowerCase();
-    c.dative = dative.toLowerCase();
-    saveContacts();
+    const nextGenitive = genitive.toLowerCase();
+    const nextDative = dative.toLowerCase();
+    const candidate = new Map(contacts);
+    candidate.set(name, { ...c, genitive: nextGenitive, dative: nextDative });
+    if (!(await saveContacts(candidate))) {
+      const text = "Nie zapisano form kontaktu dla " + name + ". Spróbuj ponownie.";
+      setStatus(text, "error");
+      return { ok: false, reason: text };
+    }
+    c.genitive = nextGenitive;
+    c.dative = nextDative;
     emitContacts();
     return { ok: true, contact: c };
   }
@@ -3147,12 +3191,26 @@ export function createArkszeptLogic(deps) {
     return null;
   }
 
-  function removeContact(name) {
+  async function removeContact(name) {
     const c = contacts.get(name);
     if (!c) return { ok: false, reason: "Brak kontaktu" };
+    const candidate = new Map(contacts);
+    candidate.delete(name);
+    if (!(await saveContacts(candidate))) {
+      const text = "Nie zapisano usunięcia kontaktu " + name + ". Kontakt pozostał bez zmian.";
+      setStatus(text, "error");
+      return { ok: false, reason: text };
+    }
+    if (!deleteMachineSnapshot(name)) {
+      const restored = await saveContacts(contacts);
+      const text = restored
+        ? "Nie zapisano usunięcia danych szyfrowania dla " + name + ". Kontakt pozostał na liście."
+        : "Nie zapisano usunięcia danych szyfrowania dla " + name + " i nie udało się przywrócić poprzedniej listy kontaktów.";
+      setStatus(text, "error");
+      return { ok: false, reason: text, restored };
+    }
+    for (const entry of c.history) revokeImageUrl(entry);
     contacts.delete(name);
-    deleteMachineSnapshot(name);
-    saveContacts();
     emitContacts();
     return { ok: true };
   }
@@ -3174,7 +3232,8 @@ export function createArkszeptLogic(deps) {
   }
 
   function setDisappearing(name, sec) {
-    if (contacts.get(name)) saveTtlSec(name, sec);
+    if (!contacts.get(name)) return Promise.resolve(false);
+    return saveTtlSec(name, sec);
   }
 
   // --- komendy gracza (bramka Input.send w shim-ie) ---

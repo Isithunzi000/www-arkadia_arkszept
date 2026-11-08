@@ -42,8 +42,8 @@ async function makeOffered() {
   const A = makeLogic("adal");
   const B = makeLogic("boria");
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adali");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adali");
   const r = await A.logic.pair("Boria");
   assert.equal(r.ok, true);
   const offerCmd = A.sent[A.sent.length - 1];
@@ -88,7 +88,7 @@ test("B6: odrzucenie oferty — nadawca dostaje PAIR_REJECT i wraca do N", async
 test("B6: reject bez oferty przychodzącej = cichy brak akcji", async () => {
   const A = makeLogic("adal");
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
+  await A.logic.addContact("Boria", "borii", "borii");
   const sentBefore = A.sent.length;
   const r = await A.logic.reject("Boria");
   assert.equal(r.ok, false);
@@ -120,7 +120,7 @@ test("B6: guard anty-spam — duplikat rejectu bez pending ignorowany", async ()
 test("B6: reject bez oferty przychodzącej = odmowa, zero ramek", async () => {
   const A = makeLogic("adal");
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
+  await A.logic.addContact("Boria", "borii", "borii");
   const sentBefore = A.sent.length;
   const r = await A.logic.reject("Boria");
   assert.equal(r.ok, false);

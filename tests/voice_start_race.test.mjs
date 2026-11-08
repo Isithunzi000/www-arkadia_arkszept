@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createArkszeptLogic } from "../src/arkadia_arkszept/arkszept_logic.js";
 import { deferred } from "./audio_worklet_testkit.mjs";
 
-function makeLogic(audio, clock) {
+async function makeLogic(audio, clock) {
   const storage = new Map();
   const statuses = [];
   const logic = createArkszeptLogic({
@@ -22,7 +22,7 @@ function makeLogic(audio, clock) {
     ...(clock || {}),
   });
   logic.init();
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   return { logic, statuses };
 }
 
@@ -41,7 +41,7 @@ function pendingAudio() {
 
 test("logika: drugi start przed resolve start() jest odrzucony bez drugiego mikrofonu", async () => {
   const audio = pendingAudio();
-  const { logic } = makeLogic(audio);
+  const { logic } = await makeLogic(audio);
   const first = logic.startVoice("Boria", ["Boria"]);
   const second = logic.startVoice("Boria", ["Boria"]);
   audio.gate.resolve();
@@ -54,7 +54,7 @@ test("logika: drugi start przed resolve start() jest odrzucony bez drugiego mikr
 
 test("logika: voiceAbort podczas startu zatrzymuje adapter i nie wskrzesza nagrania", async () => {
   const audio = pendingAudio();
-  const { logic } = makeLogic(audio);
+  const { logic } = await makeLogic(audio);
   const starting = logic.startVoice("Boria", ["Boria"]);
   logic.voiceAbort();
   audio.gate.resolve();
@@ -68,7 +68,7 @@ test("logika: voiceAbort podczas startu zatrzymuje adapter i nie wskrzesza nagra
 
 test("logika: finishVoice podczas startu anuluje oczekujaca sesje", async () => {
   const audio = pendingAudio();
-  const { logic } = makeLogic(audio);
+  const { logic } = await makeLogic(audio);
   const starting = logic.startVoice("Boria", ["Boria"]);
   const finishing = await logic.finishVoice();
   audio.gate.resolve();
@@ -87,7 +87,7 @@ test("logika: blad startu zwalnia gate i pozwala ponowic", async () => {
     async start() { starts += 1; if (starts === 1) throw new Error("brak uprawnien"); },
     async stop() { return { pcm: new Int16Array(8000).fill(1000), sampleRate: 8000, webm: null }; },
   };
-  const { logic } = makeLogic(audio);
+  const { logic } = await makeLogic(audio);
   const failed = await logic.startVoice("Boria", ["Boria"]);
   assert.equal(failed.ok, false);
   const retried = await logic.startVoice("Boria", ["Boria"]);
@@ -105,7 +105,7 @@ test("logika: watchdog startu capture abortuje zawieszony start (10 s)", { timeo
   // (domyslny mock z makeLogic zwraca niewywolywalny handle).
   const audio = pendingAudio();
   audio.start = () => new Promise(() => {}); // wieczny wiesz
-  const { logic, statuses } = makeLogic(audio, {
+  const { logic, statuses } = await makeLogic(audio, {
     setTimeoutFn: (cb, ms) => setTimeout(cb, ms),
     clearTimeoutFn: (t) => clearTimeout(t),
   });
@@ -128,7 +128,7 @@ test("logika: pozny wynik stop po abort nie tworzy podgladu i uzywa adapter abor
     stop() { this.stops += 1; return gate.promise; },
     async abort() { this.aborts += 1; },
   };
-  const { logic } = makeLogic(audio);
+  const { logic } = await makeLogic(audio);
   await logic.startVoice("Boria", ["Boria"]);
   const finishing = logic.finishVoice();
   logic.voiceAbort();
@@ -148,7 +148,7 @@ test("logika: rownolegle finish jest single-flight i daje jeden podglad", async 
     stop() { this.stops += 1; return gate.promise; },
     async abort() {},
   };
-  const { logic } = makeLogic(audio);
+  const { logic } = await makeLogic(audio);
   await logic.startVoice("Boria", ["Boria"]);
   const first = logic.finishVoice();
   const second = logic.finishVoice();

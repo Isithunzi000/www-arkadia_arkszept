@@ -97,8 +97,8 @@ async function setupPaired() {
   A.panel = panelA;
   B.panel = panelB;
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adalowi");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adalowi");
   await A.logic.pair("Boria");
   const offer = payloadOf(A.sent[A.sent.length - 1]);
   A.logic.onLine("Szepczesz do Boria: " + offer);
@@ -210,7 +210,7 @@ test("1.3.0: ESC podczas nagrywania przerywa i mówi 'Nagrywanie przerwane'", as
 test("1.3.0: zmiana rozmowy podczas nagrywania przerywa z komunikatem", async () => {
   const { A, panelA } = await setupPaired();
   const root = rootA(A);
-  A.logic.addContact("Celia", "celii", "celii");
+  await A.logic.addContact("Celia", "celii", "celii");
   panelA.handleEvent("contacts", {});
   $(root, ".mic-btn").click();
   await tick();

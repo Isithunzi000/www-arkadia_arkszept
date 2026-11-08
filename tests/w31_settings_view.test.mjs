@@ -73,11 +73,11 @@ function setWidth(dom, panel, width) {
   }
 }
 
-function fixture(width = 800) {
+async function fixture(width = 800) {
   const dom = makeDom();
   trackRo(dom);
   const logic = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
   setWidth(dom, panel, width);
@@ -101,7 +101,7 @@ function openSettingsViaMenu(root) {
 
 test("W31.2: ustawienia renderuja sie w strefie historii (.hist), nie paskiem", async () => {
   storeMap.clear();
-  const { root } = fixture(800);
+  const { root } = await fixture(800);
   openSettingsViaGear(root);
   await tick();
   const settings = $(root, ".hist .settings");
@@ -111,7 +111,7 @@ test("W31.2: ustawienia renderuja sie w strefie historii (.hist), nie paskiem", 
 
 test("W31.2: naglowek ustawien ma strzalke wstecz (aria-label Wroc)", async () => {
   storeMap.clear();
-  const { root } = fixture(800);
+  const { root } = await fixture(800);
   openSettingsViaGear(root);
   await tick();
   const back = $(root, ".hist .settings .settings-back");
@@ -121,7 +121,7 @@ test("W31.2: naglowek ustawien ma strzalke wstecz (aria-label Wroc)", async () =
 
 test("W31.2: klik strzalki zamyka ustawienia i przywraca historie (2-panel)", async () => {
   storeMap.clear();
-  const { root } = fixture(800);
+  const { root } = await fixture(800);
   openSettingsViaGear(root);
   await tick();
   $(root, ".hist .settings .settings-back").click();
@@ -133,7 +133,7 @@ test("W31.2: klik strzalki zamyka ustawienia i przywraca historie (2-panel)", as
 
 test("W31.2: 1-panel — klik strzalki z ustawien wraca do aktywnej rozmowy", async () => {
   storeMap.clear();
-  const { root } = fixture(500); // < 640 = 1-panel
+  const { root } = await fixture(500); // < 640 = 1-panel
   // przejsc do rozmowy (kolumna main), otworzyc ustawienia z menu trojkropka
   $(root, ".crow").click();
   await tick();
@@ -150,7 +150,7 @@ test("W31.2: 1-panel — klik strzalki z ustawien wraca do aktywnej rozmowy", as
 
 test("W31.2: 1-panel — ustawienia otwarte z listy wracaja do listy", async () => {
   storeMap.clear();
-  const { root } = fixture(500);
+  const { root } = await fixture(500);
   openSettingsViaGear(root);
   await tick();
   assert.ok($(root, ".hist .settings"), "ustawienia otwarte z listy");
@@ -162,7 +162,7 @@ test("W31.2: 1-panel — ustawienia otwarte z listy wracaja do listy", async () 
 
 test("W31.2: Esc nadal zamyka ustawienia (regresja)", async () => {
   storeMap.clear();
-  const { dom, root } = fixture(800);
+  const { dom, root } = await fixture(800);
   openSettingsViaGear(root);
   await tick();
   assert.ok($(root, ".hist .settings"), "ustawienia otwarte");

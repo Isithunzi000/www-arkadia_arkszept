@@ -14,6 +14,12 @@ export function makeOverlayPanel(options = {}) {
   }
   const storage = new Map();
   const sent = [];
+  const names = options.contacts || ["Boria"];
+  storage.set("currentCharacter", "adal");
+  storage.set("adal:arkszept.contacts", JSON.stringify(names.map((name) => {
+    const key = name.toLowerCase();
+    return { name, genitive: key, dative: key };
+  })));
   const logic = createArkszeptLogic({
     sendCommand: async (cmd) => { sent.push(cmd); },
     printLine: () => {},
@@ -28,10 +34,7 @@ export function makeOverlayPanel(options = {}) {
     onEvent: () => {},
   });
   logic.init();
-  const names = options.contacts || ["Boria"];
   for (const name of names) {
-    const key = name.toLowerCase();
-    logic.addContact(name, key, key);
     const item = logic.getContact(name);
     item.machine.state = "sparowany";
     item.machine.session.kSend = new Uint8Array(32).fill(1);

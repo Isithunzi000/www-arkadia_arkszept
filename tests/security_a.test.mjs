@@ -104,7 +104,7 @@ function machineState(machine) {
 test("3.9: inicjalizacja nie tworzy zapasowej pary, parowanie pobiera jeden klucz", async () => {
   const ctx = makeLogic();
   assert.equal(ctx.randomCalls(), 0, "inicjalizacja nie wolno generowac klucza na zapas");
-  ctx.logic.addContact("Boria", "borii", "borii");
+  await ctx.logic.addContact("Boria", "borii", "borii");
   const result = await ctx.logic.pair("Boria");
   assert.equal(result.ok, true);
   assert.equal(ctx.randomCalls(), 1);
@@ -113,7 +113,7 @@ test("3.9: inicjalizacja nie tworzy zapasowej pary, parowanie pobiera jeden kluc
 test("3.9: brak CSPRNG zatrzymuje parowanie bez komendy i bez oferty", async () => {
   const ctx = makeLogic({ randomBytes: () => null });
   await tick();
-  ctx.logic.addContact("Boria", "borii", "borii");
+  await ctx.logic.addContact("Boria", "borii", "borii");
   const result = await ctx.logic.pair("Boria");
   assert.equal(result.ok, false);
   assert.equal(result.reason, "Przeglądarka nie udostępniła bezpiecznego generatora liczb losowych");
@@ -124,7 +124,7 @@ test("3.9: brak CSPRNG zatrzymuje parowanie bez komendy i bez oferty", async () 
 
 test("3.9: tor kluczy nie zapisuje puli entropii", async () => {
   const ctx = makeLogic();
-  ctx.logic.addContact("Boria", "borii", "borii");
+  await ctx.logic.addContact("Boria", "borii", "borii");
   const result = await ctx.logic.pair("Boria");
   assert.equal(result.ok, true);
   await tick();
@@ -176,7 +176,7 @@ test("3.10: clickAccept z all-zero zachowuje oferte i cala sesje", async () => {
 test("3.10: nieprawidlowy PAIR_ACCEPT daje lokalny blad bez odpowiedzi i falszywego sukcesu", async () => {
   const ctx = makeLogic();
   await tick();
-  ctx.logic.addContact("Boria", "borii", "borii");
+  await ctx.logic.addContact("Boria", "borii", "borii");
   assert.equal((await ctx.logic.pair("Boria")).ok, true);
   const contact = ctx.logic.getContact("Boria");
   const offer = contact.machine.pending[0];
@@ -266,7 +266,7 @@ for (const [label, snapshot] of [
 test("3.11: nowy zapis maszyny zawiera wersje 1", async () => {
   const ctx = makeLogic();
   await tick();
-  ctx.logic.addContact("Boria", "borii", "borii");
+  await ctx.logic.addContact("Boria", "borii", "borii");
   const result = await ctx.logic.pair("Boria");
   assert.equal(result.ok, true);
   const raw = ctx.storage.get("adal:arkszept.v2.machine.boria");

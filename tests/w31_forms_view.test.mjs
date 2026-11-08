@@ -57,10 +57,10 @@ function makeDom() {
   return dom;
 }
 
-function fixture() {
+async function fixture() {
   const dom = makeDom();
   const logic = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
   return { dom, logic, panel, root: panel._root };
@@ -73,7 +73,7 @@ const PANEL_SRC = readFileSync(
 
 test("W31.3: forma dodawania renderuje sie w strefie historii (.hist .add-form)", async () => {
   storeMap.clear();
-  const { root } = fixture();
+  const { root } = await fixture();
   $(root, ".add-btn").click();
   await tick();
   const form = $(root, ".hist .add-form");
@@ -84,7 +84,7 @@ test("W31.3: forma dodawania renderuje sie w strefie historii (.hist .add-form)"
 
 test("W31.3: forma edycji renderuje sie w strefie historii (.hist .edit-form)", async () => {
   storeMap.clear();
-  const { root } = fixture();
+  const { root } = await fixture();
   $(root, ".crow").click();
   await tick();
   $(root, ".menu-btn").click();
@@ -110,7 +110,7 @@ test("W31.3: pola formy na pelna szerokosc + placeholder mniejszy (CSS 1:1 dg)",
 
 test("W31.3: guard brudnej formy w pasie pod naglowkiem (.inline-guard-host)", async () => {
   storeMap.clear();
-  const { dom, root } = fixture();
+  const { dom, root } = await fixture();
   $(root, ".add-btn").click();
   await tick();
   const nameInput = $(root, ".hist .add-form input");
@@ -128,7 +128,7 @@ test("W31.3: guard brudnej formy w pasie pod naglowkiem (.inline-guard-host)", a
 
 test("W31.3: Anuluj zamyka forme i przywraca historie (regresja W16)", async () => {
   storeMap.clear();
-  const { root } = fixture();
+  const { root } = await fixture();
   $(root, ".add-btn").click();
   await tick();
   assert.ok($(root, ".hist .add-form"), "forma otwarta");

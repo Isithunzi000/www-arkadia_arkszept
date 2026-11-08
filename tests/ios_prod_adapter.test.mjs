@@ -314,8 +314,8 @@ async function setupPair(optsA = {}, optsB = {}) {
   A.kit = kitA; B.kit = kitB;
   // refillSpareKeyPair() asynchroniczny — bez tykniecia pair() pada
   await tick(); await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adalowa");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adalowa");
   useKit(kitA);
   await A.logic.pair("Boria");
   const offer = payloadOf(A.sent[A.sent.length - 1]);
@@ -471,7 +471,7 @@ test("peer bez caps bit2 -> WebP przez canvas.toBlob; downscale 1600x800 -> 640x
   A = makeLogic("adal", { storage: shared });
   A.kit = makeImageKit({ dims: { width: 1600, height: 800 } });
   useKit(A.kit);
-  if (!A.logic.getContact("Boria")) A.logic.addContact("Boria", "borii", "borii");
+  if (!A.logic.getContact("Boria")) await A.logic.addContact("Boria", "borii", "borii");
 
   // skryptowane bajty webp z toBlob (tor przegladarkowy — natywny glue)
   const webp = new Uint8Array(1500);

@@ -47,8 +47,8 @@ async function pairAB() {
   const A = makeLogic("adal");
   const B = makeLogic("boria");
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adalowi");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adalowi");
   await A.logic.pair("Boria");
   const offer = A.sent[A.sent.length - 1].slice(A.sent[A.sent.length - 1].lastIndexOf(" ") + 1);
   B.logic.onLine("Adal szepcze do ciebie: <P>".replace("<P>", offer));
@@ -81,11 +81,11 @@ test("logika: ttlSec() getter + presety; odrzucenie wartości spoza presetów", 
   const { A } = await pairAB();
   assert.equal(typeof A.logic.ttlSec, "function", "brak ttlSec()");
   assert.equal(A.logic.ttlSec("Boria"), null, "domyślnie wyłączone");
-  A.logic.setDisappearing("Boria", 30);
+  await A.logic.setDisappearing("Boria", 30);
   assert.equal(A.logic.ttlSec("Boria"), 30);
-  A.logic.setDisappearing("Boria", 45); // poza TTL_PRESETS
+  await A.logic.setDisappearing("Boria", 45); // poza TTL_PRESETS
   assert.equal(A.logic.ttlSec("Boria"), null, "45 s odrzucone (niepreset)");
-  A.logic.setDisappearing("Boria", 0); // 0 = wyłączenie
+  await A.logic.setDisappearing("Boria", 0); // 0 = wyłączenie
   assert.equal(A.logic.ttlSec("Boria"), null);
 });
 

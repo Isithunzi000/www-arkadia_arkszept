@@ -54,7 +54,7 @@ const { win } = await (async () => {
 
 const core = win.__arkszept_core;
 
-test("main: adapter audio widoczny w core i to ten z szwa (twin)", () => {
+test("main: adapter audio widoczny w core i to ten z szwa (twin)", async () => {
   assert.ok(core.vosAdapter, "core.vosAdapter istnieje");
   assert.equal(core.vosAdapter, fakeAdapter, "fake wstrzykniety przez __arkszeptVosAdapter");
 });
@@ -69,7 +69,7 @@ test("main: deps.audio podpiety — startVoice przechodzi gate adaptera", async 
   assert.equal(fakeAdapter.started, 0, "bez kontaktu start() nie wywolany");
   // kontakt istniejacy: gate audio przechodzi, nagrywanie rusza
   // (walidacja odbiorcow jest dopiero w sendVoice — tak jak w rp)
-  core.logic.addContact("Boria", "borii", "borii");
+  await core.logic.addContact("Boria", "borii", "borii");
   const r2 = await core.logic.startVoice("Boria", ["Boria"]);
   assert.equal(r2.ok, true, "nagrywanie rusza z adapterem");
   assert.equal(fakeAdapter.started, 1, "fake start() wywolany");

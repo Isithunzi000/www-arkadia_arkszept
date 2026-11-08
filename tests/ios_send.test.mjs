@@ -69,8 +69,8 @@ async function setupPair(optsA = {}) {
   const A = makeLogic("adal", null, { ios: iosA });
   const B = makeLogic("boria");
   await tick(); await tick(); // warmup refillSpareKeyPair
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adalowa");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adalowa");
   await A.logic.pair("Boria");
   const offer = payloadOf(A.sent[A.sent.length - 1]);
   A.logic.onLine("Szepczesz do Boria: " + offer);
@@ -264,8 +264,8 @@ test("W6.1: cooldown 120 s blokuje kolejny obraz; persist globalny", async () =>
   const A = makeLogic("adal", shared, { ios: iosA });
   const B = makeLogic("boria", shared);
   await tick(); await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adalowa");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adalowa");
   await A.logic.pair("Boria");
   const offer = payloadOf(A.sent[A.sent.length - 1]);
   A.logic.onLine("Szepczesz do Boria: " + offer);

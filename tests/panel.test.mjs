@@ -64,8 +64,8 @@ test("panel: mount w body, shadow DOM, open/close/toggle", () => {
 test("panel: lista kontaktow — sortowanie po aktywnosci, badge, podglad, szukajka", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
-  logic.addContact("Celia", "celii", "celii");
+  await logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Celia", "celii", "celii");
   logic.setEncryptOut("Boria", false);
   await logic.sendText("Boria", "starsza wiadomosc");
   await tick();
@@ -96,7 +96,7 @@ test("panel: lista kontaktow — sortowanie po aktywnosci, badge, podglad, szuka
 test("panel: historia — bubbles, status delivered, linie info", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   logic.setEncryptOut("Boria", false);
   await logic.sendText("Boria", "czesc borio");
   await tick();
@@ -117,7 +117,7 @@ test("panel: historia — bubbles, status delivered, linie info", async () => {
 test("panel: kompozer — Enter wysyla (encryptOut OFF = jawny szept), Shift+Enter nie wysyla", async () => {
   const dom = makeDom();
   const { logic, sent } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   logic.setEncryptOut("Boria", false);
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
@@ -137,10 +137,10 @@ test("panel: kompozer — Enter wysyla (encryptOut OFF = jawny szept), Shift+Ent
   assert.equal(sent.length, before + 1, "Shift+Enter = nowa linia, zero wysylki");
 });
 
-test("panel: kompozer zablokowany bez parowania przy wlaczonym szyfrowaniu", () => {
+test("panel: kompozer zablokowany bez parowania przy wlaczonym szyfrowaniu", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
   panel.selectContact("Boria");
@@ -152,7 +152,7 @@ test("panel: kompozer zablokowany bez parowania przy wlaczonym szyfrowaniu", () 
 test("panel: Sparuj — klik = logic.pair, strefa pokazuje oczekiwanie", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   await tick(); // spare keypair
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
@@ -173,8 +173,8 @@ test("panel: Akceptuj po ofercie z drutu, potem Usuń parowanie", async () => {
   const A = makeLogic("adal");
   const B = makeLogic("boria");
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adali");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adali");
   const r = await A.logic.pair("Boria");
   assert.equal(r.ok, true);
   const offer = A.sent[A.sent.length - 1].split(" ").pop();
@@ -216,7 +216,7 @@ test("panel: Akceptuj po ofercie z drutu, potem Usuń parowanie", async () => {
 test("panel: zdarzenie history przerysowuje aktywna rozmowe i liste", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   logic.setEncryptOut("Boria", false);
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
@@ -242,8 +242,8 @@ test("panel: zdarzenie pair odblokowuje composer aktywnego kontaktu", async () =
   const A = makeLogic("adal");
   const B = makeLogic("boria");
   await tick(); // spare keypair z init
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adali");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adali");
 
   const dom = makeDom();
   const panel = createArkszeptPanel({ logic: A.logic, doc: dom.window.document });

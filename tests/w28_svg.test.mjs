@@ -52,10 +52,10 @@ const click = (dom, el) => el.dispatchEvent(new dom.window.MouseEvent("click", {
 const hasIc = (el) => !!el && !!el.querySelector("svg.arkszept-ic");
 
 // panel niesparowany z jednym kontaktem
-function fixturePlain() {
+async function fixturePlain() {
   const dom = makeDom();
   const { logic, sent } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
   panel.selectContact("Boria");
@@ -68,8 +68,8 @@ async function fixturePaired() {
   const A = makeLogic("adal");
   const B = makeLogic("boria");
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adali");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adali");
   await pairBoria(A, B);
   const panel = createArkszeptPanel({ logic: A.logic, doc: dom.window.document });
   panel.open();
@@ -77,8 +77,8 @@ async function fixturePaired() {
   return { dom, A, B, panel, root: panel._root };
 }
 
-test("W28 SVG: gear ⚙ -> swIcon(gear), menu ⋮ -> swIcon(dots)", () => {
-  const { root } = fixturePlain();
+test("W28 SVG: gear ⚙ -> swIcon(gear), menu ⋮ -> swIcon(dots)", async () => {
+  const { root } = await fixturePlain();
   const gear = $(root, ".gear-btn");
   assert.ok(hasIc(gear), "gear-btn renderuje SVG");
   assert.ok(!gear.textContent.includes("⚙"), "zero emoji ⚙");
@@ -109,8 +109,8 @@ test("W28 SVG: tarcza 4 stany = 4 ikony SVG + klasy kolorów 1:1 dg", async () =
   assert.match(shield.getAttribute("aria-label"), /Sparowano — zweryfikuj/);
 });
 
-test("W28 SVG: toolbar kompozera mic/file/image/emoji = SVG (dg L7570-7611)", () => {
-  const { root } = fixturePlain();
+test("W28 SVG: toolbar kompozera mic/file/image/emoji = SVG (dg L7570-7611)", async () => {
+  const { root } = await fixturePlain();
   assert.ok(hasIc($(root, ".mic-btn")), "mic-btn SVG (dg swIcon mic)");
   assert.ok(hasIc($(root, ".file-btn")), "file-btn SVG (dg swIcon file)");
   assert.ok(hasIc($(root, ".img-btn")), "img-btn SVG (dg swIcon image)");
@@ -121,7 +121,7 @@ test("W28 SVG: toolbar kompozera mic/file/image/emoji = SVG (dg L7570-7611)", ()
 test("W28 SVG: wiersz kontaktu — speaker i zegar TTL jako SVG (dg L3109/3123)", async () => {
   const { A, panel, root } = await fixturePaired();
   // zegar TTL w wierszu: tylko przy encryptOut + ttl ustawionym (dg G1)
-  A.logic.setDisappearing("Boria", 30);
+  await A.logic.setDisappearing("Boria", 30);
   A.logic.setEncryptOut("Boria", true);
   panel.handleEvent("contacts");
   await tick();
@@ -130,7 +130,7 @@ test("W28 SVG: wiersz kontaktu — speaker i zegar TTL jako SVG (dg L3109/3123)"
   assert.ok(hasIc(ico), "zegar TTL w wierszu = SVG clock");
   assert.equal(ico.title, "Znikające wiadomości włączone", "title 1:1 dg");
   // wyciszenie głosu = speaker-off (dg L3109)
-  A.logic.setVoiceMuted("Boria", true);
+  await A.logic.setVoiceMuted("Boria", true);
   panel.handleEvent("contacts");
   await tick();
   const mute = $(root, ".mute-toggle") || $(root, ".crow .mute-toggle");
@@ -165,7 +165,7 @@ test("W28 SVG: meta wiadomości lock-closed/telepathy + placeholder TTL bańki (
 });
 
 test("W28 SVG: onboarding niesparowany + baner weryfikacji = SVG (dg L3250/3974)", async () => {
-  const { root } = fixturePlain();
+  const { root } = await fixturePlain();
   const emptyIcon = $(root, ".empty-icon");
   assert.ok(emptyIcon, "onboarding niesparowanego");
   assert.ok(hasIc(emptyIcon), "lock-open = SVG (dg L3250)");

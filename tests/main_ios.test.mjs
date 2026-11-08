@@ -56,13 +56,13 @@ const { win } = await (async () => {
 
 const core = win.__arkszept_core;
 
-test("main: adapter IoS widoczny w core i to ten z szwa (twin)", () => {
+test("main: adapter IoS widoczny w core i to ten z szwa (twin)", async () => {
   assert.ok(core.iosAdapter, "core.iosAdapter istnieje");
   assert.equal(core.iosAdapter, fakeIos, "fake wstrzykniety przez __arkszeptIosAdapter");
 });
 
 test("main: deps.ios podpiety — imageProcessFile przechodzi przez fake adapter", async () => {
-  core.logic.addContact("Boria", "borii", "borii");
+  await core.logic.addContact("Boria", "borii", "borii");
   const r = await core.logic.imageProcessFile("Boria", new Uint8Array([1, 2, 3]), "f.png");
   assert.equal(r.ok, true, "podglad obrazu bez pary (szyfrowanie domyslnie ON)");
   assert.equal(fakeIos.decodeCalls, 1, "decodeImage() fake wywolany przez deps.ios");

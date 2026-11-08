@@ -96,10 +96,10 @@ async function setupThree(optsA = {}) {
   const B = makeLogic("boria");
   const C = makeLogic("celia");
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adalowi");
-  A.logic.addContact("Celia", "celii", "celii");
-  C.logic.addContact("Adal", "adala", "adalowi");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adalowi");
+  await A.logic.addContact("Celia", "celii", "celii");
+  await C.logic.addContact("Adal", "adala", "adalowi");
   const pairOne = async (peer, other, gen) => {
     await A.logic.pair(peer);
     const offer = payloadOf(A.sent[A.sent.length - 1]);
@@ -183,10 +183,10 @@ function makeDom() {
 }
 const $ = (root, sel) => root.querySelector(sel);
 
-function makePanelPlain() {
+async function makePanelPlain() {
   const dom = makeDom();
   const { logic, sent } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   logic.setEncryptOut("Boria", false);
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
@@ -206,8 +206,8 @@ async function makePanelPaired() {
   const A = makeLogic("adal");
   const B = makeLogic("boria");
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adali");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adali");
   await A.logic.pair("Boria");
   B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(A.sent[A.sent.length - 1]));
   await tick();
@@ -227,7 +227,7 @@ async function openMenu(dom, root) {
 }
 
 test("W26-5 B: checkbox 'Enter wysyła' obok 'Szyfruj szepty', bramkuje Enter", async () => {
-  const { logic, panel, sent, root } = makePanelPlain();
+  const { logic, panel, sent, root } = await makePanelPlain();
   const enterCheck = $(root, ".enter-check");
   assert.ok(enterCheck, "checkbox istnieje (dg buildContent L7883-7890)");
   assert.equal(enterCheck.checked, true, "domyślnie zaznaczony (dg ENTER_SENDS_DEFAULT)");
@@ -299,7 +299,7 @@ test("W26-5 G: menu ⋮ — 'Zweryfikuj' otwiera SAS; verify+wipe tylko sparowan
   panel.close();
 
   // niesparowane: ani verify, ani wipe (dg L4191/L4202 — sekcja paired)
-  const plain = makePanelPlain();
+  const plain = await makePanelPlain();
   const items2 = await openMenu(plain.dom, plain.root);
   const act2 = items2.map((b) => b.dataset.action);
   assert.ok(!act2.includes("verify"), "niesparowane: brak 'Zweryfikuj' 1:1 dg");
@@ -340,8 +340,8 @@ test("W26-5 J: zdalne sparowanie odświeża TARCZĘ 1:1 dg refreshPairUi L4010-4
   });
   const B = makeLogic("boria");
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adali");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adali");
   await A.logic.pair("Boria");
   B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(A.sent[A.sent.length - 1]));
   await tick();
@@ -364,7 +364,7 @@ test("W26-5 J: zdalne sparowanie odświeża TARCZĘ 1:1 dg refreshPairUi L4010-4
 test("W26-5 I: bramka form — label aktywności 'wysyłka wiadomości' 1:1 dg L5851", async () => {
   const A = makeLogic("adal");
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
+  await A.logic.addContact("Boria", "borii", "borii");
   A.logic.getContact("Boria").dative = ""; // brak formy → gateForms
   const r = await A.logic.sendText("Boria", "abc");
   assert.equal(r.ok, false, "wysyłka odrzucona przez bramkę");
@@ -394,7 +394,7 @@ test("1.5.3: 'Usuń kontakt' — pasek inline w inline-guard-host 1:1 dg, menu z
 
 test("1.5.3: pasek remove — Anuluj zostawia kontakt, Usuń kasuje i przełącza na następny", async () => {
   const { dom, A, panel, root } = await makePanelPaired();
-  A.logic.addContact("Celia", "celii", "celii");
+  await A.logic.addContact("Celia", "celii", "celii");
   panel.handleEvent("contacts", {});
   const openBar = async () => {
     const items = await openMenu(dom, root);

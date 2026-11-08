@@ -29,6 +29,7 @@ import {
 // W18: kuratorski zestaw pickera (sekcje + polskie nazwy) — 1:1 z dg,
 // ktory importuje ten sam plik (dg L64); www mialo lokalna krotka liste
 import { EMOJI_SECTIONS } from "./emoji.js";
+import { createLocalStorageAdapter } from "./storage.js";
 
 function avatarColor(name) {
   let h = 5381;
@@ -56,6 +57,7 @@ export function createArkszeptPanel(opts) {
   const { logic } = opts;
   const doc = (opts && opts.doc) || (typeof document !== "undefined" ? document : null);
   if (!doc) throw new Error("arkszept_panel: brak document");
+  const panelStorage = createLocalStorageAdapter(globalThis.localStorage);
   // W30 1:1 dg L7957-7959: stopka "v<wersja> | <data>" — www dostaje
   // wersje z main.js (shim: __arkszept_shim.version/buildDate); bez
   // wersji (tryb inject e2e) stopka nie powstaje
@@ -700,14 +702,15 @@ export function createArkszeptPanel(opts) {
     } catch (err) { return null; }
   }
   function saveWinGeom() {
-    try {
-      localStorage.setItem(WIN_GEOM_KEY, JSON.stringify({
-        w: parseInt(wrap.style.width, 10) || WIN_DEFAULT_W,
-        h: parseInt(wrap.style.height, 10) || WIN_DEFAULT_H,
-        left: Math.round(host.offsetLeft || 0),
-        top: Math.round(host.offsetTop || 0),
-      }));
-    } catch (err) {}
+    const value = JSON.stringify({
+      w: parseInt(wrap.style.width, 10) || WIN_DEFAULT_W,
+      h: parseInt(wrap.style.height, 10) || WIN_DEFAULT_H,
+      left: Math.round(host.offsetLeft || 0),
+      top: Math.round(host.offsetTop || 0),
+    });
+    void panelStorage.set(WIN_GEOM_KEY, value).then((saved) => {
+      if (!saved) setStatus("Nie zapisano położenia i rozmiaru okna", "error");
+    });
   }
 
   const wrap = doc.createElement("div");
@@ -989,8 +992,17 @@ export function createArkszeptPanel(opts) {
   enterLabel.appendChild(doc.createTextNode(" Enter wysyła"));
   checkRow.appendChild(enterLabel);
   enterCheck.addEventListener("change", () => {
-    // 1:1 dg L8080-8085: tylko zapis, bez komunikatu statusu
-    logic.setEnterSends(enterCheck.checked);
+    void (async () => {
+      const previous = logic.enterSends();
+      const next = enterCheck.checked;
+      enterCheck.disabled = true;
+      const saved = await logic.setEnterSends(next);
+      enterCheck.disabled = false;
+      if (!saved) {
+        enterCheck.checked = previous;
+        setStatus("Nie zapisano ustawienia klawisza Enter", "error");
+      }
+    })();
   });
 
   const ttlBtn = doc.createElement("button");
@@ -1145,10 +1157,16 @@ export function createArkszeptPanel(opts) {
         : "Nowe wiadomości znikają po czasie: " + (TTL_LABELS[p] || p + " s").toLowerCase();
       b.textContent = TTL_LABELS[p] || (p + " s");
       b.addEventListener("click", () => {
-        logic.setDisappearing(c.name, p === 0 ? null : p);
-        setStatus(p === 0 ? "Znikające wiadomości wyłączone"
-          : "Znikające wiadomości: " + (TTL_LABELS[p] || p + " s"), "info");
-        renderAll();
+        void (async () => {
+          const saved = await logic.setDisappearing(c.name, p === 0 ? null : p);
+          if (!saved) {
+            setStatus("Nie zapisano ustawienia znikających wiadomości — wybór pozostał bez zmian", "error");
+            return;
+          }
+          setStatus(p === 0 ? "Znikające wiadomości wyłączone"
+            : "Znikające wiadomości: " + (TTL_LABELS[p] || p + " s"), "info");
+          renderAll();
+        })();
       });
       view.appendChild(b);
     }
@@ -1547,12 +1565,17 @@ export function createArkszeptPanel(opts) {
     yes.setAttribute("data-action", "remove-yes");
     yes.textContent = "Usuń";
     yes.addEventListener("click", () => {
-      removeRemoveConfirm();
-      logic.removeContact(name);
-      // 1:1 z dargoth 13: kasujac aktywny kontakt przelaczamy na
-      // nastepny z listy (a nie na pusty widok)
-      const rest = logic.listContacts();
-      selectContact(rest.length ? rest[0] : null); // listContacts: nazwy
+      void (async () => {
+        yes.disabled = true;
+        const result = await logic.removeContact(name);
+        yes.disabled = false;
+        if (!result.ok) return;
+        removeRemoveConfirm();
+        // 1:1 z dargoth 13: kasujac aktywny kontakt przelaczamy na
+        // nastepny z listy (a nie na pusty widok)
+        const rest = logic.listContacts();
+        selectContact(rest.length ? rest[0] : null); // listContacts: nazwy
+      })();
     });
     const cancel = doc.createElement("button");
     cancel.type = "button";
@@ -1653,7 +1676,7 @@ export function createArkszeptPanel(opts) {
   // W16 1:1 z dargoth confirmAddContact (L5588-5606): wszystkie trzy formy
   // wymagane; duplikat (bez wzgledu na wielkosc liter) = zamkniecie formy,
   // przełączenie na istniejący kontakt + notka info — bez nadpisania form.
-  function confirmAddContact(rawName, rawGenitive, rawDative, errEl) {
+  async function confirmAddContact(rawName, rawGenitive, rawDative, errEl) {
     const name = rawName.trim();
     const genitive = rawGenitive.trim();
     const dative = rawDative.trim();
@@ -1670,7 +1693,7 @@ export function createArkszeptPanel(opts) {
       setStatus("Kontakt już jest na liście — przełączono na niego", "info");
       return true;
     }
-    const res = logic.addContact(name, genitive, dative);
+    const res = await logic.addContact(name, genitive, dative);
     if (!res.ok) {
       errEl.textContent = res.reason === "Nieprawidłowe imię"
         ? "Imię: tylko litery, bez polskich znaków i spacji (a–z)"
@@ -1686,7 +1709,7 @@ export function createArkszeptPanel(opts) {
 
   function submitAddForm() {
     if (!addOpen || !addRefs) return;
-    confirmAddContact(addRefs.n.value, addRefs.g.value, addRefs.d.value, addRefs.err);
+    void confirmAddContact(addRefs.n.value, addRefs.g.value, addRefs.d.value, addRefs.err);
   }
 
   // W16 1:1 z dargoth buildAddInline (L5434-5477): trzy pola, Enter =
@@ -1790,12 +1813,12 @@ export function createArkszeptPanel(opts) {
     if (!editOpen || !editRefs) return;
     const c = activeContact();
     if (!c) { closeEditForm(); return; }
-    confirmEditContact(c, editRefs.g.value, editRefs.d.value, editRefs.err);
+    void confirmEditContact(c, editRefs.g.value, editRefs.d.value, editRefs.err);
   }
 
   // W16 1:1 z dargoth confirmEditContact (L5612-5627): tylko dopełniacz +
   // celownik (mianownik read-only), walidacja zbiorcza, notka sukcesu.
-  function confirmEditContact(c, rawGenitive, rawDative, errEl) {
+  async function confirmEditContact(c, rawGenitive, rawDative, errEl) {
     const genitive = rawGenitive.trim();
     const dative = rawDative.trim();
     const ok = validateFormFields([
@@ -1803,7 +1826,7 @@ export function createArkszeptPanel(opts) {
       { label: "Celownik", value: dative },
     ], errEl);
     if (!ok) return false;
-    const res = logic.editContact(c.name, genitive, dative);
+    const res = await logic.editContact(c.name, genitive, dative);
     if (!res.ok) {
       errEl.textContent = String(res.reason);
       errEl.style.display = "";
@@ -2091,7 +2114,7 @@ export function createArkszeptPanel(opts) {
   }
   function emojiRemember(ch) {
     const r = [ch, ...emojiRecent().filter((x) => x !== ch)].slice(0, EMOJI_RECENT_MAX);
-    try { localStorage.setItem(EMOJI_RECENT_KEY, JSON.stringify(r)); } catch (err) {}
+    return panelStorage.set(EMOJI_RECENT_KEY, JSON.stringify(r));
   }
   function closeEmoji() {
     if (emojiPanel) { emojiPanel.remove(); emojiPanel = null; }
@@ -2160,7 +2183,9 @@ export function createArkszeptPanel(opts) {
         const p = s + ch.length;
         textarea.focus();
         textarea.setSelectionRange(p, p);
-        emojiRemember(ch); // ostatnio uzywane (kompozer 06), persist
+        void emojiRemember(ch).then((saved) => {
+          if (!saved) setStatus("Emoji wstawione, ale nie zapisano historii ostatnio używanych emoji", "error");
+        });
         autoGrowTextarea();
         updateControls();
         renderEmoji();
@@ -2364,8 +2389,12 @@ export function createArkszeptPanel(opts) {
         mt.appendChild(swIcon(c.voiceMuted ? "speaker-off" : "speaker"));
         mt.addEventListener("click", (ev) => {
           ev.stopPropagation();
-          logic.setVoiceMuted(c.name, !c.voiceMuted);
-          renderList();
+          void (async () => {
+            mt.disabled = true;
+            await logic.setVoiceMuted(c.name, !c.voiceMuted);
+            mt.disabled = false;
+            renderList();
+          })();
         });
         row.appendChild(mt);
         // W25-F5 1:1 dg L3119-3122: zegarek tylko przy wlaczonym
@@ -3625,17 +3654,22 @@ export function createArkszeptPanel(opts) {
     gray.className = "img-gray";
     gray.checked = logic.iosGray();
     gray.addEventListener("change", () => {
-      logic.setIosGray(gray.checked);
-      const last = imgLast;
-      if (last) {
-        // fala 1.5.10: re-enkod ŻYWEGO podglądu (port dg iosReencodeGray
-        // L7163-7184) — przejazd rescale omija guard "Zajęte", stan
-        // enkodu widoczny od razu; wcześniej toggle działał dopiero od
-        // następnego picku (defekt odnotowany w e2e ladder 02)
-        void logic.imageProcessFile(c.name, last.bytes, last.name, { rescale: true }).then(() => renderAll());
-      } else {
+      void (async () => {
+        const next = gray.checked;
+        gray.disabled = true;
+        const last = imgLast;
+        if (last) {
+          // fala 1.5.10: re-enkod ŻYWEGO podglądu (port dg iosReencodeGray
+          // L7163-7184) — przejazd rescale omija guard "Zajęte", stan
+          // enkodu widoczny od razu; wcześniej toggle działał dopiero od
+          // następnego picku (defekt odnotowany w e2e ladder 02)
+          await logic.imageProcessFile(c.name, last.bytes, last.name, { rescale: true, gray: next });
+        } else if (!(await logic.setIosGray(next))) {
+          setStatus("Nie zapisano ustawienia skali szarości", "error");
+        }
+        gray.disabled = false;
         renderAll();
-      }
+      })();
     });
     grayRow.appendChild(gray);
     grayRow.appendChild(doc.createTextNode(" Wyślij w skali szarości (mniej linii)"));
@@ -3849,8 +3883,19 @@ export function createArkszeptPanel(opts) {
     apCheck.className = "ap-check";
     apCheck.checked = logic.voiceAutoplay();
     apCheck.addEventListener("change", () => {
-      logic.setVoiceAutoplay(apCheck.checked);
-      setStatus(apCheck.checked ? "Automatyczne odtwarzanie włączone" : "Automatyczne odtwarzanie wyłączone", "info");
+      void (async () => {
+        const previous = logic.voiceAutoplay();
+        const next = apCheck.checked;
+        apCheck.disabled = true;
+        const saved = await logic.setVoiceAutoplay(next);
+        apCheck.disabled = false;
+        if (!saved) {
+          apCheck.checked = previous;
+          setStatus("Nie zapisano ustawienia automatycznego odtwarzania", "error");
+          return;
+        }
+        setStatus(next ? "Automatyczne odtwarzanie włączone" : "Automatyczne odtwarzanie wyłączone", "info");
+      })();
     });
     apLabel.appendChild(apCheck);
     apLabel.appendChild(doc.createTextNode(" Automatyczne odtwarzanie"));
@@ -3878,9 +3923,15 @@ export function createArkszeptPanel(opts) {
     bindRow.appendChild(setBtn);
     if (logic.getVoiceBind()) {
       bindRow.appendChild(mkBtn("", "Wyczyść bind", "Kasuje zapisany bind nagrywania", () => {
-        logic.setVoiceBind(null);
-        setStatus("Bind nagrywania wyczyszczony", "info");
-        renderHistory();
+        void (async () => {
+          const saved = await logic.setVoiceBind(null);
+          if (!saved) {
+            setStatus("Nie zapisano usunięcia bindu nagrywania — poprzednia kombinacja pozostała aktywna", "error");
+            return;
+          }
+          setStatus("Bind nagrywania wyczyszczony", "info");
+          renderHistory();
+        })();
       }));
     }
     view.appendChild(bindRow);
@@ -3899,9 +3950,19 @@ export function createArkszeptPanel(opts) {
     pttSelect.title = "Tryb przełącznika: naciśnij, aby nagrać, i ponownie, aby zakończyć. PTT: przytrzymaj klawisz i mów — puszczenie kończy nagrywanie";
     pttSelect.value = logic.voicePtt() ? "on" : "off";
     pttSelect.addEventListener("change", () => {
-      const on = pttSelect.value === "on";
-      logic.setVoicePtt(on);
-      setStatus(on ? "Tryb bindu: PTT (przytrzymaj)" : "Tryb bindu: przełącznik", "info");
+      void (async () => {
+        const previous = logic.voicePtt();
+        const on = pttSelect.value === "on";
+        pttSelect.disabled = true;
+        const saved = await logic.setVoicePtt(on);
+        pttSelect.disabled = false;
+        if (!saved) {
+          pttSelect.value = previous ? "on" : "off";
+          setStatus("Nie zapisano trybu bindu nagrywania", "error");
+          return;
+        }
+        setStatus(on ? "Tryb bindu: PTT (przytrzymaj)" : "Tryb bindu: przełącznik", "info");
+      })();
     });
     pttRow.appendChild(pttSelect);
     view.appendChild(pttRow);
@@ -4021,10 +4082,18 @@ export function createArkszeptPanel(opts) {
         return;
       }
       if (["ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight"].includes(ev.code)) return;
-      logic.setVoiceBind({ code: ev.code, ctrl: ev.ctrlKey, alt: ev.altKey, shift: ev.shiftKey });
+      const nextBind = { code: ev.code, ctrl: ev.ctrlKey, alt: ev.altKey, shift: ev.shiftKey };
       bindCapturing = false;
-      setStatus("Bind nagrywania: " + formatVoiceBind(logic.getVoiceBind()), "success");
-      renderHistory();
+      void (async () => {
+        const saved = await logic.setVoiceBind(nextBind);
+        if (!saved) {
+          setStatus("Nie zapisano bindu nagrywania — poprzednia kombinacja pozostała aktywna", "error");
+          renderHistory();
+          return;
+        }
+        setStatus("Bind nagrywania: " + formatVoiceBind(nextBind), "success");
+        renderHistory();
+      })();
       return;
     }
     const bind = logic.getVoiceBind();

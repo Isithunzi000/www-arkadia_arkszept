@@ -86,8 +86,8 @@ async function setupPaired(optsA = {}, optsB = {}) {
   const panelB = createArkszeptPanel({ logic: B.logic, doc: domB.window.document });
   A.panel = panelA; B.panel = panelB;
   await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adalowa");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adalowa");
   await A.logic.pair("Boria");
   const offer = payloadOf(A.sent[A.sent.length - 1]);
   A.logic.onLine("Szepczesz do Boria: " + offer);
@@ -123,7 +123,7 @@ async function driveImageInput(ctx, bytes, name, type) {
 test("W6.3: gate 🖼 — sparowany enabled; brak caps bit2 i szyfrowanie OFF blokują z powodem", async () => {
   const dom = makeDom();
   const L = makeLogic("adal", null, { ios: makeFakeIos() });
-  L.logic.addContact("Boria", "borii", "borii");
+  await L.logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic: L.logic, doc: dom.window.document });
   panel.open();
   panel.selectContact("Boria");

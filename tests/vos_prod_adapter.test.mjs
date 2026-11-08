@@ -341,8 +341,8 @@ async function setupProd(optsA = {}, optsB = {}) {
   // pada "Nie udało się wygenerować kluczy" (panel_voice ma ten sam
   // warmup przez await tick() po budowie panelu)
   await tick(); await tick();
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adalowa");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adalowa");
   useKit(kitA);
   await A.logic.pair("Boria");
   const offer = payloadOf(A.sent[A.sent.length - 1]);

@@ -39,10 +39,10 @@ function makeDom() {
 const $ = (root, sel) => root.querySelector(sel);
 
 // panel z kontaktem Boria i wpisem historii podanym przez caller
-function panelWithHistory(entry) {
+async function panelWithHistory(entry) {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
-  logic.addContact("Boria", "borii", "borii");
+  await logic.addContact("Boria", "borii", "borii");
   const panel = createArkszeptPanel({ logic, doc: dom.window.document });
   panel.open();
   logic.getContact("Boria").history.push(entry);
@@ -52,7 +52,7 @@ function panelWithHistory(entry) {
 
 // --- znaczniki kierunku w meta (dg renderHistory L3383-3400) --------------
 test("W26: multicast-out = znacznik 'Ty' w meta po ikonach kanalu 1:1 dg L3383-3390", async () => {
-  const { meta } = panelWithHistory({
+  const { meta } = await panelWithHistory({
     dir: "out", text: "mc-w26", ts: Date.now(), status: "delivered", counter: 7,
     recipients: [{ name: "Boria", status: "delivered", counter: 7 }],
   });
@@ -68,7 +68,7 @@ test("W26: multicast-out = znacznik 'Ty' w meta po ikonach kanalu 1:1 dg L3383-3
 });
 
 test("W26: wpis przychodzacy = imie nadawcy w meta 1:1 dg L3394-3399", async () => {
-  const { meta } = panelWithHistory({
+  const { meta } = await panelWithHistory({
     dir: "in", text: "hej", ts: Date.now(), counter: 3,
   });
   assert.match(meta.textContent, /^\d{2}:\d{2}Boria$/, "czas+imie (kolejnosc dg: kanal, potem kierunek)");
@@ -79,7 +79,7 @@ test("W26: wpis przychodzacy = imie nadawcy w meta 1:1 dg L3394-3399", async () 
 });
 
 test("W26: '(niedostarczono)' = osobny span BEZ spacji 1:1 dg L3391-3394", async () => {
-  const { meta } = panelWithHistory({
+  const { meta } = await panelWithHistory({
     dir: "out", text: "fail-w26", ts: Date.now(), status: "failed", counter: 5,
   });
   // W31 (D5-B): del × zyje w meta (dg L3440) — wpis z counterem ma × na koncu
@@ -89,7 +89,7 @@ test("W26: '(niedostarczono)' = osobny span BEZ spacji 1:1 dg L3391-3394", async
 });
 
 test("W26: multicast-out failed = Ty przed markiem, kolejnosc 1:1 dg", async () => {
-  const { meta } = panelWithHistory({
+  const { meta } = await panelWithHistory({
     dir: "out", text: "mc-fail", ts: Date.now(), status: "failed", counter: 9,
     recipients: [{ name: "Boria", status: "failed", reason: "offline" }],
   });
@@ -113,8 +113,8 @@ async function makePanelPair() {
   });
   const B = makeLogic("boria");
   await tick(); // entropy pool
-  A.logic.addContact("Boria", "borii", "borii");
-  B.logic.addContact("Adal", "adala", "adali");
+  await A.logic.addContact("Boria", "borii", "borii");
+  await B.logic.addContact("Adal", "adala", "adali");
   const r = await A.logic.pair("Boria");
   assert.equal(r.ok, true);
   B.logic.onLine("Adal szepcze do ciebie: " + A.sent[A.sent.length - 1].split(" ").pop());
@@ -151,7 +151,7 @@ test("W26: aktywna rozmowa przy dole — ZERO inkrementacji unseen 1:1 dg L3711-
 
 test("W26: kontakt nieaktywny — unseen++ 1:1 dg L3725-3726", async () => {
   const { A, B, panel } = await makePanelPair();
-  A.logic.addContact("Caria", "carii", "carii");
+  await A.logic.addContact("Caria", "carii", "carii");
   panel.open();
   panel.selectContact("Caria"); // Boria zostaje nieaktywna takze przy fallbacku otwarcia
   await deliverText(B, A, "wiadomosc do nieaktywnego");
