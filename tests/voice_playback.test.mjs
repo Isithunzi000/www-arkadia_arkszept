@@ -11,6 +11,16 @@ import { muxOpusWebM } from "../src/arkadia_arkszept/webm.js";
 const tick = () => new Promise((r) => setTimeout(r, 20));
 const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
 
+async function waitFor(fn, what, timeoutMs = 15000) {
+  const t0 = Date.now();
+  for (;;) {
+    const value = fn();
+    if (value) return value;
+    if (Date.now() - t0 > timeoutMs) throw new Error(`waitFor timeout: ${what}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
 // fake deps.audio z logiem odtwarzania i holdem (deterministyczna kolejka)
 function makeFakeAudio(opts = {}) {
   const bpf = { 0: 8, 1: 6, 2: 7, 3: 4 };
@@ -89,13 +99,17 @@ async function sendVoiceToB(A, B, caption) {
   await A.logic.startVoice("Boria", ["Boria"]);
   await A.logic.finishVoice();
   if (caption) A.logic.setVoiceCaption(caption);
+  const sentBefore = A.sent.length;
   const p = A.logic.sendVoice("Boria", ["Boria"]);
-  await tick();
+  await waitFor(() => A.sent.length > sentBefore, "ramka glosowa na drucie");
   const wire = payloadOf(A.sent[A.sent.length - 1]);
   A.logic.onLine("Szepczesz do Boria: " + wire);
   await p;
   B.logic.onLine("Adal szepcze do ciebie: " + wire);
-  await tick();
+  await waitFor(
+    () => B.logic.getContact("Adal")?.history.at(-1)?.voice,
+    "wpis glosowy u odbiorcy"
+  );
   return wire;
 }
 
@@ -125,6 +139,7 @@ test("W5.2: odbior — wpis z pelnym voice (nie voicePending) + autoplay decode+
   await sendVoiceToB(A, B, "powiadomienie");
   const entry = B.logic.getContact("Adal").history.at(-1);
   assert.equal(entry.voicePending, undefined, "placeholder zastąpiony prawdziwym voice");
+  assert.ok(entry.voice, JSON.stringify(entry));
   assert.equal(entry.voice.codecId, 0);
   assert.equal(entry.voice.durationMs, 1200);
   assert.equal(entry.voice.caption, "powiadomienie");
@@ -164,14 +179,14 @@ test("W5.2: wyciszony kontakt — brak autoplay, wpis z replay zostaje; odciszen
   await tick();
   assert.equal(audioB.played.length, 1, "odciszenie przywraca autoplay");
   // persist: mute zapisane w kontaktach (panel odtwarza stan po restarcie)
-  const raw = JSON.parse(B.storage.get("arkszept.contacts"));
+  const raw = JSON.parse(B.storage.get("boria:arkszept.contacts"));
   assert.equal(raw[0].voiceMuted, undefined, "false nie zaśmieca zapisu");
 });
 
 test("W5.2: persist mute=true w zapisie kontaktow", async () => {
   const { B } = await setupPair();
   await B.logic.setVoiceMuted("Adal", true);
-  const raw = JSON.parse(B.storage.get("arkszept.contacts"));
+  const raw = JSON.parse(B.storage.get("boria:arkszept.contacts"));
   assert.equal(raw[0].voiceMuted, true);
 });
 

@@ -64,6 +64,7 @@ import {
 } from "./vos.js";
 import { demuxOpusWebM, muxOpusWebM, packOpusDiet, unpackOpusDiet } from "./webm.js";
 import { createStorageAdapter } from "./storage.js";
+import { createCharacterContext } from "./character_context.js";
 
 import {
   IMAGE_FORMAT_AVIF,
@@ -223,9 +224,38 @@ export function createArkszeptLogic(deps) {
     return D.now ? D.now() : Date.now();
   }
 
-  function charPrefix() {
-    const c = D.currentChar ? D.currentChar() : "";
-    return c ? c + ":" : "";
+  const characterContext = createCharacterContext({
+    getItem: (key) => D.currentChar ? D.currentChar() : storageGet(key),
+  }, LS_CURRENT_CHAR_KEY);
+  let lifecycleActive = false;
+  let lifecycleGeneration = 0;
+
+  function captureCharacterContext() {
+    return characterContext.capture();
+  }
+
+  function captureCharacterOperation(contact = null) {
+    if (!lifecycleActive) return null;
+    const context = captureCharacterContext();
+    if (!context || !characterContext.isCurrent(context)) return null;
+    if (contact && (contacts.get(contact.name) !== contact || contact.characterGeneration !== context.generation)) {
+      return null;
+    }
+    return { context, contact, lifecycle: lifecycleGeneration };
+  }
+
+  function characterOperationCurrent(operation) {
+    if (!operation || !lifecycleActive || operation.lifecycle !== lifecycleGeneration ||
+        !characterContext.isCurrent(operation.context)) return false;
+    return operation.contact === null ||
+      (contacts.get(operation.contact.name) === operation.contact &&
+        operation.contact.characterGeneration === operation.context.generation);
+  }
+
+  function charPrefix(context = captureCharacterContext()) {
+    const prefix = characterContext.storageKey(context, "");
+    if (prefix === null) throw new Error("Brak aktywnej postaci");
+    return prefix;
   }
 
   function printGame(text) {
@@ -284,27 +314,29 @@ export function createArkszeptLogic(deps) {
     return checkedStorage.remove(key);
   }
 
-  function contactsKey() {
-    const c = storageGet(LS_CURRENT_CHAR_KEY);
-    return c ? c + ":" + LS_CONTACTS_KEY_BASE : LS_CONTACTS_KEY_BASE;
+  function contactsKey(context = captureCharacterContext()) {
+    return charPrefix(context) + LS_CONTACTS_KEY_BASE;
   }
 
-  function machineStorageKey(contactName) {
-    return charPrefix() + LS_MACHINE_KEY_BASE + "." + contactName.toLowerCase();
+  function machineStorageKey(contactName, context = captureCharacterContext()) {
+    return charPrefix(context) + LS_MACHINE_KEY_BASE + "." + contactName.toLowerCase();
   }
 
-  function ttlKey(contactName) {
-    return charPrefix() + LS_MACHINE_KEY_BASE + "." + contactName.toLowerCase() + ".disappearing";
+  function ttlKey(contactName, context = captureCharacterContext()) {
+    return charPrefix(context) + LS_MACHINE_KEY_BASE + "." + contactName.toLowerCase() + ".disappearing";
   }
 
   // --- kontakty (struktura 1:1 z Contact z index.ts) ---
   const contacts = new Map();
 
   function persistContactMachine(c) {
+    const context = captureCharacterContext();
     return (snapshot) => {
       try {
+        if (!characterContext.isCurrent(context) || contacts.get(c.name) !== c ||
+            c.characterGeneration !== context.generation) return false;
         return storageSet(
-          machineStorageKey(c.name),
+          machineStorageKey(c.name, context),
           JSON.stringify({
             version: MACHINE_SNAPSHOT_VERSION,
             state: snapshot.state,
@@ -327,10 +359,10 @@ export function createArkszeptLogic(deps) {
     };
   }
 
-  function loadMachineSnapshot(name) {
+  function loadMachineSnapshot(name, context = captureCharacterContext()) {
     let parsed;
     try {
-      const raw = storageGet(machineStorageKey(name));
+      const raw = storageGet(machineStorageKey(name, context));
       if (!raw) return undefined;
       parsed = JSON.parse(raw);
     } catch {
@@ -363,8 +395,10 @@ export function createArkszeptLogic(deps) {
 
   // --- fabryka kontaktu ---
   function newContact(name, genitive, dative, bearer) {
+    const owner = captureCharacterContext();
     const c = {
       name: name,
+      characterGeneration: owner ? owner.generation : -1,
       genitive: genitive || "",
       dative: dative || "",
       bearer: bearer || "szept",
@@ -376,7 +410,7 @@ export function createArkszeptLogic(deps) {
       desync: false,
       voiceMuted: false,
     };
-    const loadedSnapshot = loadMachineSnapshot(name);
+    const loadedSnapshot = loadMachineSnapshot(name, owner);
     c.machine = new ContactMachine2({
       generateKeyPair: generateKeyPair,
       persist: persistContactMachine(c),
@@ -396,14 +430,21 @@ export function createArkszeptLogic(deps) {
     return c;
   }
 
-  function saveContacts(source) {
-    const list = Array.from((source || contacts).values()).map((c) => ({
+  async function saveContacts(source) {
+    const operation = captureCharacterOperation();
+    if (!operation) return false;
+    const listSource = source || contacts;
+    for (const c of listSource.values()) {
+      if (c.characterGeneration !== operation.context.generation) return false;
+    }
+    const list = Array.from(listSource.values()).map((c) => ({
       name: c.name,
       genitive: c.genitive,
       dative: c.dative,
       voiceMuted: c.voiceMuted === true ? true : undefined,
     }));
-    return storageSetAsync(contactsKey(), JSON.stringify(list));
+    const saved = await storageSetAsync(contactsKey(operation.context), JSON.stringify(list));
+    return saved && characterOperationCurrent(operation);
   }
 
   function loadContacts() {
@@ -633,6 +674,7 @@ export function createArkszeptLogic(deps) {
   function noteSent(contactName, entry, mcLeg) {
     lastSentAt = now();
     lastSentRef = { contactName: contactName, entry: entry, mcLeg: mcLeg };
+    return lastSentRef;
   }
 
   // U3: powody błędów gry per noga multicastu (port rp MC_ERROR_REASONS)
@@ -664,6 +706,9 @@ export function createArkszeptLogic(deps) {
 
   // --- odbior: decodeAndDispatch 1:1 (sciezka szybka + petla fallback) ---
   async function decodeAndDispatch(b32, recs) {
+    syncCharacterContext();
+    const operation = captureCharacterOperation();
+    if (!operation) return;
     let bytes;
     try {
       bytes = base32Decode(b32);
@@ -684,7 +729,7 @@ export function createArkszeptLogic(deps) {
     const sender = recs.length > 0 ? recs[0].sender : "";
     const bearer = recs.length > 0 && recs[0].bearer ? recs[0].bearer : "szept";
     if (frame.type !== "msg") {
-      await handleControlFrame2(sender, frame);
+      await handleControlFrame2(sender, frame, operation);
       return;
     }
     const primary = sender !== "" ? findContactCi(sender) : null;
@@ -692,6 +737,7 @@ export function createArkszeptLogic(deps) {
     let desyncContact = null;
     if (primary) {
       const r = await primary.machine.session.open(bytes);
+      if (!characterOperationCurrent(operation)) return;
       if (r.kind === "ok") {
         dispatchInner(primary, r.inner, sender, r.counter, bearer, recs.length);
         return;
@@ -706,6 +752,7 @@ export function createArkszeptLogic(deps) {
       if (c === primary) continue;
       if (!c.machine.session.active && !c.machine.session.grace) continue;
       const r = await c.machine.session.open(bytes);
+      if (!characterOperationCurrent(operation)) return;
       if (r.kind === "ok") {
         dispatchInner(c, r.inner, sender !== "" ? sender : c.name, r.counter, bearer, recs.length);
         return;
@@ -716,6 +763,7 @@ export function createArkszeptLogic(deps) {
         desyncContact = c;
       }
     }
+    if (!characterOperationCurrent(operation)) return;
     reprintLines(recs);
     if (desync) reportDesync(desyncContact);
   }
@@ -964,7 +1012,7 @@ export function createArkszeptLogic(deps) {
   }
 
   // --- ramki kontrolne (PAIR_OFFER / PAIR_ACCEPT / RESET_NOTIFY) 1:1 ---
-  async function handleControlFrame2(sender, frame) {
+  async function handleControlFrame2(sender, frame, operation) {
     const c = sender !== "" ? findContactCi(sender) : null;
     if (!c) return;
     if (frame.type === "offer" && frame.pub) {
@@ -985,6 +1033,7 @@ export function createArkszeptLogic(deps) {
     }
     if (frame.type === "accept" && frame.pub && frame.echo) {
       const r = await c.machine.rxAccept(frame.pub, frame.echo, frame.caps);
+      if (!characterOperationCurrent(operation)) return;
       if (r.kind === "ignored") return;
       if (r.kind === "invalid") {
         const text = "Nieprawidłowy klucz publiczny rozmówcy — parowanie i dotychczasowa sesja pozostały bez zmian.";
@@ -1254,6 +1303,7 @@ export function createArkszeptLogic(deps) {
   // onLine: surowa linia (po strip ANSI, z shim-a) -> werdykt dla shim-a.
   // Shim pyta o KAZDA linie; logika odpowiada pass/mask/replace.
   function onLine(rawLine) {
+    syncCharacterContext();
     let line = rawLine;
     let m;
 
@@ -1315,7 +1365,25 @@ export function createArkszeptLogic(deps) {
     return false;
   }
 
+  async function sendConsciousCommand(operation, command, sentRef) {
+    if (!characterOperationCurrent(operation)) return false;
+    syncCharacterContext();
+    if (!characterOperationCurrent(operation)) return false;
+    try {
+      if (sentRef) {
+        lastSentRef = sentRef;
+        lastSentAt = now();
+      }
+      await D.sendCommand(command);
+      return characterOperationCurrent(operation);
+    } catch {
+      return false;
+    }
+  }
+
   async function sendFrameLines(c, frame, msgId, forceBearer) {
+    const operation = captureCharacterOperation(c);
+    if (!operation) return { ok: false, reason: "Błąd wysyłki" };
     const bearer = forceBearer || bearerOf(c);
     let lines;
     try {
@@ -1326,12 +1394,9 @@ export function createArkszeptLogic(deps) {
     if (bearer === "telepatia" && lines.length > TELEPATHY_MAX_LINES) {
       return { ok: false, reason: "Za długie na telepatię — skróć albo przełącz nośnik na szept" };
     }
-    try {
-      for (const line of lines) {
-        await D.sendCommand(bearerCommandFor(bearer, c, line));
-      }
-    } catch (err) {
-      return { ok: false, reason: "Błąd wysyłki" };
+    for (const line of lines) {
+      const sent = await sendConsciousCommand(operation, bearerCommandFor(bearer, c, line));
+      if (!sent) return { ok: false, reason: "Błąd wysyłki" };
     }
     return { ok: true };
   }
@@ -1348,16 +1413,23 @@ export function createArkszeptLogic(deps) {
     if (!c) return { ok: false, reason: "Brak kontaktu" };
     if (!gateForms(c, bearerOf(c), "wysyłka wiadomości")) return { ok: false, reason: "Brak form" };
     if (!c.encryptOut) {
-      // 1:1 z index.ts (L5596): jawna wiadomosc NIE wymaga parowania;
-      // statusu dostarczenia nie sledzimy. Szyfrowana sciezka probuje
-      // seal — nieaktywna sesja odpowie reason z maszyny (bez tego gate'u:
-      // wyrzucenie go naprawia rozjazd wykryty testami panelu W3)
-      // szyfrowanie wylaczone per kontakt: jawny szept 1:1 (bez ramki)
-      await D.sendCommand(bearerCommandFor(bearerOf(c), c, m));
+      // Jawna wiadomosc nie wymaga parowania, ale obowiazuje ja ten sam
+      // kontekst postaci co ramki. Wpis publikujemy dopiero po transporcie.
+      const operation = captureCharacterOperation(c);
+      if (!operation) return { ok: false, reason: "Błąd wysyłki" };
       const plainEntry = { ts: now(), dir: "out", text: m, plain: true, bearer: bearerOf(c) };
+      const sentRef = noteSent(c.name, plainEntry);
+      const sent = await sendConsciousCommand(
+        operation,
+        bearerCommandFor(bearerOf(c), c, m),
+        sentRef
+      );
+      if (!characterOperationCurrent(operation)) return { ok: false, reason: "Błąd wysyłki" };
+      if (!sent) {
+        setStatus("Błąd wysyłki", "error");
+        return { ok: false, reason: "Błąd wysyłki" };
+      }
       appendHistory(c, plainEntry);
-      // atrybucja bledow gry w oknie wysylki (rp: noteSent tez na jawce)
-      noteSent(c.name, plainEntry);
       return { ok: true };
     }
 
@@ -1378,13 +1450,16 @@ export function createArkszeptLogic(deps) {
       inner.set(body, 1);
     }
 
+    const operation = captureCharacterOperation(c);
+    if (!operation) return { ok: false, reason: "Błąd wysyłki" };
     let sealed;
     try {
       sealed = await c.machine.session.seal(inner);
     } catch {
-      setStatus("Błąd szyfrowania", "error");
+      if (characterOperationCurrent(operation)) setStatus("Błąd szyfrowania", "error");
       return { ok: false, reason: "Błąd szyfrowania" };
     }
+    if (!characterOperationCurrent(operation)) return { ok: false, reason: "Błąd wysyłki" };
     if (!sealed.ok) {
       setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
       return { ok: false, reason: sealed.reason };
@@ -1392,6 +1467,7 @@ export function createArkszeptLogic(deps) {
 
     const msgId = msgIdOfMsgFrame(sealed.frame);
     const result = await sendFrameLines(c, sealed.frame, msgId);
+    if (!characterOperationCurrent(operation)) return { ok: false, reason: "Błąd wysyłki" };
     if (!result.ok) {
       setStatus("Nie wysłano: " + humanizeSealReason(result.reason), "error");
       return { ok: false, reason: result.reason };
@@ -1885,11 +1961,18 @@ export function createArkszeptLogic(deps) {
 
   function loadVoicePtt() {
     // rp L2184: pref per postac (charPrefix + key), domyslnie false
-    return storageGet(charPrefix() + LS_VOICE_PTT_KEY) === "1";
+    try {
+      return storageGet(charPrefix() + LS_VOICE_PTT_KEY) === "1";
+    } catch {
+      return false;
+    }
   }
 
-  function saveVoicePtt(v) {
-    return storageSetAsync(charPrefix() + LS_VOICE_PTT_KEY, v ? "1" : "0");
+  async function saveVoicePtt(v) {
+    const operation = captureCharacterOperation();
+    if (!operation) return false;
+    const saved = await storageSetAsync(charPrefix(operation.context) + LS_VOICE_PTT_KEY, v ? "1" : "0");
+    return saved && characterOperationCurrent(operation);
   }
 
   // U6b: bind nagrywania — wlasny key-capture w Ustawieniach (NIE slot
@@ -1906,10 +1989,13 @@ export function createArkszeptLogic(deps) {
     }
   }
 
-  function setVoiceBind(b) {
-    return b
-      ? storageSetAsync(LS_VOICE_BIND_KEY, JSON.stringify(b))
-      : storageRemoveAsync(LS_VOICE_BIND_KEY);
+  async function setVoiceBind(b) {
+    const operation = captureCharacterOperation();
+    if (!operation) return false;
+    const saved = b
+      ? await storageSetAsync(LS_VOICE_BIND_KEY, JSON.stringify(b))
+      : await storageRemoveAsync(LS_VOICE_BIND_KEY);
+    return saved && characterOperationCurrent(operation);
   }
 
   function voiceState() {
@@ -1964,8 +2050,11 @@ export function createArkszeptLogic(deps) {
     return raw === null ? true : raw === "1"; // VOICE_AUTOPLAY_DEFAULT = true
   }
 
-  function saveVoiceAutoplay(v) {
-    return storageSetAsync(LS_VOICE_AUTOPLAY_KEY, v ? "1" : "0");
+  async function saveVoiceAutoplay(v) {
+    const operation = captureCharacterOperation();
+    if (!operation) return false;
+    const saved = await storageSetAsync(LS_VOICE_AUTOPLAY_KEY, v ? "1" : "0");
+    return saved && characterOperationCurrent(operation);
   }
 
   // W26-5 (dg loadEnterSends L2130-2141 / saveEnterSends L2142-2148):
@@ -1976,8 +2065,11 @@ export function createArkszeptLogic(deps) {
     return raw === null ? ENTER_SENDS_DEFAULT : raw === "1";
   }
 
-  function saveEnterSends(v) {
-    return storageSetAsync(LS_ENTER_SENDS_KEY, v ? "1" : "0");
+  async function saveEnterSends(v) {
+    const operation = captureCharacterOperation();
+    if (!operation) return false;
+    const saved = await storageSetAsync(LS_ENTER_SENDS_KEY, v ? "1" : "0");
+    return saved && characterOperationCurrent(operation);
   }
 
   // --- odtwarzanie odebranych (U4b, port rp L6490-6544) ---
@@ -2568,11 +2660,18 @@ export function createArkszeptLogic(deps) {
   const LS_IOS_GRAY_KEY = "arkszept.v3.ios.gray"; // per postać (A3), rp L97
 
   function loadIosGray() {
-    return storageGet(charPrefix() + LS_IOS_GRAY_KEY) === "1";
+    try {
+      return storageGet(charPrefix() + LS_IOS_GRAY_KEY) === "1";
+    } catch {
+      return false;
+    }
   }
 
-  function saveIosGray(v) {
-    return storageSetAsync(charPrefix() + LS_IOS_GRAY_KEY, v ? "1" : "0");
+  async function saveIosGray(v) {
+    const operation = captureCharacterOperation();
+    if (!operation) return false;
+    const saved = await storageSetAsync(charPrefix(operation.context) + LS_IOS_GRAY_KEY, v ? "1" : "0");
+    return saved && characterOperationCurrent(operation);
   }
 
   function imageCooldownLeft() {
@@ -3006,10 +3105,14 @@ export function createArkszeptLogic(deps) {
     }
   }
 
-  function saveTtlSec(contactName, sec) {
-    return sec === null
-      ? storageRemoveAsync(ttlKey(contactName))
-      : storageSetAsync(ttlKey(contactName), String(sec));
+  async function saveTtlSec(contactName, sec) {
+    const operation = captureCharacterOperation();
+    if (!operation) return false;
+    const key = ttlKey(contactName, operation.context);
+    const saved = sec === null
+      ? await storageRemoveAsync(key)
+      : await storageSetAsync(key, String(sec));
+    return saved && characterOperationCurrent(operation);
   }
 
   // Reakcje (W7.2) 1:1 rp L7142: tylko wpisy bieżącej epoki sesji
@@ -3240,39 +3343,68 @@ export function createArkszeptLogic(deps) {
   // Alias /arkszept: logika tylko zjada komendę; otwarcie panelu robi
   // warstwa UI (arkszept_main.js, W3) — tak samo jak klik w UI Dargotha.
   function onCommand(cmd) {
+    syncCharacterContext();
     if (!ALIAS_REGEX.test(cmd)) return false;
+    return true;
+  }
+
+  function resetCharacterRuntime() {
+    reassembly.clear();
+    for (const p of pendingSends.values()) D.clearTimeoutFn(p.timer);
+    pendingSends.clear();
+    controlEcho.clear();
+    noticedEchoes.clear();
+    voiceAbort();
+    imageAbort();
+    vosProcessingFile = false;
+    vosQueue.length = 0;
+    vosPlaying = false;
+    deletingEntries.clear();
+    for (const c of contacts.values()) {
+      for (const e of c.history) revokeImageUrl(e);
+    }
+    contacts.clear();
+    lastSentAt = -1e15;
+    lastSentRef = null;
+    pairCtrlSendFailed = false;
+  }
+
+  function syncCharacterContext() {
+    const change = characterContext.refresh();
+    if (!change.changed) return false;
+    resetCharacterRuntime();
+    loadContacts();
+    emitContacts();
+    emitProcessing();
     return true;
   }
 
   // --- init 1:1 z koncowki init() index.ts (bez UI) ---
   function init() {
+    if (lifecycleActive) destroy();
+    lifecycleGeneration += 1;
+    lifecycleActive = true;
+    if (!syncCharacterContext()) {
+      resetCharacterRuntime();
+      loadContacts();
+    }
     if (!hasSubtle()) {
       setStatus(MSG_NO_WEBCRYPTO, "error");
     }
-    loadContacts();
     emitContacts();
   }
 
   function destroy() {
-    if (vosRecording) {
-      D.clearTimeoutFn(vosRecording.timer);
-      vosRecording = null;
-    }
-    vosPreview = null;
-    for (const [, p] of pendingSends) D.clearTimeoutFn(p.timer);
-    pendingSends.clear();
-    for (const obj of [controlEcho, noticedEchoes, reassembly]) {
-      if (obj && typeof obj.destroy === "function") obj.destroy();
-    }
-    // teardown A5: destroy zwalnia blob URL-e wszystkich wpisów (obraz)
-    for (const c of contacts.values()) {
-      for (const e of c.history) revokeImageUrl(e);
-    }
+    if (!lifecycleActive && lifecycleGeneration > 0) return;
+    lifecycleActive = false;
+    lifecycleGeneration += 1;
+    resetCharacterRuntime();
   }
 
   return {
     onLine: onLine,
     onCommand: onCommand,
+    syncCharacterContext: syncCharacterContext,
     sendText: sendText,
     pair: pair,
     accept: accept,

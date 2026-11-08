@@ -30,6 +30,7 @@ FILES = [
     "arkszept_ios.js",
     "arkszept_logic.js",
     "storage.js",
+    "character_context.js",
     "arkszept_panel.js",
     "manifest.json",
     "wire.js",

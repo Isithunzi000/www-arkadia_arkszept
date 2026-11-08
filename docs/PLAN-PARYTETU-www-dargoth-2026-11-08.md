@@ -141,7 +141,7 @@ Stan www z analizy i zamkniętego etapu 0 na bazie `e11591b`. Skróty: POTW. = p
 | 4.7 | WIPE bez rollbacku | POTW. (L) | C | [ ] |
 | 4.8 | REACTION bez rollbacku | POTW. (M) | C | [ ] |
 | 4.9 | nieudane zapisy storage jako sukces | POTW. (N; etap 0 pkt 3) | A | [x] |
-| 4.10 | dynamiczny prefiks postaci | POTW. (O) | A | [ ] |
+| 4.10 | dynamiczny prefiks postaci | POTW. (O) | A | [x] ten commit; RED: 7 awarii; GREEN: testy ukierunkowane 42/42, pelne 875 zdane, 0 bledow, 1 pominiety; build OK |
 | 5.1 | stare przetwarzanie pliku audio | POTW. (etap 0 pkt 4) | E | [ ] |
 | 5.2 | `sendVosPreview()` na globalnym podglądzie | POTW. (etap 0 pkt 5) | E | [ ] |
 | 5.3 | mikrofon bez capu PCM | POTW. (etap 0 pkt 6) | E | [ ] |

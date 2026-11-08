@@ -146,10 +146,18 @@ if (shim && typeof shim.setLineHandler === "function") {
   shim.setLineHandler(window.__arkszept_on_line__);
 }
 
+function onCharacterStorage(event) {
+  if (event.key === null || event.key === "currentCharacter") logic.syncCharacterContext();
+}
+window.addEventListener("storage", onCharacterStorage);
+
 // cykliczny sweep TTL (F9): co 1 s jak w index.ts; unref, zeby w testach
 // jsdom nie trzymal petli zdarzen node (w przegladarce bez znaczenia)
 const sweepTimer = window.setInterval(() => {
-  try { logic.sweepExpired(); } catch (e) { /* ignore */ }
+  try {
+    logic.syncCharacterContext();
+    logic.sweepExpired();
+  } catch (e) { /* ignore */ }
 }, 1000);
 if (sweepTimer && typeof sweepTimer.unref === "function") sweepTimer.unref();
 
@@ -165,7 +173,15 @@ window.__arkszept_core = {
 };
 
 // F-4b (audyt W8): teardown audio przy opuszczeniu strony — zamyka
-// konteksty i odcinki mikrofonu, ktore inaczej wisialy do konca sesji
-window.addEventListener("pagehide", () => {
-  try { if (vosAdapter && typeof vosAdapter.close === "function") void vosAdapter.close(); } catch (e) { /* ignore */ }
+// konteksty i odcinki mikrofonu, ktore inaczej wisialy do konca sesji.
+// Referencja strony jest przechwytywana przy starcie, bo zdarzenie moze
+// zostac obsluzone po odczepieniu globala (rowniez w srodowisku testowym).
+const hostWindow = window;
+hostWindow.addEventListener("pagehide", () => {
+  hostWindow.removeEventListener("storage", onCharacterStorage);
+  hostWindow.clearInterval(sweepTimer);
+  try { logic.destroy(); } catch (e) { /* ignore */ }
+  try {
+    if (vosAdapter && typeof vosAdapter.close === "function") void vosAdapter.close();
+  } catch (e) { /* ignore */ }
 });

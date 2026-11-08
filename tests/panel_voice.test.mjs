@@ -250,7 +250,7 @@ test("W5.3: mute w wierszu kontaktu — tylko sparowany, klik wycisza (persist),
   assert.equal(mt2.getAttribute("aria-pressed"), "false");
   assert.ok(mt2.querySelector("svg.arkszept-ic"), "mute = SVG po przełączeniu (W28)");
   assert.match(mt2.title, /wyciszone — kliknij, aby włączyć/);
-  const raw = JSON.parse(B.storage.get("arkszept.contacts"));
+  const raw = JSON.parse(B.storage.get("boria:arkszept.contacts"));
   assert.equal(raw[0].voiceMuted, true, "persist w zapisie kontaktów");
   mt2.click();
   await tick();
