@@ -1,8 +1,8 @@
 # Plan parytetu ArkSzept dla klienta www z ArkSzept dla klienta Dargoth
 
 Data: 2026-11-08
-Status: plan roboczy — do zatwierdzenia przed rozpoczęciem realizacji; dokument tymczasowy, usuwany po zamknięciu całości.
-Zakres tego dokumentu: wyłącznie planowanie. Żadnych zmian w kodzie przed wyraźnym zatwierdzeniem planu i zezwoleniem na realizację.
+Status: zatwierdzony, w realizacji; etap 0 zweryfikowany. Dokument tymczasowy, usuwany po zamknięciu całości.
+Zatwierdzenie: decyzje D1–D6 oraz pełny zakres 53/53 zaakceptowane przez właściciela; realizacja rozpoczęta po wyraźnym zezwoleniu.
 
 ## 1. Cel i definicja parytetu 1:1
 
@@ -17,7 +17,7 @@ Parytet 1:1 oznacza zgodność w czterech płaszczyznach:
 
 Parytet **nie** oznacza identyczności bajtowej kodu: dg ma monolit `index.ts`, www ma rozdzielone `arkszept_logic.js` + `arkszept_panel.js` i inny host. Wspólny silnik (`wire.js`, `vos.js`, `ios.js`, `ios_state.js`, moduły kodeków) wyrównujemy z dg **niemal 1:1** tam, gdzie to możliwe; logikę i panel www przełączamy na ten sam model operacji bez kopiowania monolitu.
 
-Punkt odniesienia (referencja): dg HEAD `c0ed64393c0fe91674b20025dfc801410994fcbb` (4.1.1). Baza www: HEAD `6effc0be` (1.5.18) + późniejsze commity dokumentów roboczych. Przed startem realizacji odświeżyć oba HEAD-y i powtórzyć kontrolę różnic.
+Punkt odniesienia (referencja): dg HEAD `c0ed64393c0fe91674b20025dfc801410994fcbb` (4.1.1), `Tests` zielone. Zweryfikowana baza www przed realizacją: HEAD `e11591b80a263d97382ae74f60e617f0f4dc9dda` (1.5.18), `Tests` zielone. Norma dodana commitem `af7d90b32895f3060c6ca6b27013547900b469da`.
 
 ## 2. Źródła prawdy i ich kolejność
 
@@ -67,6 +67,33 @@ Pozycje do weryfikacji w etapie 0 (20, w tym dwie o zakresie częściowym): 3.6;
 
 Kryterium weryfikacji dla każdej pozycji: sekcje „Dowód"/„Zmiana"/„Regresja" z planu dg zastosowane do kodu www.
 
+### Wyniki etapu 0 — zweryfikowane na bazie `e11591b`
+
+**Norma i bramki.** `docs/ZASADY-TRANSPORTU.md` jest kopią 1:1 z dg HEAD `c0ed64393c0fe91674b20025dfc801410994fcbb`: 11 307 B, git blob SHA-1 `3273d37ca8244b73dbd33e2240e339d228967ee8`, SHA-256 `8ff7ad1e555ecb3a0c382cb6d649512f5ce18bb2da72ffbcafa2023ae2893fb2`. Commit www: `af7d90b32895f3060c6ca6b27013547900b469da`; `Tests` run 42508990405 zakończony sukcesem. Na bazie `e11591b` pełny zestaw Node 24 miał 801 testów w 27 zestawach: 800 zaliczonych, 0 błędów, 1 pominięty; `node scripts/build.js` zielony. Dwa buildy ZIP miały identyczny SHA-256 `bae5baec98ee1b58633130d77f17f6c52e30dddcf8040c58d457e2441d81814d`, zgodny z oficjalnym assetem 1.5.18. Po dodaniu normy ponownie: 801 testów, 800 zaliczonych, 0 błędów, 1 pominięty, build zielony; wersja paczki nadal 1.5.18.
+
+1. **3.6 — POTWIERDZONE.** `src/arkadia_arkszept/arkszept_logic.js:707-763`: po nieudanym primary i fallback `decodeAndDispatch()` kończy na `if (r.kind === "dup") return;` w linach 741 i 755, więc późniejszy właściwy kandydat nie jest sprawdzany.
+2. **4.2, zakres szkicu/fokusu — POTWIERDZONE.** `src/arkadia_arkszept/arkszept_panel.js:4359-4383`: `sendNow()` czyści pole po `await` wyłącznie na podstawie `result.ok`; nie sprawdza właściciela rozmowy, wersji szkicu, nowej edycji, selection ani fokusu. `src/arkadia_arkszept/arkszept_logic.js:1379-1465` również nie ma wspólnego guardu wersji szkicu.
+3. **4.9, macierz storage i komunikatów — POTWIERDZONE.** `src/arkadia_arkszept/arkszept_logic.js:268-283`: adapter ignoruje wynik `false` backendu, nie obsługuje odrzuceń asynchronicznych, a `storageRemove()` nie zwraca wyniku. Macierz: snapshot sesji `:305-327` i entropii `:3245-3262` przechodzą przez ten adapter, lecz usuwanie snapshotu `:370-372` jest niesprawdzone; lista kontaktów `:440-448` nie zwraca wyniku, a `addContact()` `:3148-3170`, `editContact()` `:3180-3188` i `removeContact()` `:3197-3204` zwracają sukces po zmianie RAM bez potwierdzonego zapisu. TTL `:3027-3030`, PTT `:1927-1929`, autoplay `:2007-2009`, Enter `:2019-2021`, skala szarości `:2603-2605`, cooldowny VoS `:2134-2135` i IoS `:2613-2615` mają niesprawdzone zapisy. `setVoiceBind()` `:1945-1952` zwraca `true` mimo ignorowanego wyniku adaptera. Panel pokazuje sukces/zmianę bez wyniku dla edycji kontaktu `src/arkadia_arkszept/arkszept_panel.js:1813`, bindu `:3880-3883` i `:4024-4027`, PTT `:3902-3905`, autoplay `:3852-3856` oraz pozostałych setterów przekazanych bez wyniku. Ostatnie emoji `:2084-2094` połykają błąd `localStorage.setItem()`. Nośnik pozostaje celowo wyłącznie w RAM (`setBearer()` w logice `:3207-3212`). Historia rozmów nie ma osobnego trwałego zapisu w tym repo. Wniosek: wszystkie typy trwałych danych wymagają jednolitego kontraktu; błąd klucza/sesji musi przerwać operację przed komendą, a ustawienia nie mogą ogłaszać sukcesu.
+4. **5.1 — POTWIERDZONE.** `src/arkadia_arkszept/arkszept_logic.js:2516-2591`: globalne `vosProcessingFile` i `vosPreview` nie mają właściciela ani generacji pliku; po awaitach decode `:2538` i Opus `:2572` wynik publikowany jest bez kontroli aktualności `:2577-2588`.
+5. **5.2 — POTWIERDZONE.** `src/arkadia_arkszept/arkszept_logic.js:2387-2511`: `sendVoice()` wielokrotnie czyta globalny `vosPreview` przed i po awaitach; nie zamraża PCM, diety, podpisu, odbiorców, nośnika ani sesji i nie sprawdza wersji podpisu. Odbiorcy są ponownie pobierani z `contacts` po kodowaniu `:2432-2436`.
+6. **5.3 — POTWIERDZONE.** `src/arkadia_arkszept/arkszept_logic.js:2279-2324`: mikrofon przekazuje `trimmed.pcm` bez przycięcia do podglądu, ograniczając tylko prezentowane `durationMs`; tor plikowy używa `cutVoiceCap()` przy `:2560`, tor mikrofonu nie.
+7. **5.5 — POTWIERDZONE.** `src/arkadia_arkszept/arkszept_panel.js:3050-3067`: każdy `input` podpisu wywołuje `renderHistory()`, które wykonuje `hist.replaceChildren()` przy `:2513`. Nie zachowuje aktywnego elementu, selection, kierunku zaznaczenia ani właściciela podglądu.
+8. **5.6 — POTWIERDZONE.** `src/arkadia_arkszept/arkszept_audio.js:129-155`: mikrofon przy `sr !== 8000` stosuje prostą decymację `pcm[Math.floor(i * ratio)]`, bez wspólnego filtru `resampleTo8k` używanego przez tor plikowy.
+9. **5.12, przepływy UI — POTWIERDZONE.** `src/arkadia_arkszept/arkszept_panel.js:3536-3552`: `pvUrlFor()`/`revokePvUrl()` wiążą URL wyłącznie z tożsamością `pvFor`, bez rekordu właściciel/generacja/zwolniony. `img.src` ustawiane jest przy `:3594-3597`, bez właścicielskich handlerów `load`/`error` i bez `iosPreviewUrl` jako rekordu generacji.
+10. **5.13, przepływy UI — POTWIERDZONE.** Mimo generacji w `ios_state.js`, `src/arkadia_arkszept/arkszept_logic.js:2681-2689` ustawia status po błędzie decode niezależnie od wyniku `iosSt.fail(gen)`; `:2738-2758` ma globalne skutki po await encode bez wspólnego guardu; `:2793-2798` wykonuje `emitProcessing()` i `setStatus("")` także po odrzuceniu starej publikacji.
+11. **5.14 — POTWIERDZONE.** Pliki WASM są już pozyskane i zweryfikowane. `src/arkadia_arkszept/arkszept_ios.js:69-137`: zadania `avifWorkerPending` nie mają timeoutu, `onerror` nie wywołuje `terminate()`, Blob URL workera `:91-92` nie jest zachowany ani odwołany, brak wspólnego `close()` i kontrolowanego odtworzenia zasobów.
+12. **5.16 — NIE WYSTĘPUJE jako wykazana bieżąca korupcja; utwardzenie kontraktu pozostaje wymagane.** Worker używa dokładnego zakresu `pxU8.buffer.slice(pxU8.byteOffset, pxU8.byteOffset + pxU8.byteLength)` w `src/arkadia_arkszept/arkszept_ios.js:127`. Pozostałe `new Blob([bytes])` dla `Uint8Array` respektują widok. Nie wykazano błędnego wyniku, ale nadal brak jednej funkcji `exactArrayBuffer()` dla wszystkich wejść WASM/Blob/transferu.
+13. **5.17 — POTWIERDZONE.** `src/arkadia_arkszept/arkszept_panel.js:3443-3450`, `:3452-3468` i `:3526-3534`: wszystkie odczyty `arrayBuffer()` mają `.then(...)` bez `.catch(...)`; brak generacji przechwyconej przed odczytem i kontrolowanego komunikatu błędu.
+14. **5.18 — POTWIERDZONE, z częściową istniejącą obsługą.** Historia ma `revokeImageUrl()` w `src/arkadia_arkszept/arkszept_logic.js:1915-1920`, używane przy ewiccji, lokalnym WIPE, TTL i destroy. Jednak `removeEntry()` `:690-695`, odbiorczy WIPE `:885-887`, `deleteLocal()` `:3083-3090` i `removeContact()` `:3197-3204` usuwają wpisy bez zwolnienia URL. `imageAbort()` `:2625-2631` czyści stan IoS bez rejestru URL, podgląd panelu `:3536-3552` nie ma właściciela/generacji, a URL workera AVIF nie jest zwalniany. `closeZoom()` w panelu `:3744-3755` poprawnie zwalnia własny URL, lecz nie domyka pozostałych ścieżek.
+15. **6.4 — POTWIERDZONE.** `src/arkadia_arkszept/arkszept_panel.js:3913-4014`: gałąź obrazu `:3971-3975` pomija samotne `iosEncoding`, a VoS `:3976-3984` pomija `vosProcessingFile`; ścieżka nie ma kompletnego guardu IME. Trwająca wysyłka nie jest rozróżniana od anulowalnego przetwarzania.
+16. **6.5 — POTWIERDZONE.** `renderHistory()` zastępuje dzieci przez `hist.replaceChildren()` w `src/arkadia_arkszept/arkszept_panel.js:2513`, a `renderList()` przez `clist.replaceChildren()` przy `:2320`. Brak wspólnego zapisu/przywrócenia logicznego fokusu, selection i właściciela wersji; podpis VoS wymusza taki rerender przy każdym znaku `:3063-3067`.
+17. **6.6 — POTWIERDZONE po pełnym przejściu listenerów click.** Braki: znikająca wiadomość `div.row` `src/arkadia_arkszept/arkszept_panel.js:2625-2629`, miniatura `img` `:2748-2754` i „nowe poniżej” `div` `:910-923` z click `:2969`. „Sparuj” i „bez szyfr.” są już natywnymi przyciskami `type="button"` odpowiednio `:2390-2403` i `:2406-2419`. Wiersz kontaktu ma `role="option"`, `tabIndex=0` i obsługę klawiatury listy `:2326-2329`, `:770-790`; pozostałe akcje używają natywnych przycisków/kontrolek albo istniejącej obsługi klawiatury dialogu.
+18. **6.8 — POTWIERDZONE.** `sendNow()` przycina tekst dopiero przy wysyłce `src/arkadia_arkszept/arkszept_panel.js:4361`, ale licznik `:2220-2224` i blokada `:3278-3288` liczą surowe `textarea.value`, więc końcowe białe znaki mogą błędnie przekroczyć limit telepatii. `whisperCommand()` i `telepathyCommand()` w `src/arkadia_arkszept/wire.js:423-438` doklejają payload bez walidacji i kanonizacji; `bearerCommandFor()` w logice `:1326-1328` nie odrzuca pustej treści ani nie przycina końcowych separatorów. Bezpośrednie jawne `sendText()` `:1389` i jawna noga multicast `:1825` omijają przycięcie z panelu. Ramki mediów przechodzą przez `sendFrameLines()` i zawierają base32, więc ich treść nie może być modyfikowana.
+19. **7.2 — POTWIERDZONE dla odczytu/renderu mimo limitu zapisu.** `src/arkadia_arkszept/arkszept_panel.js:2084-2094`: zapis ma `.slice(0, 16)`, lecz `emojiRecent()` nie przycina, nie deduplikuje ani nie filtruje aktywnej palety; `renderEmoji()` `:2177-2180` renderuje wszystkie odczytane elementy, także ze starego lub uszkodzonego zapisu.
+20. **7.4 — POTWIERDZONE.** `README.md:33-38` opisuje checkbox „Telepatia” w stopce i dostarczenie śledzone echem, a `:39` menu ⋮ → „Sparuj”; opis jest niezgodny z docelowym UI i normą transportu.
+
+Etap 0 nie pozostawia statusów nierozstrzygniętych. Powyższe ustalenia opisują bazę przed poprawkami, a nie stan docelowy; realizacja pozostaje odhaczana w macierzy dopiero w commicie zawierającym lokalny dowód RED→GREEN, test i implementację.
+
 ## 6. Pakiety realizacyjne A–G
 
 Kolejność i zakres identyczne jak w wykonanym planie dg (zależności sprawdzone praktyką):
@@ -88,7 +115,7 @@ Realizacja per pozycja (albo mała grupa ściśle zależna): jeden commit = nowy
 
 ## 7. Macierz pokrycia 53/53
 
-Stan www z analizy (ustalenia A–X). Skróty: POTW. = potwierdzone w kodzie www na HEAD `6effc0be`; CZĘŚĆ. = potwierdzone częściowo; WER. = wymaga weryfikacji w etapie 0. Kolumna „Realizacja" jest wypełniana podczas prac: commit + wynik RED→GREEN + bramki.
+Stan www z analizy i zamkniętego etapu 0 na bazie `e11591b`. Skróty: POTW. = potwierdzone w kodzie www; CZĘŚĆ. = potwierdzone częściowo. Kolumna „Realizacja" jest wypełniana podczas prac: commit + wynik RED→GREEN + bramki. Statusy wstępne nie oznaczają wykonanej poprawki.
 
 | Pozycja | Temat | Stan www | Pakiet | Realizacja |
 |---|---|---|---|---|
@@ -97,7 +124,7 @@ Stan www z analizy (ustalenia A–X). Skróty: POTW. = potwierdzone w kodzie www
 | 3.3 | wyścigi `clickAccept()`/`rxAccept()` | POTW. (C) | B | [ ] |
 | 3.4 | reassembly bez epoki | POTW. (D) | B | [ ] |
 | 3.5 | kolizje echa i „AAA" | POTW. (E) | B | [ ] |
-| 3.6 | fallback deszyfracji na dup | WER. (G) | B | [ ] |
+| 3.6 | fallback deszyfracji na dup | POTW. (etap 0 pkt 1) | B | [ ] |
 | 3.7 | PAIR_REJECT bez identyfikatora oferty | POTW. (P) | C | [ ] |
 | 3.8 | teardown mimo nieudanego UNPAIR seal | POTW. (sekcja 3 pkt 9) | C | [ ] |
 | 3.9 | `EntropyPool2` / CSPRNG | POTW. (Q) | A | [ ] |
@@ -106,45 +133,45 @@ Stan www z analizy (ustalenia A–X). Skróty: POTW. = potwierdzone w kodzie www
 | 3.12 | TTL przez `>>> 0` | POTW. (T) | B | [ ] |
 | 3.13 | uint32 DELETE/REACTION | POTW. (U) | B | [ ] |
 | 4.1 | pending po transporcie | POTW. (F) | C | [ ] |
-| 4.2 | równoległe wysyłki i szkic | POTW. mechanizm; szkic WER. (I) | C | [ ] |
+| 4.2 | równoległe wysyłki i szkic | POTW. (I; etap 0 pkt 2) | C | [ ] |
 | 4.3 | częściowa awaria multipart | POTW. (H) | C | [ ] |
 | 4.4 | multicast bez izolacji wyników | POTW. semantycznie (pkt 10) | C | [ ] |
 | 4.5 | kolizje form kontaktów | POTW. (J) | C | [ ] |
 | 4.6 | `{ok:false}` ignorowane przez kontrolki | POTW. (K) | C | [ ] |
 | 4.7 | WIPE bez rollbacku | POTW. (L) | C | [ ] |
 | 4.8 | REACTION bez rollbacku | POTW. (M) | C | [ ] |
-| 4.9 | nieudane zapisy storage jako sukces | POTW. struktura; komunikaty WER. (N) | A | [ ] |
+| 4.9 | nieudane zapisy storage jako sukces | POTW. (N; etap 0 pkt 3) | A | [ ] |
 | 4.10 | dynamiczny prefiks postaci | POTW. (O) | A | [ ] |
-| 5.1 | stare przetwarzanie pliku audio | WER. (V) | E | [ ] |
-| 5.2 | `sendVosPreview()` na globalnym podglądzie | WER. (V) | E | [ ] |
-| 5.3 | mikrofon bez capu PCM | WER. (V) | E | [ ] |
+| 5.1 | stare przetwarzanie pliku audio | POTW. (etap 0 pkt 4) | E | [ ] |
+| 5.2 | `sendVosPreview()` na globalnym podglądzie | POTW. (etap 0 pkt 5) | E | [ ] |
+| 5.3 | mikrofon bez capu PCM | POTW. (etap 0 pkt 6) | E | [ ] |
 | 5.4 | pusty bitstream krótkiego dźwięku | POTW. braki w `vos.js` (V) | E | [ ] |
-| 5.5 | utrata fokusu podpisu VoS | WER. | E | [ ] |
-| 5.6 | aliasing mikrofonu | WER. (V) | E | [ ] |
+| 5.5 | utrata fokusu podpisu VoS | POTW. (etap 0 pkt 7) | E | [ ] |
+| 5.6 | aliasing mikrofonu | POTW. (etap 0 pkt 8) | E | [ ] |
 | 5.7 | brak timeoutu `onstop` | POTW. brak `recorderTimeoutMs` (V) | E | [ ] |
 | 5.8 | zasoby WASM, równoległa inicjalizacja | POTW. brak `moduleSlot` (V) | E | [ ] |
 | 5.9 | błędny estymator IoS | POTW. (V) | F | [ ] |
 | 5.10 | limity podglądu i rekompresji | POTW. (V) | F | [ ] |
 | 5.11 | wysyłka odblokowana samym podpisem | POTW. `canSend()` (V) | F | [ ] |
-| 5.12 | stary `iosPreviewUrl` | POTW. silnik; przepływy WER. (V) | F | [ ] |
-| 5.13 | skutki starych generacji IoS | POTW. silnik; przepływy WER. (V) | F | [ ] |
-| 5.14 | AVIF worker bez timeoutu/teardown | WER. (pliki niepozyskane) | F | [ ] |
+| 5.12 | stary `iosPreviewUrl` | POTW. (V; etap 0 pkt 9) | F | [ ] |
+| 5.13 | skutki starych generacji IoS | POTW. (V; etap 0 pkt 10) | F | [ ] |
+| 5.14 | AVIF worker bez timeoutu/teardown | POTW. (etap 0 pkt 11) | F | [ ] |
 | 5.15 | pełny dekod przed downscalem | POTW. brak `readImageMetadata` (V) | F | [ ] |
-| 5.16 | warunkowe `bytes.buffer` | WER. | F | [ ] |
-| 5.17 | nieobsłużone `arrayBuffer()` | WER. | F | [ ] |
-| 5.18 | niepełne revoke Blob URL | WER. | F | [ ] |
+| 5.16 | warunkowe `bytes.buffer` | brak wykazanej korupcji; kontrakt do utwardzenia (etap 0 pkt 12) | F | [ ] |
+| 5.17 | nieobsłużone `arrayBuffer()` | POTW. (etap 0 pkt 13) | F | [ ] |
+| 5.18 | niepełne revoke Blob URL | POTW. (etap 0 pkt 14) | F | [ ] |
 | 6.1 | Enter podczas IME | POTW. (W) | D | [ ] |
 | 6.2 | brak `stopPropagation()` binda | POTW. (W) | D | [ ] |
 | 6.3 | Tab/Enter/Space/modyfikatory w bindzie | POTW. (W) | D | [ ] |
-| 6.4 | Escape bez stanów przetwarzania | WER. (W) | D | [ ] |
-| 6.5 | rerender i fokus | WER. (W) | D | [ ] |
-| 6.6 | klikalne elementy bez klawiatury | WER. wyczerpująco (W) | D | [ ] |
+| 6.4 | Escape bez stanów przetwarzania | POTW. (W; etap 0 pkt 15) | D | [ ] |
+| 6.5 | rerender i fokus | POTW. (W; etap 0 pkt 16) | D | [ ] |
+| 6.6 | klikalne elementy bez klawiatury | POTW. wyczerpująco (W; etap 0 pkt 17) | D | [ ] |
 | 6.7 | braki ARIA i statusów | POTW. braki (W) | D | [ ] |
-| 6.8 | końcowe białe znaki przy telepatii | WER. (W) | C | [ ] |
+| 6.8 | końcowe białe znaki przy telepatii | POTW. (W; etap 0 pkt 18) | C | [ ] |
 | 7.1 | niepełny `destroy()` | POTW. strukturalnie (X) | D | [ ] |
-| 7.2 | nieograniczone ostatnie emoji | WER. (X) | D | [ ] |
+| 7.2 | nieograniczone ostatnie emoji | POTW. (X; etap 0 pkt 19) | D | [ ] |
 | 7.3 | Codec2 700C — kod i dokumentacja | POTW. rozjazd dokumentacji (X) | G | [ ] |
-| 7.4 | README starego UI | WER. (X) | G | [ ] |
+| 7.4 | README starego UI | POTW. (X; etap 0 pkt 20) | G | [ ] |
 
 Dodatkowo poza macierzą (norma nadrzędna, realizowana w pakietach B/C/G): usunięcie statusów `pending`/`delivered`/`failed`, „dostarczono do serwera", „niedostarczono", „brak potwierdzenia" z kodu, UI i testów; zastąpienie wynikami `wyslano`/`wyslano-czesciowo`/`nie-wyslano`; usunięcie timerów echa zmieniających wynik; „Usuń u wszystkich odbiorców" bez uzależnienia od fikcyjnego stanu dostarczenia.
 
