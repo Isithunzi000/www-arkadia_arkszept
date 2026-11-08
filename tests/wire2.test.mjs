@@ -1004,23 +1004,40 @@ test("pula: snapshot/restore kontynuuje liczniki — brak reuse po restarcie", a
     assert.notEqual(hexs(d2), hexs(d1), "numer poboru kontynuuje po restarcie");
 });
 
-test("wodospad keygen: CSPRNG pierwszy, potem pula, potem odmowa", async () => {
+test("keygen: poprawny CSPRNG zwraca dokladnie 32 bajty i klucz publiczny", async () => {
     const fixed = new Uint8Array(32).fill(7);
-    const keygenCsprng = makeKeygen2({ randomBytes: (n) => (n === 32 ? fixed : null), pool: null });
-    const kp = await keygenCsprng();
+    const keygen = makeKeygen2({ randomBytes: (n) => (n === 32 ? fixed : null) });
+    const kp = await keygen();
     assert.equal(hexs(kp.priv), hexs(fixed));
     assert.equal(hexs(kp.pub), hexs(x25519Base(fixed)));
+});
 
+for (const [label, randomBytes, expected] of [
+    ["brak generatora", undefined, /CSPRNG niedostepny/],
+    ["generator zwraca null", () => null, /CSPRNG niedostepny/],
+    ["generator rzuca wyjatek", () => { throw new Error("brak entropii"); }, /CSPRNG niedostepny/],
+    ["wynik nie jest Uint8Array", () => [7, 7, 7], /CSPRNG musi zwrocic dokladnie 32 bajty|CSPRNG niedostepny/],
+    ["wynik ma 31 bajtow", () => new Uint8Array(31), /CSPRNG musi zwrocic dokladnie 32 bajty/],
+    ["wynik ma 33 bajty", () => new Uint8Array(33), /CSPRNG musi zwrocic dokladnie 32 bajty/],
+]) {
+    test("keygen: odrzuca " + label, async () => {
+        const keygen = makeKeygen2({ randomBytes });
+        await assert.rejects(() => keygen(), expected);
+    });
+}
+
+test("keygen: pula entropii nigdy nie zastepuje CSPRNG", async () => {
     const pool = new EntropyPool2({ persist: () => true });
-    const keygenPool = makeKeygen2({ randomBytes: () => null, pool });
-    await assert.rejects(() => keygenPool(), /entropii/, "odmowa ponizej progu");
     for (let i = 0; i < 64; i++) await pool.addEvent(new Uint8Array([i, 255 - i]));
-    const k1 = await keygenPool();
-    const k2 = await keygenPool();
-    assert.equal(k1.priv.length, 32);
-    assert.notEqual(hexs(k2.priv), hexs(k1.priv), "kazdy keygen z puli inny");
-    // priv z puli dziala jako skalar X25519 (clamp w scalarmult)
-    assert.equal(k1.pub.length, 32);
+    const keygen = makeKeygen2({ randomBytes: () => null, pool });
+    let error = null;
+    try {
+        await keygen();
+    } catch (err) {
+        error = err;
+    }
+    assert.equal(pool.draws, 0, "odmowa CSPRNG nie moze pobrac klucza z puli");
+    assert.match(error && error.message, /CSPRNG niedostepny/);
 });
 
 // --- cap 32 buforow reassembly na kontakt (pkt. 3.1) ---

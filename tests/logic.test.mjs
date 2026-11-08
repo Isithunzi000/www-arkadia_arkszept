@@ -53,7 +53,7 @@ async function deliver(lastCmd, receiverLogic, senderName, re) {
 async function makePaired() {
   const A = makeLogic("adal");
   const B = makeLogic("boria");
-  await tick(); // spare keypair z init (async) musi byc gotowe
+  await tick(); // ustabilizowanie asynchronicznych operacji inicjalizacji
   A.logic.addContact("Boria", "borii", "borii");
   B.logic.addContact("Adal", "adala", "adali");
 

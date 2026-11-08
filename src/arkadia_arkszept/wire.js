@@ -1287,8 +1287,21 @@ export async function hkdfExpand2(prk, info, length, crypt = defaultCrypt) {
  * @param {object} [crypt] adapter krypto (domyslnie WebCrypto)
  * @returns {Promise<{role: "lo"|"hi", kSend: Uint8Array, kRecv: Uint8Array, fp8: Uint8Array}>}
  */
+const X25519_ALL_ZERO_ERROR = "X25519: all-zero shared secret";
+
+function validateSharedSecret2(shared) {
+    let nonZero = 0;
+    for (const byte of shared) nonZero |= byte;
+    if (nonZero === 0) throw new Error(X25519_ALL_ZERO_ERROR);
+}
+
+function isAllZeroSharedSecretError(err) {
+    return err instanceof Error && err.message === X25519_ALL_ZERO_ERROR;
+}
+
 export async function deriveSessionKeys2(privOwn, pubOwn, pubPeer, crypt = defaultCrypt) {
     const shared = x25519(privOwn, pubPeer);
+    validateSharedSecret2(shared);
     const loFirst = compareBytes(pubOwn, pubPeer) < 0;
     const pubLO = loFirst ? pubOwn : pubPeer;
     const pubHI = loFirst ? pubPeer : pubOwn;
@@ -1609,6 +1622,135 @@ export class Session2 {
 // ---------------------------------------------------------------------------
 
 const PENDING_OFFERS_CAP = 8;
+const SNAPSHOT_PENDING_OFFERS_CAP = 1;
+
+export const MACHINE_SNAPSHOT_VERSION = 1;
+
+const STORAGE_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+function isPlainRecord(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function snapshotInvalid(reason) {
+    return { ok: false, reason };
+}
+
+function decodeSnapshotField(value, expectedLength, nullable, decodeBase64) {
+    if (value === null) {
+        return nullable ? { ok: true, value: null } : snapshotInvalid("bytes");
+    }
+    if (typeof value !== "string" || !STORAGE_BASE64_RE.test(value)) {
+        return snapshotInvalid("bytes");
+    }
+    let bytes;
+    try {
+        bytes = decodeBase64(value);
+    } catch {
+        return snapshotInvalid("bytes");
+    }
+    if (!(bytes instanceof Uint8Array) || bytes.length !== expectedLength) {
+        return snapshotInvalid("bytes");
+    }
+    return { ok: true, value: bytes };
+}
+
+/**
+ * Jedyny schemat odczytu persistowanej maszyny. Wejsciem jest wynik
+ * JSON.parse, a bajty dekoduje wstrzyknieta funkcja platformowa. Brak wersji
+ * i peerCaps oznacza poprawny zapis sprzed v3; kazda inna migracja jest
+ * odrzucana. Funkcja nie ma skutkow ubocznych i nigdy nie zwraca czesci stanu.
+ */
+export function parseMachineSnapshot2(value, decodeBase64) {
+    try {
+        if (!isPlainRecord(value)) return snapshotInvalid("schema");
+        if (value.version !== undefined && value.version !== MACHINE_SNAPSHOT_VERSION) {
+            return snapshotInvalid("version");
+        }
+        if (!["niesparowany", "oczekuje", "sparowany"].includes(value.state)) {
+            return snapshotInvalid("state");
+        }
+        if (typeof value.verified !== "boolean") return snapshotInvalid("schema");
+        if (!Array.isArray(value.pending) || value.pending.length > SNAPSHOT_PENDING_OFFERS_CAP) {
+            return snapshotInvalid("pending");
+        }
+        const pending = [];
+        for (const offer of value.pending) {
+            if (!isPlainRecord(offer)) return snapshotInvalid("pending");
+            const pub = decodeSnapshotField(offer.pub, 32, false, decodeBase64);
+            if (!pub.ok) return snapshotInvalid("pending");
+            const priv = decodeSnapshotField(offer.priv, 32, false, decodeBase64);
+            if (!priv.ok) return snapshotInvalid("pending");
+            pending.push({ pub: pub.value, priv: priv.value });
+        }
+        const incoming = decodeSnapshotField(value.incoming, 32, true, decodeBase64);
+        if (!incoming.ok) return incoming;
+        const fp8 = decodeSnapshotField(value.fp8, 8, true, decodeBase64);
+        if (!fp8.ok) return fp8;
+        if (!isPlainRecord(value.session)) return snapshotInvalid("session");
+        const kSend = decodeSnapshotField(value.session.kSend, 32, true, decodeBase64);
+        if (!kSend.ok) return kSend;
+        const kRecv = decodeSnapshotField(value.session.kRecv, 32, true, decodeBase64);
+        if (!kRecv.ok) return kRecv;
+        const nextSend = value.session.nextSend;
+        const lastRecv = value.session.lastRecv;
+        if (!Number.isSafeInteger(nextSend) || nextSend < 0) return snapshotInvalid("counter");
+        if (!Number.isSafeInteger(lastRecv) || lastRecv < -1) return snapshotInvalid("counter");
+        if (value.version !== undefined && value.peerCaps === undefined) {
+            return snapshotInvalid("schema");
+        }
+        const peerCaps = value.peerCaps === undefined ? 0 : value.peerCaps;
+        if (!Number.isInteger(peerCaps) || peerCaps < 0 || peerCaps > 0x3f) {
+            return snapshotInvalid("caps");
+        }
+
+        if (value.state === "sparowany") {
+            if (!kSend.value || !kRecv.value || !fp8.value) return snapshotInvalid("relation");
+        } else {
+            if (kSend.value || kRecv.value || fp8.value || value.verified) {
+                return snapshotInvalid("relation");
+            }
+            if (nextSend !== 0 || lastRecv !== -1) return snapshotInvalid("relation");
+            if (value.state === "niesparowany" && pending.length !== 0) {
+                return snapshotInvalid("relation");
+            }
+            if (value.state === "oczekuje" && pending.length === 0) {
+                return snapshotInvalid("relation");
+            }
+        }
+
+        return {
+            ok: true,
+            migrated: value.version === undefined,
+            snapshot: {
+                state: value.state,
+                verified: value.verified,
+                pending,
+                incoming: incoming.value,
+                fp8: fp8.value,
+                peerCaps,
+                session: {
+                    kSend: kSend.value,
+                    kRecv: kRecv.value,
+                    nextSend,
+                    lastRecv,
+                },
+            },
+        };
+    } catch {
+        return snapshotInvalid("schema");
+    }
+}
+
+function validateEntropyPoolSnapshot2(snapshot) {
+    if (snapshot === undefined) return undefined;
+    const valid = isPlainRecord(snapshot) &&
+        snapshot.pool instanceof Uint8Array && snapshot.pool.length === 32 &&
+        Number.isSafeInteger(snapshot.events) && snapshot.events >= 0 &&
+        Number.isSafeInteger(snapshot.draws) && snapshot.draws >= 0;
+    if (!valid) throw new Error("EntropyPool2: nieprawidlowy snapshot");
+    return snapshot;
+}
 
 function bytesEqual(a, b) {
     if (a.length !== b.length) return false;
@@ -1733,9 +1875,16 @@ export class ContactMachine2 {
                 }
                 return { ok: false, reason: "pierwszenstwo strony LO — czekaj na akceptacje wlasnej oferty" };
             }
-            // HI akceptuje skrzyzowana oferte pubem z wlasnej oferty
+            // HI akceptuje skrzyzowana oferte pubem z wlasnej oferty.
+            // Dopiero poprawny derive wolno skonsumowac oferte.
+            let keys;
+            try {
+                keys = await deriveSessionKeys2(own.priv, own.pub, this.incoming, this.crypt);
+            } catch (err) {
+                if (isAllZeroSharedSecretError(err)) return { ok: false, reason: "invalid-peer-key" };
+                throw err;
+            }
             this.pending.pop();
-            const keys = await deriveSessionKeys2(own.priv, own.pub, this.incoming, this.crypt);
             const frame = buildPairAcceptFrame(own.pub, this.incoming.slice(0, 8), this.caps);
             this.session.rekey(keys.kSend, keys.kRecv);
             this.fp8 = keys.fp8;
@@ -1750,7 +1899,13 @@ export class ContactMachine2 {
         if (bytesEqual(kp.pub, this.incoming)) {
             return { ok: false, reason: "self-pair zakazany" }; // zero ramki
         }
-        const keys = await deriveSessionKeys2(kp.priv, kp.pub, this.incoming, this.crypt);
+        let keys;
+        try {
+            keys = await deriveSessionKeys2(kp.priv, kp.pub, this.incoming, this.crypt);
+        } catch (err) {
+            if (isAllZeroSharedSecretError(err)) return { ok: false, reason: "invalid-peer-key" };
+            throw err;
+        }
         const frame = buildPairAcceptFrame(kp.pub, this.incoming.slice(0, 8), this.caps);
         this.session.rekey(keys.kSend, keys.kRecv); // w P: re-pair; w N: swieza sesja
         this.fp8 = keys.fp8;
@@ -1773,9 +1928,15 @@ export class ContactMachine2 {
         if (idx < 0) return { kind: "ignored" };
         const offer = this.pending[idx];
         if (bytesEqual(offer.pub, pub)) return { kind: "ignored" }; // self-pair
+        let keys;
+        try {
+            keys = await deriveSessionKeys2(offer.priv, offer.pub, pub, this.crypt);
+        } catch (err) {
+            if (isAllZeroSharedSecretError(err)) return { kind: "invalid", reason: "invalid-peer-key" };
+            throw err;
+        }
         this.pending.splice(idx, 1);
         this.peerCaps = caps; // v3: mozliwosci peera z ramki akceptacji
-        const keys = await deriveSessionKeys2(offer.priv, offer.pub, pub, this.crypt);
         const wasRepaired = this.state === "sparowany";
         this.session.rekey(keys.kSend, keys.kRecv);
         this.fp8 = keys.fp8;
@@ -1949,10 +2110,10 @@ export class ContactMachine2 {
 }
 
 // ---------------------------------------------------------------------------
-// Entropia (WIRE-v2 pkt. 9): wodospad zrodel. W JS pierwszy jest CSPRNG
-// (crypto.getRandomValues — odpowiednik /dev/urandom), fallbackiem pula
-// addytywna SHA-256 z progiem odmowy 64 zdarzen. Zuzycie: 32B na keygen,
-// zero losowosci per wiadomosc (nonce = licznik).
+// Entropia: klucze prywatne pochodza wylacznie z CSPRNG
+// (crypto.getRandomValues — odpowiednik /dev/urandom). Pula addytywna
+// SHA-256 pozostaje samodzielnym narzedziem zgodnosci, nie jest fallbackiem
+// keygenu. Zero losowosci per wiadomosc (nonce = licznik).
 // math.random NIGDY nie jest zrodlem entropii (zakaz twardy, jak w Lua).
 // ---------------------------------------------------------------------------
 
@@ -1960,7 +2121,7 @@ export class ContactMachine2 {
 export const ENTROPY_MIN_EVENTS = 64;
 
 /**
- * Pula entropii (fallback): addytywna, niedestrukcyjna.
+ * Pula entropii: addytywna, niedestrukcyjna, nieuzywana przez keygen.
  * Zdarzenie: pula = SHA-256(pula || skladnik). Pobor: SHA-256(pula ||
  * numer_poboru 8B BE) — unikalny i nie zmieniajacy puli. Stan (pula +
  * liczniki) persistowany per instalacja (pkt. 11).
@@ -1974,7 +2135,7 @@ export class EntropyPool2 {
      *   domyslnie WebCrypto
      */
     constructor(opts) {
-        const snap = opts.snapshot;
+        const snap = validateEntropyPoolSnapshot2(opts.snapshot);
         this.pool = snap ? snap.pool : new Uint8Array(32); // start: 32 zera
         this.events = snap ? snap.events : 0;
         this.draws = snap ? snap.draws : 0;
@@ -2028,29 +2189,23 @@ export class EntropyPool2 {
 }
 
 /**
- * Fabryka generateKeyPair dla ContactMachine2 — wodospad zrodel:
- * 1. randomBytes(32) (CSPRNG adaptera; null = niedostepne),
- * 2. pula entropii (po progu 64 zdarzen),
- * 3. odmowa (wyjatek) — adapter pokazuje UI "za malo entropii".
+ * Fabryka generateKeyPair dla ContactMachine2 — wylacznie CSPRNG adaptera.
+ * Brak generatora, wyjatek, zly typ lub zla dlugosc przerywaja operacje.
  * @param {object} opts
  * @param {(n: number) => Uint8Array|null} opts.randomBytes
- * @param {EntropyPool2} [opts.pool]
  * @returns {() => Promise<{priv: Uint8Array, pub: Uint8Array}>}
  */
 export function makeKeygen2(opts) {
     const randomBytes = opts.randomBytes;
-    const pool = opts.pool || null;
     return async () => {
-        const rb = randomBytes ? randomBytes(32) : null;
-        if (rb) {
-            return { priv: rb, pub: x25519Base(rb) };
+        let rb = null;
+        try {
+            rb = typeof randomBytes === "function" ? randomBytes(32) : null;
+        } catch {
+            rb = null;
         }
-        if (pool) {
-            const priv = await pool.draw();
-            if (priv) {
-                return { priv, pub: x25519Base(priv) };
-            }
-        }
-        throw new Error("za malo entropii — pula nie osiagnela progu zdarzen");
+        if (!(rb instanceof Uint8Array)) throw new Error("CSPRNG niedostepny");
+        if (rb.length !== 32) throw new Error("CSPRNG musi zwrocic dokladnie 32 bajty");
+        return { priv: rb, pub: x25519Base(rb) };
     };
 }

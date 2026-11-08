@@ -18,9 +18,9 @@
 import {
   ContactMachine2,
   EchoTracker,
-  EntropyPool2,
   HISTORY_CAP,
   INNER2_TEXT,
+  MACHINE_SNAPSHOT_VERSION,
   MARKER2,
   Reassembler,
   TtlSet,
@@ -36,7 +36,6 @@ import {
   buildDeleteInner,
   buildReactionInner,
   estimateMsgLines,
-  makeKeygen2,
   matchHeader2,
   msgIdFromCounter,
   noticeEcho,
@@ -45,10 +44,12 @@ import {
   noticeTelepathyEcho,
   noticeTelepathyInvalid,
   parseFrame2,
+  parseMachineSnapshot2,
   pushCapped,
   telepathyCommand,
   voiceBudgetBytes,
   whisperCommand,
+  x25519Base,
 } from "./wire.js";
 import {
   VOICE_DIET_BITRATE_BPS,
@@ -107,9 +108,8 @@ const OUR_CAPS = 0x37;
 const LS_CONTACTS_KEY_BASE = "arkszept.contacts";
 const LS_CURRENT_CHAR_KEY = "currentCharacter";
 const LS_MACHINE_KEY_BASE = "arkszept.v2.machine";
-const LS_ENTROPY_KEY_BASE = "arkszept.v2.entropy";
 const MSG_NO_WEBCRYPTO = "Przeglądarka nie obsługuje szyfrowania (WebCrypto)";
-const MSG_KEYGEN_FAIL = "Nie udało się wygenerować kluczy — napisz coś w grze i spróbuj ponownie";
+const MSG_KEYGEN_FAIL = "Przeglądarka nie udostępniła bezpiecznego generatora liczb losowych";
 const ALIAS_REGEX = /^\/arkszept$/i;
 
 const TTL_PRESETS = [0, 30, 120, 600, 3600];
@@ -129,6 +129,7 @@ const SEAL_REASON_HUMAN = {
   "awaria zapisu stanu — wysylka przerwana": "nie udało się zapisać stanu sesji — spróbuj ponownie",
   "brak oferty do akceptacji": "rozmówca nie wysłał oferty parowania",
   "self-pair zakazany": "nie możesz sparować kontaktu z samym sobą",
+  "invalid-peer-key": "nieprawidłowy klucz publiczny rozmówcy",
   "pierwszenstwo strony LO — czekaj na akceptacje wlasnej oferty":
     "jednocześnie wysłaliście oferty parowania — poczekaj chwilę i spróbuj ponownie",
 };
@@ -200,10 +201,6 @@ function b64ToBytes(s) {
   } catch {
     return null;
   }
-}
-
-function asU8(v) {
-  return typeof v === "string" ? b64ToBytes(v) : null;
 }
 
 // --- fabryka ---
@@ -295,10 +292,6 @@ export function createArkszeptLogic(deps) {
     return charPrefix() + LS_MACHINE_KEY_BASE + "." + contactName.toLowerCase() + ".disappearing";
   }
 
-  function entropyStorageKey() {
-    return charPrefix() + LS_ENTROPY_KEY_BASE;
-  }
-
   // --- kontakty (struktura 1:1 z Contact z index.ts) ---
   const contacts = new Map();
 
@@ -308,6 +301,7 @@ export function createArkszeptLogic(deps) {
         return storageSet(
           machineStorageKey(c.name),
           JSON.stringify({
+            version: MACHINE_SNAPSHOT_VERSION,
             state: snapshot.state,
             verified: snapshot.verified,
             pending: snapshot.pending.map((o) => ({ pub: bytesToB64(o.pub), priv: bytesToB64(o.priv) })),
@@ -329,86 +323,37 @@ export function createArkszeptLogic(deps) {
   }
 
   function loadMachineSnapshot(name) {
-    let parsed = null;
+    let parsed;
     try {
       const raw = storageGet(machineStorageKey(name));
-      if (raw) parsed = JSON.parse(raw);
+      if (!raw) return undefined;
+      parsed = JSON.parse(raw);
     } catch {
-      return undefined;
+      return null;
     }
-    if (!parsed || typeof parsed !== "object") return undefined;
-    const p = parsed;
-    if (["niesparowany", "oczekuje", "sparowany"].indexOf(p.state) < 0) return undefined;
-    if (!p.session || typeof p.session !== "object") return undefined;
-    const nextSend = Number(p.session.nextSend);
-    const lastRecv = Number(p.session.lastRecv);
-    if (!Number.isFinite(nextSend) || !Number.isFinite(lastRecv)) return undefined;
-    const offers = [];
-    if (Array.isArray(p.pending)) {
-      for (const o of p.pending) {
-        const pub = asU8(o && o.pub);
-        const priv = asU8(o && o.priv);
-        if (pub && priv && pub.length === 32 && priv.length === 32) offers.push({ pub, priv });
-      }
-    }
-    const incoming = asU8(p.incoming);
-    const fp8 = asU8(p.fp8);
-    const kSend = asU8(p.session.kSend);
-    const kRecv = asU8(p.session.kRecv);
-    if (p.state === "sparowany" && (!kSend || !kRecv)) return undefined;
-    return {
-      state: p.state,
-      verified: p.verified === true,
-      pending: offers,
-      incoming: incoming && incoming.length === 32 ? incoming : null,
-      fp8: fp8 && fp8.length === 8 ? fp8 : null,
-      peerCaps: Number.isInteger(p.peerCaps) ? p.peerCaps & 0xff : 0,
-      session: { kSend, kRecv, nextSend, lastRecv },
-    };
+    const result = parseMachineSnapshot2(parsed, b64ToBytes);
+    return result.ok ? result.snapshot : null;
   }
 
   function deleteMachineSnapshot(name) {
     storageRemove(machineStorageKey(name));
   }
 
-  // --- entropia (WIRE-v2 pkt. 9) + keygen ---
-  let entropyPool = null;
-  let keygenAsync = null;
-  let spareKeyPair = null;
-
+  // --- entropia: kazdy nowy klucz prywatny pochodzi wylacznie z CSPRNG ---
   function randomBytesCsprng(n) {
     try {
       const rb = D.randomBytes(n);
-      if (rb && rb.length === n) return rb;
+      if (rb instanceof Uint8Array && rb.length === n) return rb;
     } catch {
       // ignore
     }
     return null;
   }
 
-  function stirEntropy(tag) {
-    if (!entropyPool) return;
-    const t = typeof performance !== "undefined" ? performance.now() : 0;
-    const ingredient = new TextEncoder().encode(tag + "|" + Date.now() + "|" + t);
-    void entropyPool.addEvent(ingredient);
-  }
-
-  async function refillSpareKeyPair() {
-    try {
-      if (keygenAsync) spareKeyPair = await keygenAsync();
-    } catch {
-      spareKeyPair = null;
-    }
-  }
-
   function generateKeyPair() {
-    if (spareKeyPair) {
-      const k = spareKeyPair;
-      spareKeyPair = null;
-      void refillSpareKeyPair();
-      return k;
-    }
-    return null;
+    const rb = randomBytesCsprng(32);
+    if (!rb || rb.length !== 32) throw new Error("CSPRNG niedostepny — oczekiwano 32 bajtow");
+    return { priv: rb, pub: x25519Base(rb) };
   }
 
   // --- fabryka kontaktu ---
@@ -426,14 +371,23 @@ export function createArkszeptLogic(deps) {
       desync: false,
       voiceMuted: false,
     };
+    const loadedSnapshot = loadMachineSnapshot(name);
     c.machine = new ContactMachine2({
       generateKeyPair: generateKeyPair,
       persist: persistContactMachine(c),
       setTimeoutFn: D.setTimeoutFn,
       clearTimeoutFn: D.clearTimeoutFn,
-      snapshot: loadMachineSnapshot(name),
+      snapshot: loadedSnapshot === null ? undefined : loadedSnapshot,
       caps: OUR_CAPS,
     });
+    if (loadedSnapshot === null) {
+      c.history.push({
+        ts: now(),
+        dir: "info",
+        kind: "error",
+        text: "Odrzucono uszkodzony zapis szyfrowania. Surowe dane pozostawiono bez zmian. Sparuj ponownie, aby utworzyć nową sesję.",
+      });
+    }
     return c;
   }
 
@@ -728,7 +682,6 @@ export function createArkszeptLogic(deps) {
       await handleControlFrame2(sender, frame);
       return;
     }
-    stirEntropy("msg");
     const primary = sender !== "" ? findContactCi(sender) : null;
     let desync = false;
     let desyncContact = null;
@@ -1009,7 +962,6 @@ export function createArkszeptLogic(deps) {
   async function handleControlFrame2(sender, frame) {
     const c = sender !== "" ? findContactCi(sender) : null;
     if (!c) return;
-    stirEntropy("control");
     if (frame.type === "offer" && frame.pub) {
       const r = c.machine.rxOffer(frame.pub, frame.caps);
       appendHistory(c, { ts: now(), dir: "info", kind: "info", text: "Oferta parowania od " + c.name });
@@ -1029,6 +981,18 @@ export function createArkszeptLogic(deps) {
     if (frame.type === "accept" && frame.pub && frame.echo) {
       const r = await c.machine.rxAccept(frame.pub, frame.echo, frame.caps);
       if (r.kind === "ignored") return;
+      if (r.kind === "invalid") {
+        const text = "Nieprawidłowy klucz publiczny rozmówcy — parowanie i dotychczasowa sesja pozostały bez zmian.";
+        appendHistory(c, {
+          ts: now(),
+          dir: "info",
+          kind: "error",
+          text,
+        });
+        setStatus(text, "error");
+        emitPair(c.name);
+        return;
+      }
       // B5: widocznosc w oknie gry (strona nadawcy oferty)
       printGame(c.name + " przyjmuje zaproszenie do tajemniczej rozmowy");
       c.desync = false;
@@ -1181,7 +1145,6 @@ export function createArkszeptLogic(deps) {
     const tRawT = trimEdges(tRaw);
     const tUpper = tRawT.toUpperCase();
     if (tUpper.indexOf(MARKER2) !== 0) return { action: "pass" };
-    stirEntropy("echo");
 
     if (tUpper.length >= 9) {
       const msgId = tUpper.slice(6, 9);
@@ -1249,7 +1212,6 @@ export function createArkszeptLogic(deps) {
 
   // --- wspolna sciezka odbioru szyfrogramu 1:1 ---
   function ingestIncomingLine(senderRaw, text, bearer, originalLine) {
-    stirEntropy("in");
     const hdr = matchHeader2(text);
     if (hdr.kind === "none") {
       // jawna wiadomosc od kontaktu z wylaczonym szyfrowaniem: lustrzana do historii
@@ -1429,7 +1391,6 @@ export function createArkszeptLogic(deps) {
       setStatus("Nie wysłano: " + humanizeSealReason(result.reason), "error");
       return { ok: false, reason: result.reason };
     }
-    stirEntropy("send");
 
     const entry = {
       ts: now(),
@@ -1474,7 +1435,6 @@ export function createArkszeptLogic(deps) {
       setStatus(MSG_NO_WEBCRYPTO, "error");
       return { ok: false, reason: MSG_NO_WEBCRYPTO };
     }
-    stirEntropy("pair");
     let frame;
     try {
       frame = c.machine.clickPair().frame;
@@ -1513,7 +1473,6 @@ export function createArkszeptLogic(deps) {
       setStatus(MSG_NO_WEBCRYPTO, "error");
       return { ok: false, reason: MSG_NO_WEBCRYPTO };
     }
-    stirEntropy("accept");
     let r;
     try {
       r = await c.machine.clickAccept();
@@ -1556,7 +1515,6 @@ export function createArkszeptLogic(deps) {
     if (!gateForms(c, "szept", "odrzucenie oferty")) return { ok: false, reason: "Brak form" };
     const m = c.machine;
     if (!m.incoming) return { ok: false, reason: "Brak oferty do odrzucenia" };
-    stirEntropy("reject");
     m.clearIncomingOffer();
     emitPair(c.name); // baner oferty znika od razu — nie czeka na echo
     controlEcho.register(ctlKey("AAA"), { kind: "pair-reject", contactName: c.name });
@@ -1583,7 +1541,6 @@ export function createArkszeptLogic(deps) {
     const c = typeof name === "string" ? contacts.get(name) : name;
     if (!c) return { ok: false, reason: "Brak kontaktu" };
     if (!gateForms(c, bearerOf(c), "usunięcie parowania")) return { ok: false, reason: "Brak form" };
-    stirEntropy("unpair");
     const sealed = await c.machine.clickUnpair();
     if (sealed.frame) {
       const msgId = msgIdOfMsgFrame(sealed.frame);
@@ -1626,7 +1583,6 @@ export function createArkszeptLogic(deps) {
     const c = typeof name === "string" ? contacts.get(name) : name;
     if (!c) return { ok: false, reason: "Brak kontaktu" };
     if (!gateForms(c, bearerOf(c), "naprawa szyfrowania")) return { ok: false, reason: "Brak form" };
-    stirEntropy("repair");
     const r = c.machine.clickResetNotify();
     controlEcho.register(ctlKey("AAA"), { kind: "reset", contactName: c.name });
     lastSentAt = now();
@@ -1658,7 +1614,6 @@ export function createArkszeptLogic(deps) {
     if (!c) return { ok: false, reason: "Brak kontaktu" };
     if (!c.machine.session.active) return { ok: false, reason: "Brak aktywnej sesji" };
     if (!gateForms(c, bearerOf(c), "wyczyszczenie rozmowy")) return { ok: false, reason: "Brak form" };
-    stirEntropy("wipe");
     // teardown A5: wipe zwalnia blob URL-e czyszczonych wpisów (obraz)
     for (const e of c.history) revokeImageUrl(e);
     c.history = [];
@@ -1761,7 +1716,6 @@ export function createArkszeptLogic(deps) {
           resolve();
           return;
         }
-        stirEntropy("send");
         // atrybucja błędów gry do nogi (port rp: noteSent z mcLeg)
         noteSent(rc.name, entry, leg);
         const legKey = pendingKey(rc.name, msgId);
@@ -3074,7 +3028,6 @@ export function createArkszeptLogic(deps) {
       setStatus("Błąd wysyłki reakcji: " + humanizeSealReason(r.reason), "error");
       return false;
     }
-    stirEntropy("react");
     return true;
   }
 
@@ -3237,49 +3190,8 @@ export function createArkszeptLogic(deps) {
     if (!hasSubtle()) {
       setStatus(MSG_NO_WEBCRYPTO, "error");
     }
-    entropyPool = new EntropyPool2({
-      persist: persistEntropySnapshot,
-      snapshot: loadEntropySnapshot(),
-    });
-    keygenAsync = makeKeygen2({ randomBytes: randomBytesCsprng, pool: entropyPool });
-    void refillSpareKeyPair();
     loadContacts();
     emitContacts();
-  }
-
-  function persistEntropySnapshot(snapshot) {
-    try {
-      return storageSet(
-        entropyStorageKey(),
-        JSON.stringify({
-          pool: snapshot.pool ? bytesToB64(snapshot.pool) : null,
-          events: snapshot.events,
-          draws: snapshot.draws,
-        })
-      );
-    } catch {
-      return false;
-    }
-  }
-
-  function loadEntropySnapshot() {
-    try {
-      const raw = storageGet(entropyStorageKey());
-      if (!raw) return undefined;
-      const p = JSON.parse(raw);
-      if (!p || typeof p !== "object") return undefined;
-      const poolBytes = asU8(p.pool);
-      if (!poolBytes || poolBytes.length !== 32) return undefined;
-      const events = Number(p.events);
-      const draws = Number(p.draws);
-      return {
-        pool: poolBytes,
-        events: Number.isFinite(events) ? events : 0,
-        draws: Number.isFinite(draws) ? draws : 0,
-      };
-    } catch {
-      return undefined;
-    }
   }
 
   function destroy() {
