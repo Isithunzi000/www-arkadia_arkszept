@@ -46,8 +46,8 @@ Realizacja startuje dopiero po zatwierdzeniu tych decyzji:
 
 - **D1. Zakres:** wszystkie 53 pozycje + norma + dokumentacja + testy znaczenia. Rekomendacja: pełny zakres, bez wybierania „ważniejszych" — parytet ma być 1:1.
 - **D2. Numer wersji docelowej www:** rekomendacja **1.6.0** (jedna wersja po zamknięciu całości; drut bez zmian, ale model produktu się zmienia). Wydanie tylko po zielonej całości, z deterministycznym ZIP i opublikowanym assetem — jako jedna jednostka pracy na końcu.
-- **D3. Sposób portu:** zachowanie z adnotacji „Wykonano" + kod dg jako referencja; wspólny silnik wyrównywany niemal 1:1; logika i panel www przechodzą na wspólny model operacji (odpowiednik `CharacterOperation` z identyfikatorem akcji, kontekstem postaci, epoką, nośnikiem, wersją szkicu i wynikiem linii). Bez kopiowania monolitu dg.
-- **D4. Weryfikacja dynamiczna:** www nie ma macierzy przeglądarkowej i plan jej nie dodaje per commit. Rekomendacja: testy znaczenia realizować jako testy node z DOM (www ma już harness `panel_*`, `overlay_testkit`), a przed wydaniem wykonać jedną kontrolowaną sesję w rzeczywistym kliencie www według checklisty z sekcji 10. Budowa nowej macierzy przeglądarkowej dla www — poza tym planem, osobna decyzja na życzenie.
+- **D3. Sposób portu:** zachowanie z adnotacji „Wykonano" + kod dg jako referencja; wspólny silnik wyrównywany niemal 1:1; logika i panel www przechodzą na wspólny model operacji (odpowiednik `CharacterOperation` z identyfikatorem akcji, kontekstem postaci, epoką, nośnikiem, wersją szkicu i wynikiem linii). Bez kopiowania monolitu dg. **Komunikaty widoczne dla użytkownika przenoszone 1:1 z dg 4.1.1** (wyniki, błędy, limity, parowanie), z pominięciem odniesień do kontrolek specyficznych dla hosta; strażniki `teksty_*` oparte dziś o starą migawkę dg z repo testów aktualizujemy do prawdy o dg 4.1.1 — bez modyfikowania repo testów (potrzebna migawka referencyjna trafia do repo www).
+- **D4. Weryfikacja dynamiczna:** www nie ma macierzy przeglądarkowej i plan jej nie dodaje per commit. Rekomendacja: testy znaczenia realizować jako testy node z DOM (www ma już harness `panel_*`, `overlay_testkit`), a przed wydaniem wykonać jedną kontrolowaną sesję w rzeczywistym kliencie www według checklisty z sekcji 10. **Sesję wykonuje użytkownik we własnej przeglądarce** (realny klient wymaga gry i konta); asystent przygotowuje checklistę krok po kroku z oczekiwanymi wynikami i liczbą komend, a wynik zapisuje w repo przed wydaniem — wydanie bez potwierdzonej checklisty jest niedopuszczalne. Budowa nowej macierzy przeglądarkowej dla www (pełna automatyzacja zamiast sesji użytkownika) — poza tym planem, osobna decyzja na życzenie.
 - **D5. Dokumenty robocze:** analiza, porównanie i ten plan pozostają w repo do czasu realizacji; po zamknięciu całości usuwane jednym końcowym commitem dokumentacji. Norma `docs/ZASADY-TRANSPORTU.md` i zaktualizowana dokumentacja produktu zostają trwale.
 - **D6. Stare strażniki tekstowe w testach www** (`audit_ttl_react_texts`, `audit_voice_texts`, `ctrl_send_error`, `ctrl_discard` i podobne): aktualizowane świadomie w tym samym commicie co zmiana semantyki, z udokumentowanym dowodem RED→GREEN; zabronione jest „podpinanie" testów pod nowy stan bez dowodu oraz zostawianie strażników starego modelu dostarczeń.
 
@@ -55,10 +55,15 @@ Realizacja startuje dopiero po zatwierdzeniu tych decyzji:
 
 1. Odświeżyć HEAD www i dg; potwierdzić, że analiza i mapowania są nadal aktualne.
 2. Skopiować `docs/ZASADY-TRANSPORTU.md` 1:1 z dg do www (commit dokumentacji) — norma obowiązuje od razu, przed zmianami kodu.
-3. Pozyskać brakujące pliki www (`avif_wasm.js`, dwa `.wasm`) z weryfikacją SHA — warunek rozstrzygnięcia pozycji 5.14.
-4. Zweryfikować w kodzie www wszystkie pozycje nierozstrzygnięte (tabela poniżej) i dopisać wynik do macierzy w tym planie (commit dokumentacji). Dla każdej: POTWIERDZONE z file:line albo NIE WYSTĘPUJE z uzasadnieniem. Nie wolno przechodzić do pakietów z pustymi statusami.
+3. Pozyskać brakujące pliki www (`avif_wasm.js`, dwa `.wasm`) metodą `GET /git/blobs/<sha>` (payload base64) z weryfikacją rozmiaru i git blob SHA1 wobec metadanych drzewa; po przerwanym transferze najpierw weryfikacja stanu na dysku, dopiero potem ponowienie. Warunek rozstrzygnięcia pozycji 5.14.
+4. Zweryfikować w kodzie www wszystkie pozycje nierozstrzygnięte (lista poniżej, 20 pozycji) i dopisać wynik do macierzy w tym planie (commit dokumentacji). Dla każdej: POTWIERDZONE z file:line albo NIE WYSTĘPUJE z uzasadnieniem. Nie wolno przechodzić do pakietów z pustymi statusami.
+5. Przygotować środowisko lokalne i potwierdzić **zieloną bazę** przed pierwszą zmianą kodu:
+   - `npm ci` (dev deps, m.in. jsdom);
+   - lustro wymaganego pliku `testy/engines/arkadia-dargoth-arkszept/index.ts` pobrane z repo testów przez API z weryfikacją SHA (część testów go wymaga; repo testów nie modyfikujemy);
+   - testy uruchamiane Node 24 jak w CI (`npx -y node@24 --test tests/*.test.mjs`), nawet jeśli sandbox ma starszego Node — różnice wersji nie mogą fałszować wyników;
+   - pełny zestaw testów oraz `node scripts/build.js` zielone na niezmienionej bazie; wynik (liczby testów, wersja Node, SHA HEAD) zapisany w tym planie. Bez zielonej bazy nie wolno zaczynać pakietu A.
 
-Pozycje do weryfikacji w etapie 0: 3.6; 4.2 (szkic/fokus); 4.9 (macierz komunikatów storage); 5.1–5.3; 5.5; 5.6; 5.12–5.13 (przepływy UI); 5.14; 5.16; 5.17; 5.18; 6.4; 6.5; 6.6; 6.8; 7.2; 7.4.
+Pozycje do weryfikacji w etapie 0 (20, w tym dwie o zakresie częściowym): 3.6; 4.2 (wyłącznie szkic/fokus); 4.9 (wyłącznie macierz komunikatów storage); 5.1; 5.2; 5.3; 5.5; 5.6; 5.12 (przepływy UI); 5.13 (przepływy UI); 5.14; 5.16; 5.17; 5.18; 6.4; 6.5; 6.6; 6.8; 7.2; 7.4.
 
 Kryterium weryfikacji dla każdej pozycji: sekcje „Dowód"/„Zmiana"/„Regresja" z planu dg zastosowane do kodu www.
 
@@ -75,9 +80,9 @@ Kolejność i zakres identyczne jak w wykonanym planie dg (zależności sprawdzo
 | 4 | D | 6.1–6.7, 7.1, 7.2 | IME, propagacja, klawisze zarezerwowane, Escape, fokus, ARIA, pełny destroy, limit emoji |
 | 5 | E | 5.1–5.8 | VoS: generacje pliku/podglądu, cap PCM, bitstream, fokus podpisu, antyaliasing, timeout rekordera, zasoby WASM |
 | 6 | F | 5.9–5.18 | IoS: estymator i budżet, limity, blokady wysyłki, podglądy, generacje, worker AVIF, dekod z resize, subarray, `arrayBuffer()`, revoke URL |
-| 7 | G | 7.3, 7.4 + dokumentacja | kodek 700C w dokumentacji, README i dokumenty normatywne www zgodne z końcowym kodem i normą |
+| 7 | G | 7.3, 7.4 + dokumentacja | kodek 700C w dokumentacji; README, `ARKSZEPT-v1/v2`, `WIRE-v2`, `UI-v2/v3`, `PORT.md` i `PARITY-v1.json` zgodne z końcowym kodem i normą (te same korekty co w dg, w tym zakaz delivered/read/auto-send, jedna oferta, limit countera) |
 
-Reguły zależności: E i F można wykonywać po C niezależnie od D; wspólnych zmian transportu nie wolno przenosić do rozbieżnych implementacji mediów; 7.1 traktować jako wspólny test końcowy po wszystkich pakietach; pakiet G dopiero po ustabilizowaniu kodu, ale znaczenie transportu obowiązuje od etapu 0.
+Reguły zależności: E i F można wykonywać po C niezależnie od D; wspólnych zmian transportu nie wolno przenosić do rozbieżnych implementacji mediów; 7.1 traktować jako wspólny test końcowy po wszystkich pakietach; pakiet G dopiero po ustabilizowaniu kodu, ale znaczenie transportu obowiązuje od etapu 0. **Wewnątrz pakietu** kolejność pozycji podlega zależnościom z kolumny „Zależności" planu dg (np. 3.8 po 3.1/A/C; 6.8 po transporcie 4.1–4.4; 5.16 przed zmianami workerów; 5.14 po 5.10/5.13/7.1) — zależność wygrywa z kolejnością macierzy.
 
 Realizacja per pozycja (albo mała grupa ściśle zależna): jeden commit = nowy test(y) + implementacja + odhaczenie pozycji w tym planie. Bez commitów zbiorczych obejmujących wiele pakietów.
 
@@ -148,13 +153,15 @@ Dodatkowo poza macierzą (norma nadrzędna, realizowana w pakietach B/C/G): usun
 1. **RED→GREEN lokalnie, nigdy przez CI:** najpierw nowy test zachowania uruchomiony lokalnie na niezmienionym kodzie — musi paść (wynik zapisany w opisie pracy); dopiero potem implementacja; po niej test przechodzi. Dotyczy to także aktualizacji starych strażników (D6).
 2. **Test + implementacja w jednym commicie**; odhaczenie pozycji w tym planie w tym samym commicie.
 3. **Testy behawioralne, nie wyłącznie tekstowe:** kontrolowane Promise i deterministyczna kolejność zamiast losowych opóźnień; kontrolowany zegar dla TTL/timeoutów; dokładne liczenie komend gry i ich kolejności; testy odbioru/TTL/destroy wymagają zera komend.
-4. **Pełne bramki przed każdym commitem:** cały `npm test` (`node --test tests/*.test.mjs`) zielony lokalnie; test builda zielony. Node zgodny z CI repo www.
+4. **Pełne bramki przed każdym commitem:** cały zestaw testów zielony lokalnie na Node 24 (`npx -y node@24 --test tests/*.test.mjs`, zgodnie z CI; obejmuje m.in. `build.test.mjs`) oraz `node scripts/build.js` zielony. Środowisko jak w etapie 0 (npm ci + lustro pliku silnika z repo testów).
 5. **Opis commita sprawdzony lokalnie** `validateCommitMsg` z `tests/commit_msg.test.mjs` przed wysłaniem (ASCII, krótka pierwsza linia, bez żargonu i nazw technicznych).
-6. **Po commicie:** weryfikacja przez API (SHA, rodzic, opis, ścieżki drzewa, zawartość krytycznych plików 1:1), potem zielone CI (`Tests`, `Build`) przed pracami zależnymi. Bez force-push; po timeoutcie najpierw weryfikacja stanu, nigdy ślepe ponowienie.
+6. **Po commicie:** weryfikacja przez API (SHA, rodzic, opis, ścieżki drzewa, zawartość krytycznych plików 1:1), potem zielone CI przed pracami zależnymi. Zakres CI: `Tests` (Node 24) startuje przy każdym pushu; `Build`/Pages startuje tylko dla ZIP w `releases/` i ręcznie — dlatego deterministyczny build weryfikujemy lokalnie przy każdej zmianie źródeł, a workflow `Build` dodatkowo przed wydaniem. Bez force-push; po timeoutcie najpierw weryfikacja stanu, nigdy ślepe ponowienie.
 7. **Zmiana źródeł paczki:** dwa deterministyczne buildy ZIP o identycznym SHA-256 przed wydaniem; kontrola listy plików i zgodności elementów ZIP ze źródłami.
 8. **Zero danych wrażliwych, imion postaci i wulgaryzmów** w kodzie, testach, dokumentach i opisach; zero tokenów w repo.
 9. **Bez zmian poza repo www** (dg, Mudlet, repo testów nietknięte); **zero publikacji do marketplace** i innych usług zewnętrznych — GitHub Release dopiero na końcu jako część wydania; marketplace wyłącznie na osobny, wyraźny rozkaz.
 10. Niestabilny test naprawiać, nie ponawiać w nieskończoność; nie zgadywać przyczyn — diagnoza z logów.
+11. **Wersja pluginu (`manifest.json`) bez zmian przez cały okres prac** (1.5.18); bump wyłącznie w commicie wydania z sekcji 10.
+12. **Wznowienie po przerwie lub utracie kontekstu:** odczytać świeży HEAD www i ten plan z main, sprawdzić CI i stan macierzy, kontynuować od pierwszej nieodhaczonej pozycji; nie powtarzać odhaczonej pracy; przed wznowieniem potwierdzić zieloną bazę testów na aktualnym HEAD (środowisko z etapu 0).
 
 ## 9. Plan testów
 
@@ -180,12 +187,12 @@ Nowe grupy przypadków (przeniesione znaczenia z planu dg, realizowane w node z 
 
 Po zamknięciu wszystkich 53 pozycji:
 
-1. Pełne bramki na końcowym HEAD: cały `npm test`, build, dwa identyczne ZIP-y.
+1. Pełne bramki na końcowym HEAD: cały zestaw testów na Node 24, `node scripts/build.js`, dwa deterministyczne buildy ZIP o identycznym SHA-256.
 2. Kontrola parytetu zachowań z dg: przejście macierzy 53/53 i potwierdzenie, że każda pozycja ma w www to samo znaczenie co stan „Wykonano" w dg (albo uzasadnione „nie dotyczy" z powodu architektury — spodziewana liczba takich pozycji: zero).
 3. Jedna kontrolowana sesja w rzeczywistym kliencie www (D4) z checklistą: parowanie/akceptacja/odrzucenie/anulowanie oferty; reset; tekst, timed text, multipart, multicast, WIPE, DELETE, REACTION, oba warianty usunięcia parowania; VoS i IoS poprawne/błędne/anulowane; odbiór poprawny/zduplikowany/niepełny/z innej epoki/nieodszyfrowalny — zawsze zero komend zwrotnych; IME i klawiatura w realnym hoście; brak tekstów o dostarczeniu/przeczytaniu; zmiana postaci i przeładowanie w trakcie operacji.
 4. Kontrola formatu drutu: bez zmian pól; zgodność z dg i Mudletem potwierdzona istniejącymi testami kontraktu.
-5. Wydanie (D2): bump wersji + deterministyczny ZIP + GitHub Release z tagiem i assetem jako jedna jednostka pracy; weryfikacja assetu po publikacji (bez automatycznego usuwania/przesyłania przy błędnym odczycie).
-6. Końcowy commit dokumentacji: usunięcie dokumentów roboczych (analiza, porównanie, ten plan); norma i dokumentacja produktu zostają.
+5. Wydanie (D2): bump wersji w `manifest.json` + deterministyczny ZIP w `releases/` + GitHub Release z tagiem i assetem jako jedna jednostka pracy; po ZIP w `releases/` obserwować zielony workflow `Build`/Pages; weryfikacja assetu po publikacji (bez automatycznego usuwania/przesyłania przy błędnym odczycie).
+6. Końcowy commit dokumentacji: usunięcie dokumentów roboczych (analiza, porównanie, ten plan) oraz zakończonego `docs/PLAN-wyrownanie-2026-11-05.md` (sprawdzone: brak odwołań w kodzie i testach); norma i dokumentacja produktu zostają.
 
 ## 11. Warunki zamknięcia całego planu
 
