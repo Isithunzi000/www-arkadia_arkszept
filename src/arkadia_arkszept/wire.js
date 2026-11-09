@@ -1556,40 +1556,52 @@ export class Session2 {
      * wind forward RAM-only, bez zapisu.
      * @param {Uint8Array} frameBytes
      * @returns {Promise<{kind: "ok", inner: Uint8Array, counter: number, via?: "grace"}
-     *   | {kind: "dup"} | {kind: "badtag"} | {kind: "badframe"}>}
+     *   | {kind: "inactive"} | {kind: "dup"} | {kind: "badtag"} | {kind: "badframe"}>}
      */
-    async open(frameBytes) {
-        const frame = parseFrame2(frameBytes);
-        if (!frame) return { kind: "badframe" };
-        if (frame.type !== "msg") return { kind: "badframe" };
+    open(frameBytes) {
+        return this.enqueue(async (epoch) => {
+            const frame = parseFrame2(frameBytes);
+            if (!frame) return { kind: "badframe" };
+            if (frame.type !== "msg") return { kind: "badframe" };
 
-        if (this.kRecv) {
-            if (frame.counter <= this.lastRecv) return { kind: "dup" };
-            const steps = frame.counter - Math.max(this.lastRecv, 0);
-            if (steps > MAX_SKIP) return { kind: "badtag" };
-            const candidate = await ratchetForward(this.kRecv, steps, this.crypt);
-            const pt = await decryptMsg2(candidate, frame.counter, frame.ctTag, this.crypt);
-            if (pt !== null) {
-                this.kRecv = candidate;
-                this.lastRecv = frame.counter;
-                this.persist(); // stan po akceptacji (pkt. 11)
-                return { kind: "ok", inner: pt, counter: frame.counter };
+            if (this.kRecv) {
+                if (frame.counter <= this.lastRecv) return { kind: "dup" };
+                const steps = frame.counter - Math.max(this.lastRecv, 0);
+                if (steps > MAX_SKIP) return { kind: "badtag" };
+                const candidate = await ratchetForward(this.kRecv, steps, this.crypt);
+                if (!this.epochCurrent(epoch)) return { kind: "inactive" };
+                const pt = await decryptMsg2(candidate, frame.counter, frame.ctTag, this.crypt);
+                if (!this.epochCurrent(epoch)) return { kind: "inactive" };
+                if (pt !== null) {
+                    this.kRecv = candidate;
+                    this.lastRecv = frame.counter;
+                    this.persist(); // stan po akceptacji (pkt. 11)
+                    return { kind: "ok", inner: pt, counter: frame.counter };
+                }
             }
-        }
-        if (this.grace) {
-            if (frame.counter <= this.grace.lastRecv) return { kind: "dup" };
-            const steps = frame.counter - Math.max(this.grace.lastRecv, 0);
-            if (steps > MAX_SKIP) return { kind: "badtag" };
-            const candidate = await ratchetForward(this.grace.kRecv, steps, this.crypt);
-            const pt = await decryptMsg2(candidate, frame.counter, frame.ctTag, this.crypt);
-            if (pt !== null) {
-                // grace RAM-only: wind forward koncowki lancucha, bez zapisu
-                this.grace.kRecv = candidate;
-                this.grace.lastRecv = frame.counter;
-                return { kind: "ok", inner: pt, counter: frame.counter, via: "grace" };
+
+            const grace = this.grace;
+            if (grace) {
+                if (frame.counter <= grace.lastRecv) return { kind: "dup" };
+                const steps = frame.counter - Math.max(grace.lastRecv, 0);
+                if (steps > MAX_SKIP) return { kind: "badtag" };
+                const candidate = await ratchetForward(grace.kRecv, steps, this.crypt);
+                if (!this.epochCurrent(epoch) || this.grace !== grace) {
+                    return { kind: "inactive" };
+                }
+                const pt = await decryptMsg2(candidate, frame.counter, frame.ctTag, this.crypt);
+                if (!this.epochCurrent(epoch) || this.grace !== grace) {
+                    return { kind: "inactive" };
+                }
+                if (pt !== null) {
+                    // grace RAM-only: wind forward koncowki lancucha, bez zapisu
+                    grace.kRecv = candidate;
+                    grace.lastRecv = frame.counter;
+                    return { kind: "ok", inner: pt, counter: frame.counter, via: "grace" };
+                }
             }
-        }
-        return { kind: "badtag" };
+            return { kind: "badtag" };
+        });
     }
 
     /** Przenies biezacy klucz odbiorczy do grace (glebokosc 1, timer). */
