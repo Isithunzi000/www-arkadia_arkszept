@@ -279,3 +279,37 @@ test("panel pokazuje oczekiwanie i przycisk anulowania bez transportu", OPTS, as
     "Anulowano własną ofertę parowania — nie wysłano żadnej komendy");
   assert.ok([...zone.querySelectorAll("button")].some((button) => button.textContent === "Sparuj"));
 });
+
+
+test("4.6: awaria zapisu odrzucenia zachowuje oferte przychodzaca", OPTS, () => {
+  let fail = false;
+  const h = harness([keypair("reject-persist")], { persist: () => !fail });
+  h.machine.rxOffer(keypair("reject-incoming").pub);
+  const incoming = h.machine.incoming;
+  fail = true;
+  const result = h.machine.clearIncomingOffer();
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /zapisu/);
+  assert.equal("frame" in result, false);
+  assert.equal(h.machine.incoming, incoming, "oferta zostaje do ponownej decyzji");
+  fail = false;
+  assert.deepEqual(h.machine.clearIncomingOffer(), { ok: true });
+  assert.equal(h.machine.incoming, null);
+});
+
+test("4.6: awaria zapisu rollbacku oferty zachowuje kompletny stan", OPTS, () => {
+  let fail = false;
+  const h = harness([keypair("pair-failed-persist")], { persist: () => !fail });
+  const offered = h.machine.clickPair();
+  const pending = h.machine.pending[0];
+  fail = true;
+  const result = h.machine.clickPairFailed();
+  assert.deepEqual(result, { kind: "ignored" });
+  assert.equal(h.machine.pendingCount, 1);
+  assert.equal(h.machine.pending[0], pending);
+  assert.equal(h.machine.state, "oczekuje");
+  assert.equal(h.machine.lastOfferFrame, offered.frame);
+  fail = false;
+  assert.deepEqual(h.machine.clickPairFailed(), { kind: "rolled-back" });
+  assert.equal(h.machine.pendingCount, 0);
+});

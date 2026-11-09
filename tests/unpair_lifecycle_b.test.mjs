@@ -14,6 +14,14 @@ import { createArkszeptPanel } from "../src/arkadia_arkszept/arkszept_panel.js";
 
 const OPTS = { timeout: 20000 };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+async function waitFor(check, message) {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    if (check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail(message);
+}
 const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
 
 function keypair(label) {
@@ -244,7 +252,10 @@ test("zdalny UNPAIR ma kolejnosc persist, transport, lokalny zapis", OPTS, async
 
   const receiverSent = B.sent.length;
   B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(A.sent.at(-1)));
-  await tick();
+  await waitFor(
+    () => B.logic.getContact("Adal").machine.state === "niesparowany",
+    "zdalny UNPAIR musi zakonczyc asynchroniczne usuniecie parowania"
+  );
   assert.equal(B.logic.getContact("Adal").machine.state, "niesparowany");
   assert.equal(B.sent.length, receiverSent, "odbiorca nie wysyla automatycznej odpowiedzi");
 });
@@ -309,4 +320,97 @@ test("panel rozroznia zdalne i lokalne usuniecie z osobnym potwierdzeniem", OPTS
   assert.equal(A.logic.getContact("Boria").machine.state, "niesparowany");
   assert.equal(root.querySelector(".status").textContent,
     "Parowanie usunięte lokalnie — nie wysłano żadnej komendy");
+});
+
+
+test("4.6: awaria zapisu RESET_NOTIFY zachowuje sesje i blokuje ramke", OPTS, async () => {
+  let fail = false;
+  const { A } = await machinePair({ persist: () => !fail });
+  A.machine.markVerified();
+  assert.equal(A.machine.clickPair().ok, true);
+  const pending = A.machine.pending[0];
+  const sendKey = A.machine.session.kSend;
+  const recvKey = A.machine.session.kRecv;
+  fail = true;
+  const result = A.machine.clickResetNotify();
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /zapisu/);
+  assert.equal("frame" in result, false);
+  assert.equal(A.machine.state, "sparowany");
+  assert.equal(A.machine.verified, true);
+  assert.equal(A.machine.pending[0], pending);
+  assert.equal(A.machine.session.active, true);
+  assert.equal(A.machine.session.kSend, sendKey);
+  assert.equal(A.machine.session.kRecv, recvKey);
+  fail = false;
+  const sent = A.machine.clickResetNotify();
+  assert.equal(sent.ok, true);
+  assert.ok(sent.frame instanceof Uint8Array);
+  assert.equal(A.machine.state, "niesparowany");
+});
+
+test("4.6: markVerified jest atomowy i zwraca lokalny wynik", OPTS, async () => {
+  let fail = false;
+  const { A } = await machinePair({ persist: () => !fail });
+  fail = true;
+  const rejected = A.machine.markVerified();
+  assert.equal(rejected.ok, false);
+  assert.match(rejected.reason, /zapisu/);
+  assert.equal(A.machine.verified, false);
+  fail = false;
+  assert.deepEqual(A.machine.markVerified(), { ok: true });
+  assert.equal(A.machine.verified, true);
+  const unpaired = harness([keypair("verify-unpaired")]);
+  assert.deepEqual(unpaired.machine.markVerified(), {
+    ok: false,
+    reason: "kontakt nie jest sparowany",
+  });
+});
+
+test("4.6: logika nie wysyla odrzucenia po awarii zapisu oferty", OPTS, async () => {
+  const { A, B } = await logicPair();
+  assert.equal((await A.logic.pair("Boria")).ok, true);
+  B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(A.sent.at(-1)));
+  await tick();
+  const contact = B.logic.getContact("Adal");
+  const incoming = contact.machine.incoming;
+  assert.ok(incoming);
+  const sentBefore = B.sent.length;
+  B.failStorage = true;
+  const result = await B.logic.reject("Adal");
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /zapisu/);
+  assert.equal(B.sent.length, sentBefore, "nieudany lokalny krok nie tworzy komendy");
+  assert.equal(contact.machine.incoming, incoming);
+  assert.equal(B.statuses.at(-1).text,
+    "Nie wysłano: nie udało się zapisać stanu sesji — spróbuj ponownie");
+});
+
+test("4.6: logika nie wysyla RESET_NOTIFY po awarii zapisu sesji", OPTS, async () => {
+  const { A } = await logicPair();
+  const contact = A.logic.getContact("Boria");
+  const snapshot = A.storage.get(A.machineKey);
+  const sentBefore = A.sent.length;
+  A.failStorage = true;
+  const result = await A.logic.repair("Boria");
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /zapisu/);
+  assert.equal(A.sent.length, sentBefore);
+  assert.equal(contact.machine.state, "sparowany");
+  assert.equal(contact.machine.session.active, true);
+  assert.equal(A.storage.get(A.machineKey), snapshot, "snapshot pozostaje nietkniety");
+  assert.equal(A.statuses.at(-1).text,
+    "Nie wysłano: nie udało się zapisać stanu sesji — spróbuj ponownie");
+});
+
+test("4.6: logika nie glosi weryfikacji po awarii zapisu", OPTS, async () => {
+  const { A } = await logicPair();
+  const contact = A.logic.getContact("Boria");
+  A.failStorage = true;
+  const result = A.logic.verify("Boria");
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /zapisu/);
+  assert.equal(contact.machine.verified, false);
+  assert.equal(A.statuses.at(-1).text,
+    "Nie zapisano weryfikacji: nie udało się zapisać stanu sesji — spróbuj ponownie");
 });

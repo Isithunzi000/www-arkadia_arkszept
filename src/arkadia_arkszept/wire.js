@@ -2137,25 +2137,22 @@ export class ContactMachine2 {
      * @returns {{kind: "rolled-back"|"ignored"}}
      */
     clickPairFailed() {
-        if (this.pending.length === 0) return { kind: "ignored" };
-        this.pending.pop();
-        if (this.state === "oczekuje" && this.pending.length === 0) {
-            this.state = "niesparowany";
-        }
-        this.persist();
-        return { kind: "rolled-back" };
+        const result = this.cancelPairOffer();
+        return result.ok ? { kind: "rolled-back" } : { kind: "ignored" };
     }
 
     /**
      * Kasuje oferte przychodzaca (klik "Odrzuc" w banerze). Bez ramki
      * wysylanej — ramke PAIR_REJECT wysyla osobno doRejectClick.
-     * @returns {boolean} true gdy cos skasowano
+     * @returns {{ok: true} | {ok: false, reason: string}}
      */
     clearIncomingOffer() {
-        if (!this.incoming) return false;
+        if (!this.incoming) return { ok: false, reason: "brak oferty do odrzucenia" };
+        const candidate = this.snapshot();
+        candidate.incoming = null;
+        if (!this.persistCandidate(candidate)) return this.persistFailure();
         this.incoming = null;
-        this.persist();
-        return true;
+        return { ok: true };
     }
 
     /**
@@ -2181,11 +2178,11 @@ export class ContactMachine2 {
     /**
      * Klik "Powiadom o resecie" (sciezka desync): jawny RESET_NOTIFY +
      * lokalne skasowanie stanu kontaktu.
-     * @returns {{frame: Uint8Array}}
+     * @returns {{ok: true, frame: Uint8Array} | {ok: false, reason: string}}
      */
     clickResetNotify() {
-        this.teardown();
-        return { frame: buildResetNotifyFrame() };
+        if (!this.teardown()) return this.persistFailure();
+        return { ok: true, frame: buildResetNotifyFrame() };
     }
 
     /**
@@ -2260,10 +2257,14 @@ export class ContactMachine2 {
 
     /** Klik "Zweryfikowano" po porownaniu SAS poza gra. */
     markVerified() {
-        if (this.state === "sparowany") {
-            this.verified = true;
-            this.persist();
+        if (this.state !== "sparowany") {
+            return { ok: false, reason: "kontakt nie jest sparowany" };
         }
+        const candidate = this.snapshot();
+        candidate.verified = true;
+        if (!this.persistCandidate(candidate)) return this.persistFailure();
+        this.verified = true;
+        return { ok: true };
     }
 
     /** Wspolne czyszczenie: najpierw atomowy zapis, potem klucze w grace. */

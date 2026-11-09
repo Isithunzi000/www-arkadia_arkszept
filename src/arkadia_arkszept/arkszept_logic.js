@@ -1641,7 +1641,12 @@ export function createArkszeptLogic(deps) {
     if (!gateForms(c, "szept", "odrzucenie oferty")) return { ok: false, reason: "Brak form" };
     const m = c.machine;
     if (!m.incoming) return { ok: false, reason: "Brak oferty do odrzucenia" };
-    m.clearIncomingOffer();
+    const cleared = m.clearIncomingOffer();
+    if (!cleared.ok) {
+      setStatus("Nie wysłano: " + humanizeSealReason(cleared.reason), "error");
+      emitPair(c.name);
+      return { ok: false, reason: cleared.reason };
+    }
     emitPair(c.name); // baner oferty znika od razu — nie czeka na echo
     const frame = buildPairRejectFrame();
     const controlOperationId = registerControlEcho(c, frame, "AAA", { kind: "pair-reject", contactName: c.name }, "szept");
@@ -1748,7 +1753,15 @@ export function createArkszeptLogic(deps) {
   function verify(name) {
     const c = typeof name === "string" ? contacts.get(name) : name;
     if (!c) return { ok: false, reason: "Brak kontaktu" };
-    c.machine.markVerified();
+    const verified = c.machine.markVerified();
+    if (!verified.ok) {
+      setStatus(
+        "Nie zapisano weryfikacji: " + humanizeSealReason(verified.reason),
+        "error"
+      );
+      emitPair(c.name);
+      return { ok: false, reason: verified.reason };
+    }
     setStatus("Kontakt oznaczony jako zweryfikowany", "success");
     emitPair(c.name);
     return { ok: true };
@@ -1761,6 +1774,11 @@ export function createArkszeptLogic(deps) {
     if (!c) return { ok: false, reason: "Brak kontaktu" };
     if (!gateForms(c, bearerOf(c), "naprawa szyfrowania")) return { ok: false, reason: "Brak form" };
     const r = c.machine.clickResetNotify();
+    if (!r.ok) {
+      setStatus("Nie wysłano: " + humanizeSealReason(r.reason), "error");
+      emitPair(c.name);
+      return { ok: false, reason: r.reason };
+    }
     const controlOperationId = registerControlEcho(c, r.frame, "AAA", { kind: "reset", contactName: c.name });
     lastSentAt = now();
     const sentRef = { contactName: c.name, ctrl: "reset", controlOperationId: controlOperationId };
