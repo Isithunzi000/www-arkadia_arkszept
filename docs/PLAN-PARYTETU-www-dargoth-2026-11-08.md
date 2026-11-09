@@ -136,7 +136,7 @@ Stan www z analizy i zamkniętego etapu 0 na bazie `e11591b`. Skróty: POTW. = p
 | 4.2 | równoległe wysyłki i szkic | POTW. (I; etap 0 pkt 2) | C | [x] ten commit; RED: 6 awarii; GREEN: nowe 6/6, testy ukierunkowane 274/274, pelne 973 zdane, 0 bledow, 1 pominiety, paczka 8/8; build OK |
 | 4.3 | częściowa awaria multipart | POTW. (H) | C | [x] ten commit; RED: 1 awaria i 2 kontrole zielone; GREEN: nowe 3/3, testy ukierunkowane 487/487, pelne 976 zdane, 0 bledow, 1 pominiety, paczka 8/8; build OK |
 | 4.4 | multicast bez izolacji wyników | POTW. semantycznie (pkt 10) | C | [x] ten commit; RED: 4 awarie i osobny RED poznego bledu 1 awaria; GREEN: nowe 5/5, testy ukierunkowane 196/196, pelne 981 zdane, 0 bledow, 1 pominiety, paczka 8/8; build OK |
-| 4.5 | kolizje form kontaktów | POTW. (J) | C | [ ] |
+| 4.5 | kolizje form kontaktów | POTW. (J) | C | [x] ten commit; RED: 1 awaria i 3 kontrole zielone; GREEN: nowe 4/4, testy ukierunkowane 26/26, pelne 985 zdane, 0 bledow, 1 pominiety, paczka 8/8; build OK |
 | 4.6 | `{ok:false}` ignorowane przez kontrolki | POTW. (K) | C | [ ] |
 | 4.7 | WIPE bez rollbacku | POTW. (L) | C | [ ] |
 | 4.8 | REACTION bez rollbacku | POTW. (M) | C | [ ] |

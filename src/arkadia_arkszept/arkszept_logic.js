@@ -3419,14 +3419,13 @@ export function createArkszeptLogic(deps) {
     return { ok: true, contact: c };
   }
 
-  // W16 1:1 z dargoth findContactCi (L2473): wyszukiwanie bez względu na
-  // wielkość liter — duplikat "bartek"/"Bartek" to ten sam kontakt.
+  // W16 1:1 z dargoth findContactCi: wyszukiwanie bez wzgledu na wielkosc
+  // liter rozstrzyga wylacznie jedno trafienie. Zero lub wiele trafien nie
+  // moze wybierac kontaktu wedlug kolejnosci w Map.
   function findContactCi(nameRaw) {
     const lc = trimEdges(nameRaw).toLowerCase();
-    for (const c of contacts.values()) {
-      if (c.name.toLowerCase() === lc) return c;
-    }
-    return null;
+    const matches = Array.from(contacts.values()).filter((c) => c.name.toLowerCase() === lc);
+    return matches.length === 1 ? matches[0] : null;
   }
 
   async function removeContact(name) {

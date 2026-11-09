@@ -375,3 +375,48 @@ test("4.4: pozny blad wczesniejszej nogi domyka wynik calego multicastu", OPTS, 
   assert.deepEqual(entry.recipients.map((leg) => leg.status), ["nie-wyslano", "wyslano"]);
   assert.equal(entry.status, "wyslano-czesciowo");
 });
+
+
+test("4.5: duplikat mianownika z inna wielkoscia liter jest odrzucony", OPTS, async () => {
+  const A = makeLogic("adal");
+  await tick();
+  const first = await A.logic.addContact("Boria", "borii", "borii");
+  assert.equal(first.ok, true);
+  const storageBefore = Array.from(A.storage.entries());
+  const eventsBefore = A.events.length;
+  const duplicate = await A.logic.addContact("boria", "zmiana", "zmiana");
+  assert.equal(duplicate.ok, false, "mianownik jest jednoznaczny bez wzgledu na wielkosc liter");
+  assert.equal(duplicate.reason, "exists");
+  assert.equal(duplicate.contact.name, "Boria", "UI dostaje istniejacy kanoniczny kontakt");
+  assert.equal(A.logic.getContact("boria"), null, "drugi kontakt nie moze powstac");
+  assert.equal(A.logic.getContact("Boria").genitive, "borii");
+  assert.equal(A.logic.getContact("Boria").dative, "borii");
+  assert.deepEqual(Array.from(A.storage.entries()), storageBefore, "odrzucony duplikat nie zapisuje form");
+  assert.equal(A.events.length, eventsBefore, "odrzucony duplikat nie emituje zmiany listy");
+});
+
+test("4.5: wspolna forma dwoch kontaktow nie rozstrzyga echa", OPTS, async () => {
+  const { A } = await setupThree();
+  assert.equal((await A.logic.editContact("Boria", "wspolnej", "borii")).ok, true);
+  assert.equal((await A.logic.editContact("Celia", "celii", "wspolnej")).ok, true);
+  const timerStart = A.timers.length;
+  const printedBefore = A.printed.length;
+  const result = await A.logic.sendText("Boria", "echo przy kolizji form");
+  assert.equal(result.ok, true);
+  const verdict = A.logic.onLine("Szepczesz do wspolnej: " + payloadOf(A.sent[A.sent.length - 1]));
+  assert.equal(verdict.action, "replace", "niejednoznaczne echo zostaje widoczne");
+  assert.equal(verdict.foreign, true);
+  assert.equal(A.printed.length, printedBefore, "brak notki przypisanej przypadkowemu kontaktowi");
+  const timers = A.timers.slice(timerStart).filter((timer) => timer.ms === 5000);
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].dead, false, "niejednoznacznosc nie zamyka korelacji");
+});
+
+test("4.5: dwie formy tego samego kontaktu nadal daja jednoznaczne echo", OPTS, async () => {
+  const { A } = await setupTwo();
+  const result = await A.logic.sendText("Boria", "echo jednego kontaktu");
+  assert.equal(result.ok, true);
+  const line = "Szepczesz do borii: " + payloadOf(A.sent[A.sent.length - 1]);
+  assert.equal(A.logic.onLine(line).action, "mask", "dopelniacz i celownik wskazuja tego samego wlasciciela");
+  assert.equal(A.logic.onLine(line).action, "mask", "powtorzone rozpoznane echo pozostaje ukryte");
+});

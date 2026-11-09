@@ -15,9 +15,10 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = readFileSync(join(ROOT, 'src/arkadia_arkszept/arkszept_logic.js'), 'utf8');
 
-function fnBody(name) {
-  const m = SRC.match(new RegExp('function ' + name + '\\([^)]*\\)[^{]*\\{'));
-  if (!m) return '';
+function fnBody(name, last = false) {
+  const matches = [...SRC.matchAll(new RegExp('function ' + name + '\\([^)]*\\)[^{]*\\{', 'g'))];
+  if (!matches.length) return '';
+  const m = last ? matches.at(-1) : matches[0];
   const start = m.index;
   let depth = 0;
   for (let i = m.index + m[0].length - 1; i < SRC.length; i++) {
@@ -102,4 +103,20 @@ test('A2: ctlKey z przedrostkiem "ctl:"', () => {
   const body = fnBody('ctlKey');
   assert.notEqual(body, '', 'brak ctlKey');
   assert.ok(body.includes('"ctl:"'), 'ctlKey bez "ctl:"');
+});
+
+
+test('4.5: findContactCi nie wybiera kontaktu przy niejednoznacznym mianowniku', () => {
+  const body = fnBody('findContactCi', true);
+  assert.notEqual(body, '', 'brak findContactCi');
+  const contacts = new Map([
+    ['Boria', { name: 'Boria' }],
+    ['boria', { name: 'boria' }],
+  ]);
+  const trimEdges = (value) => value.replace(/^\s+|\s+$/g, '');
+  const findContactCi = new Function('contacts', 'trimEdges', body + '\nreturn findContactCi;')(
+    contacts,
+    trimEdges,
+  );
+  assert.equal(findContactCi('BORIA'), null, 'dwa trafienia nie moga zalezec od kolejnosci Map');
 });
