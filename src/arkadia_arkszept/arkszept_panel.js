@@ -1093,7 +1093,7 @@ export function createArkszeptPanel(opts) {
   // E2/D7 (port dargoth 08) + 1.5.3: WIPE i UNPAIR — confirm przelacza
   // menu w tryb TYLKO-pytanie 1:1 dg pendingConfirm (L4184-4205, early
   // return: "Na pewno? [Tak][Nie]", reszta pozycji znika)
-  let pendingMenuConfirm = null; // null | "wipe" | "unpair"
+  let pendingMenuConfirm = null; // null | "wipe" | "unpair" | "unpair-local"
 
   const TTL_PRESETS = [0, 30, 120, 600, 3600];
   const TTL_LABELS = (logic.TTL_LABELS) || {
@@ -1363,7 +1363,8 @@ export function createArkszeptPanel(opts) {
           const action = pendingMenuConfirm;
           closeMenu();
           if (action === "wipe") void runBusy(() => logic.wipe(c.name));
-          else void runBusy(() => logic.unpair(c.name));
+          else if (action === "unpair") void runBusy(() => logic.unpair(c.name));
+          else void runBusy(() => logic.unpairLocal(c.name));
         });
         menuList.appendChild(yes);
         const no = doc.createElement("button");
@@ -1428,11 +1429,18 @@ export function createArkszeptPanel(opts) {
         showRemoveConfirm(c.name);
       });
       if (paired || c.desync) {
-        // 1.5.3 1:1 dg L4278-4284: unpair tez przez pendingConfirm —
-        // wczesniej www kasowalo klucze jednym kliknięciem bez pytania
-        mk("unpair", "Usuń parowanie", "Kasuje klucze szyfrowania po obu stronach",
+        // Obie operacje maja osobne potwierdzenie. Zdalna kasuje klucze
+        // dopiero po transporcie; lokalna nie tworzy zadnej komendy.
+        mk("unpair", "Usuń parowanie", "Wysyła UNPAIR i kasuje klucze dopiero po pomyślnej wysyłce",
           false, () => {
             pendingMenuConfirm = "unpair";
+            menuOpen = true;
+            menuList.style.display = "";
+            renderMenu();
+          }, "danger");
+        mk("unpair-local", "Usuń parowanie lokalnie", "Kasuje klucze wyłącznie u Ciebie — bez wysyłania komendy",
+          false, () => {
+            pendingMenuConfirm = "unpair-local";
             menuOpen = true;
             menuList.style.display = "";
             renderMenu();

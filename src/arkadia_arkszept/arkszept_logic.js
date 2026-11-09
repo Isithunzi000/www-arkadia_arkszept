@@ -1622,22 +1622,37 @@ export function createArkszeptLogic(deps) {
     const c = typeof name === "string" ? contacts.get(name) : name;
     if (!c) return { ok: false, reason: "Brak kontaktu" };
     if (!gateForms(c, bearerOf(c), "usunięcie parowania")) return { ok: false, reason: "Brak form" };
-    const sealed = await c.machine.clickUnpair();
-    if (sealed.frame) {
-      const msgId = msgIdOfMsgFrame(sealed.frame);
-      const controlOperationId = registerControlEcho(c, sealed.frame, msgId, { kind: "unpair", contactName: c.name });
-      lastSentAt = now();
-      const sentRef = { contactName: c.name, ctrl: "unpair", msgId: msgId, controlOperationId: controlOperationId };
-      lastSentRef = sentRef;
-      const sent = await sendFrameLines(c, sealed.frame, msgId, undefined, sentRef);
-      if (sentRef.failed) return { ok: false, reason: "Błąd wysyłki w grze" };
-      if (!sent.ok) {
-        controlEcho.discard(ctlKey(msgId), controlOperationId);
-        setStatus("Nie wysłano: " + humanizeSealReason(sent.reason), "error");
-        return { ok: false, reason: sent.reason };
-      }
+    // Seal i persist poprzedzaja transport. Klucze kasuje dopiero osobna
+    // operacja po pomyslnym przekazaniu calej ramki; kazdy blad je zachowuje.
+    const prepared = await c.machine.clickUnpair();
+    if (!prepared.ok) {
+      setStatus("Nie wysłano: " + humanizeSealReason(prepared.reason), "error");
+      emitPair(c.name);
+      return { ok: false, reason: prepared.reason };
     }
-    deleteMachineSnapshot(c.name);
+    const msgId = msgIdOfMsgFrame(prepared.frame);
+    const controlOperationId = registerControlEcho(c, prepared.frame, msgId, { kind: "unpair", contactName: c.name });
+    lastSentAt = now();
+    const sentRef = { contactName: c.name, ctrl: "unpair", msgId: msgId, controlOperationId: controlOperationId };
+    lastSentRef = sentRef;
+    const sent = await sendFrameLines(c, prepared.frame, msgId, undefined, sentRef);
+    if (sentRef.failed) return { ok: false, reason: "Błąd wysyłki w grze" };
+    if (!sent.ok) {
+      controlEcho.discard(ctlKey(msgId), controlOperationId);
+      setStatus("Nie wysłano: " + humanizeSealReason(sent.reason), "error");
+      emitPair(c.name);
+      return { ok: false, reason: sent.reason };
+    }
+    const removed = c.machine.removePairingLocally();
+    if (!removed.ok) {
+      setStatus(
+        "Wysłano żądanie usunięcia parowania, ale nie zapisano stanu lokalnego: " +
+        humanizeSealReason(removed.reason),
+        "error"
+      );
+      emitPair(c.name);
+      return { ok: false, reason: removed.reason };
+    }
     appendHistory(c, {
       ts: now(),
       dir: "info",
@@ -1645,6 +1660,30 @@ export function createArkszeptLogic(deps) {
       text: "Parowanie usunięte — klucze sesji skasowane",
     });
     setStatus("Parowanie usunięte", "info");
+    c.desync = false;
+    emitPair(c.name);
+    return { ok: true };
+  }
+
+  // Swiadome usuniecie wylacznie lokalnego parowania: bez bramki form,
+  // bez tworzenia ramki i bez jakiejkolwiek komendy do gry.
+  function unpairLocal(name) {
+    const c = typeof name === "string" ? contacts.get(name) : name;
+    if (!c) return { ok: false, reason: "Brak kontaktu" };
+    const removed = c.machine.removePairingLocally();
+    if (!removed.ok) {
+      setStatus("Nie usunięto parowania: " + humanizeSealReason(removed.reason), "error");
+      emitPair(c.name);
+      return { ok: false, reason: removed.reason };
+    }
+    appendHistory(c, {
+      ts: now(),
+      dir: "info",
+      kind: "info",
+      text: "Parowanie usunięte lokalnie — nie wysłano żadnej komendy",
+    });
+    setStatus("Parowanie usunięte lokalnie — nie wysłano żadnej komendy", "info");
+    c.desync = false;
     emitPair(c.name);
     return { ok: true };
   }
@@ -3425,6 +3464,7 @@ export function createArkszeptLogic(deps) {
     accept: accept,
     reject: reject,
     unpair: unpair,
+    unpairLocal: unpairLocal,
     repair: repair,
     // B4/SAS (rp doVerifyClick): reczne potwierdzenie zgodnosci kodu
     // bezpieczenstwa — flage verified trzyma maszyna (snapshot 1:1)

@@ -867,9 +867,16 @@ test("UNPAIR: ramka PRZED kasowaniem; obie strony w N; skrzyzowane UNPAIR-e zbie
     const pa = parseFrame2(acc.frame);
     await A.m.rxAccept(pa.pub, pa.echo);
 
-    // skrzyzowane UNPAIR-e (pkt. 12/5)
+    // skrzyzowane UNPAIR-e (pkt. 12/5): najpierw obie ramki i persist,
+    // potem osobne lokalne usuniecie po pomyslnym transporcie.
     const ua = await A.m.clickUnpair();
     const ub = await B.m.clickUnpair();
+    assert.equal(ua.ok, true);
+    assert.equal(ub.ok, true);
+    assert.equal(A.m.state, "sparowany", "przygotowanie ramki nie kasuje sesji A");
+    assert.equal(B.m.state, "sparowany", "przygotowanie ramki nie kasuje sesji B");
+    assert.deepEqual(A.m.removePairingLocally(), { ok: true });
+    assert.deepEqual(B.m.removePairingLocally(), { ok: true });
     assert.equal(A.m.state, "niesparowany");
     assert.equal(B.m.state, "niesparowany");
     const oa = await A.m.session.open(ub.frame);

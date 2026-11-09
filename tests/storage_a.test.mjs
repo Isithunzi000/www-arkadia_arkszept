@@ -46,6 +46,28 @@ const lastStatus = (fixture) => fixture.statuses.length
   ? fixture.statuses[fixture.statuses.length - 1].text
   : "";
 
+// Operacja moze zakonczyc sie przed komenda takze przez kontrolowany blad.
+// Wtedy oczekiwanie na sent musi pokazac wynik, a nie krecic sie bez konca.
+async function waitForCommand(fixture, before, pending) {
+  let settled = false;
+  let outcome;
+  pending.then(
+    (value) => { settled = true; outcome = value; },
+    (error) => { settled = true; outcome = error; }
+  );
+  const deadline = Date.now() + 5000;
+  while (fixture.sent.length === before) {
+    if (settled) {
+      assert.fail("operacja zakonczyla sie bez komendy: " + JSON.stringify(outcome) +
+        "; ostatni status: " + lastStatus(fixture));
+    }
+    if (Date.now() > deadline) {
+      assert.fail("przekroczono 5 s oczekiwania na komende; ostatni status: " + lastStatus(fixture));
+    }
+    await tick();
+  }
+}
+
 async function setupPair(opts = {}) {
   const A = makeLogic("adal", opts);
   const B = makeLogic("boria");
@@ -381,7 +403,7 @@ test("4.9 cooldown glosu: blad zapisu jest czescia bledu koncowego", async () =>
   await B.logic.finishVoice();
   const before = B.sent.length;
   const pending = B.logic.sendVoice("Boria", ["Boria"]);
-  while (B.sent.length === before) await tick();
+  await waitForCommand(B, before, pending);
   B.logic.onLine("Szepczesz do Boria: " + payloadOf(B.sent[B.sent.length - 1]));
   const result = await pending;
   assert.equal(result.ok, true, "transport nie jest cofany przez lokalny blad cooldownu");
@@ -429,7 +451,7 @@ test("4.9 cooldown obrazu: blad zapisu jest czescia bledu koncowego", async () =
   assert.equal((await B.logic.imageProcessFile("Boria", new Uint8Array([1, 2, 3]), "obraz.png")).ok, true);
   const before = B.sent.length;
   const pending = B.logic.sendImage("Boria");
-  while (B.sent.length === before) await tick();
+  await waitForCommand(B, before, pending);
   B.logic.onLine("Szepczesz do Boria: " + payloadOf(B.sent[B.sent.length - 1]));
   const result = await pending;
   assert.equal(result.ok, true, "transport nie jest cofany przez lokalny blad cooldownu");

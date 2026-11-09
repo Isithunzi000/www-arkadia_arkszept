@@ -108,7 +108,8 @@ const POPRAWKI = [
   {id: "P8", forbidden: '"✓ Sparowano — porównaj kod bezpieczeństwa"', required: '"Sparowano z " + c.name + " — porównaj kod bezpieczeństwa"'},
   {id: "P9", forbidden: '"⚠ Klucze się rozminęły"', required: '"Nie można odszyfrować wiadomości — klucze obu stron się rozminęły. Kliknij „Napraw szyfrowanie” i sparuj ponownie."'},
   {id: "P10", forbidden: '"Wyślij RESET_NOTIFY"', required: '"Wysyła do rozmówcy sygnał naprawy i kasuje parowanie po Twojej stronie"'},
-  {id: "P11", forbidden: '"Rozłącz sesję szyfrowaną"', required: '"Kasuje klucze szyfrowania po obu stronach"'},
+  // 3.8: aktualny dg rozróżnia zdalne UNPAIR od usuwania lokalnego.
+  {id: "P11", forbidden: '"Rozłącz sesję szyfrowaną"', required: '"Wysyła UNPAIR i kasuje klucze dopiero po pomyślnej wysyłce"'},
   {id: "P12", forbidden: '"Zaakceptuj ofertę parowania"', required: '"Akceptuj otrzymaną ofertę parowania"'},
   {id: "P13a", forbidden: '"Wysłano ofertę — czekam na akceptację…"', required: '"Obie strony wysłały ofertę naraz — poczekaj, aż rozmówca zaakceptuje Twoją."'},
   {id: "P14", forbidden: '"Brak szyfrowanego połączenia"', required: '"Rozmowa niesparowana"'},

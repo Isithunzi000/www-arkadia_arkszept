@@ -1697,7 +1697,7 @@ export class Session2 {
      * zeby skrzyzowane ramki kontrolne doszly (pkt. 5.6). Wysylka juz
      * niemozliwa — inwariant 5.5: ramke UNPAIR buduje sie PRZED retireKeys.
      */
-    retireKeys() {
+    retireKeys(persist = true) {
         this.epoch += 1;
         if (this.onEpochChange) this.onEpochChange(this.epoch);
         this.demoteRecvToGrace();
@@ -1705,7 +1705,7 @@ export class Session2 {
         this.kRecv = null;
         this.nextSend = 0;
         this.lastRecv = -1;
-        this.persist();
+        if (persist) this.persist();
     }
 }
 
@@ -2159,19 +2159,23 @@ export class ContactMachine2 {
     }
 
     /**
-     * Klik "Usun parowanie": najpierw ramka UNPAIR (szyfrowana), dopiero
-     * potem kasowanie kluczy — inwariant 5.5. W N/O bez kluczy: same
-     * lokalne czyszczenie, bez ramki.
-     * @returns {Promise<{frame: Uint8Array|null}>}
+     * Klik "Usun parowanie": przygotowuje szyfrowana ramke UNPAIR, ale nie
+     * kasuje kluczy przed wynikiem swiadomego transportu. Blad seal/persist
+     * zachowuje sesje. Po sukcesie transportu adapter wywoluje osobno
+     * removePairingLocally(); ta sama metoda obsluguje usuniecie bez ramki.
+     * @returns {Promise<{ok: true, frame: Uint8Array} | {ok: false, reason: string}>}
      */
     async clickUnpair() {
-        let frame = null;
-        if (this.session.active) {
-            const sealed = await this.session.seal(buildUnpairInner());
-            if (sealed.ok) frame = sealed.frame;
-        }
-        this.teardown();
-        return { frame };
+        if (!this.session.active) return { ok: false, reason: "sesja zamknieta" };
+        const sealed = await this.session.seal(buildUnpairInner());
+        if (!sealed.ok) return sealed;
+        return { ok: true, frame: sealed.frame };
+    }
+
+    /** Swiadome lokalne usuniecie parowania: zero ramki i zero komend. */
+    removePairingLocally() {
+        if (!this.teardown()) return this.persistFailure();
+        return { ok: true };
     }
 
     /**
@@ -2262,16 +2266,25 @@ export class ContactMachine2 {
         }
     }
 
-    /** Wspolne czyszczenie: klucze w grace, oferty umieraja ze stanem. */
+    /** Wspolne czyszczenie: najpierw atomowy zapis, potem klucze w grace. */
     teardown() {
-        this.session.retireKeys();
+        const candidate = this.snapshot();
+        candidate.state = "niesparowany";
+        candidate.verified = false;
+        candidate.pending = [];
+        candidate.incoming = null;
+        candidate.peerCaps = 0;
+        candidate.fp8 = null;
+        candidate.session = { kSend: null, kRecv: null, nextSend: 0, lastRecv: -1 };
+        if (!this.persistCandidate(candidate)) return false;
+        this.session.retireKeys(false);
         this.state = "niesparowany";
         this.verified = false;
         this.pending = [];
         this.incoming = null;
         this.peerCaps = 0; // caps zyja z parowaniem; re-pair renegocjuje
         this.fp8 = null;
-        this.persist();
+        return true;
     }
 }
 

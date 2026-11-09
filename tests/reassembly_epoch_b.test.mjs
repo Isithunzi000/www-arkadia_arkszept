@@ -172,7 +172,11 @@ test("3.4 zmiana epoki uniewaznia zachowane fragmenty bez automatycznych odpowie
       } else if (operation === "reset") {
         machine.clickResetNotify();
       } else {
-        await machine.clickUnpair();
+        const prepared = await machine.clickUnpair();
+        assert.equal(prepared.ok, true);
+        // Bezposredni test maszyny symuluje pomyslny transport osobna
+        // operacja lokalna; samo przygotowanie ramki juz nie kasuje sesji.
+        assert.deepEqual(machine.removePairingLocally(), { ok: true });
       }
       assert.ok(buffers.every((timer) => timer.dead), "zmiana epoki gasi timery starych buforow");
       for (const frame of frames.slice(1)) {
