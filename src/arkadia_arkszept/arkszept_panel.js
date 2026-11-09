@@ -67,6 +67,9 @@ export function createArkszeptPanel(opts) {
   let isOpen = false;
   let activeName = null;
   let busy = false;
+  let draftContactName = null;
+  let draftVersion = 0;
+  const claimedDrafts = new Set();
   let listSearch = "";
 
   // W28 1:1 z dg (index.ts L158/L731-732): tryb 1-panel dla wąskiego
@@ -2188,6 +2191,7 @@ export function createArkszeptPanel(opts) {
         const s = textarea.selectionStart != null ? textarea.selectionStart : textarea.value.length;
         const t = textarea.selectionEnd != null ? textarea.selectionEnd : s;
         textarea.value = textarea.value.slice(0, s) + ch + textarea.value.slice(t);
+        noteDraftInput();
         const p = s + ch.length;
         textarea.focus();
         textarea.setSelectionRange(p, p);
@@ -4455,29 +4459,85 @@ export function createArkszeptPanel(opts) {
     pickerHost.appendChild(panel);
   }
 
+  // Wersja szkicu wiaze wysylke z dokladnie kliknietym tekstem i rozmowa.
+  // Ta sama wersja moze miec jedna operacje; nowa edycja dostaje nowa wersje.
+  function draftKey(draft) {
+    return JSON.stringify([draft.contactName, draft.version]);
+  }
+
+  function captureDraftOperation(contactName) {
+    if (draftContactName !== contactName) {
+      draftContactName = contactName;
+      draftVersion += 1;
+    }
+    return { contactName: contactName, value: textarea.value, version: draftVersion };
+  }
+
+  function claimDraft(draft) {
+    const key = draftKey(draft);
+    if (claimedDrafts.has(key)) return false;
+    claimedDrafts.add(key);
+    return true;
+  }
+
+  function releaseDraft(draft) {
+    claimedDrafts.delete(draftKey(draft));
+  }
+
+  function noteDraftInput() {
+    if (activeName === null) return;
+    draftContactName = activeName;
+    draftVersion += 1;
+  }
+
+  function noteDraftContact(contactName) {
+    draftContactName = contactName;
+    draftVersion += 1;
+  }
+
+  function clearDraftIfCurrent(draft) {
+    if (activeName !== draft.contactName || draftContactName !== draft.contactName) return false;
+    if (draftVersion !== draft.version || textarea.value !== draft.value) return false;
+    const hadFocus = root.activeElement === textarea;
+    textarea.value = "";
+    draftVersion += 1;
+    if (hadFocus) {
+      textarea.focus();
+      textarea.setSelectionRange(0, 0);
+    }
+    autoGrowTextarea();
+    updateControls();
+    return true;
+  }
+
   async function sendNow() {
     const c = activeContact();
     const text = textarea.value.replace(/\s+$/, "");
     if (!c || !text) return;
-    // U3 (UI-v3 pkt 7.2): jawny wybor "Wybrani" przy nosniku szept =
-    // multicast szeregowy; telepatia zawsze 1:1 (picker zablokowany)
-    let result;
-    if (mcMode === "picked" && c.bearer !== "telepatia") {
-      const targets = [...mcPicked].sort((a, b) => a.localeCompare(b, "pl"));
-      if (targets.length === 0) {
-        setStatus("Zaznacz co najmniej jednego odbiorcę", "error");
-        return;
+    const draft = captureDraftOperation(c.name);
+    if (!claimDraft(draft)) return;
+    try {
+      // U3 (UI-v3 pkt 7.2): jawny wybor "Wybrani" przy nosniku szept =
+      // multicast szeregowy; telepatia zawsze 1:1 (picker zablokowany)
+      let result;
+      if (mcMode === "picked" && c.bearer !== "telepatia") {
+        const targets = [...mcPicked].sort((a, b) => a.localeCompare(b, "pl"));
+        if (targets.length === 0) {
+          setStatus("Zaznacz co najmniej jednego odbiorcę", "error");
+          return;
+        }
+        result = await logic.sendMulticast(c.name, text, targets);
+      } else {
+        result = await logic.sendText(c.name, text);
       }
-      result = await runBusy(() => logic.sendMulticast(c.name, text, targets));
-    } else {
-      result = await runBusy(() => logic.sendText(c.name, text));
-    }
-    // Szkic znika dopiero po przyjęciu wysyłki. Błąd i wyjątek zostawiają
-    // oryginalny tekst w kompozerze; końcowe białe znaki nie trafiają na wire.
-    if (result && result.ok) {
-      textarea.value = "";
-      autoGrowTextarea();
-      updateControls();
+      // Blad i czesciowa wysylka zachowuja szkic. Starsza operacja nigdy
+      // nie kasuje nowszej edycji, fokusu ani pola innej rozmowy.
+      if (result && result.ok) clearDraftIfCurrent(draft);
+    } catch {
+      // Logika raportuje blad przez status; szkic pozostaje bez zmian.
+    } finally {
+      releaseDraft(draft);
+      renderAll();
     }
   }
 
@@ -4514,6 +4574,7 @@ export function createArkszeptPanel(opts) {
   // fala W15 (S5, telepatia licznik): licznik reaguje na wpisywanie;
   // W25-F8: kompozer rosnie z trescia (obie reakcje na ten sam input)
   textarea.addEventListener("input", () => {
+    noteDraftInput();
     autoGrowTextarea();
     updateControls();
     if (emojiPanel) anchorEmoji(emojiPanel);
@@ -4535,6 +4596,7 @@ export function createArkszeptPanel(opts) {
     closeEmoji(); // fala W15 (S4): zmiana rozmowy zamyka picker emoji
     revokePvUrl();
     imgLast = null;
+    noteDraftContact(name);
     activeName = name;
     ttlOpen = false; menuOpen = false; settingsOpen = false;
     helpOpen = false; bearerMenuOpen = false; // W17: warstwy nie przechodza

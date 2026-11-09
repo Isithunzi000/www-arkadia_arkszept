@@ -133,7 +133,7 @@ Stan www z analizy i zamkniętego etapu 0 na bazie `e11591b`. Skróty: POTW. = p
 | 3.12 | TTL przez `>>> 0` | POTW. (T) | B | [x] ten commit; RED: walidacja 14 awarii, drut 1 awaria; GREEN: testy ukierunkowane 109/109, pelne 936 zdane, 0 bledow, 1 pominiety, paczka 10/10; build OK |
 | 3.13 | uint32 DELETE/REACTION | POTW. (U) | B | [x] ten commit; RED: 5 awarii; GREEN: testy ukierunkowane 127/127, pelne 942 zdane, 0 bledow, 1 pominiety, paczka 10/10; build OK |
 | 4.1 | pending po transporcie | POTW. (F) | C | [x] ten commit; RED: 4 awarie; GREEN: nowe 5/5, testy ukierunkowane 178/178, pelne 967 zdane, 0 bledow, 1 pominiety, paczka 8/8; build OK |
-| 4.2 | równoległe wysyłki i szkic | POTW. (I; etap 0 pkt 2) | C | [ ] |
+| 4.2 | równoległe wysyłki i szkic | POTW. (I; etap 0 pkt 2) | C | [x] ten commit; RED: 6 awarii; GREEN: nowe 6/6, testy ukierunkowane 274/274, pelne 973 zdane, 0 bledow, 1 pominiety, paczka 8/8; build OK |
 | 4.3 | częściowa awaria multipart | POTW. (H) | C | [ ] |
 | 4.4 | multicast bez izolacji wyników | POTW. semantycznie (pkt 10) | C | [ ] |
 | 4.5 | kolizje form kontaktów | POTW. (J) | C | [ ] |
