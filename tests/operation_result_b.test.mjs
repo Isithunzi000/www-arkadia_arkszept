@@ -23,6 +23,8 @@ function makeLogic(charName) {
   const timers = [];
   const fixture = {
     storage, sent, printed, events, timers,
+    charName,
+    failStorage: false,
     onSend: null,
     logic: null,
   };
@@ -33,9 +35,13 @@ function makeLogic(charName) {
     },
     printLine: (text) => { printed.push(text); },
     storageGet: (key) => storage.has(key) ? storage.get(key) : null,
-    storageSet: (key, value) => { storage.set(key, String(value)); return true; },
+    storageSet: (key, value) => {
+      if (fixture.failStorage) return false;
+      storage.set(key, String(value));
+      return true;
+    },
     storageRemove: (key) => { storage.delete(key); },
-    currentChar: () => charName,
+    currentChar: () => fixture.charName,
     setTimeoutFn: (cb, ms) => {
       const timer = { cb, ms, dead: false };
       timers.push(timer);
@@ -419,4 +425,136 @@ test("4.5: dwie formy tego samego kontaktu nadal daja jednoznaczne echo", OPTS, 
   const line = "Szepczesz do borii: " + payloadOf(A.sent[A.sent.length - 1]);
   assert.equal(A.logic.onLine(line).action, "mask", "dopelniacz i celownik wskazuja tego samego wlasciciela");
   assert.equal(A.logic.onLine(line).action, "mask", "powtorzone rozpoznane echo pozostaje ukryte");
+});
+
+
+function wipeStatusEvents(fixture) {
+  return fixture.events.filter((event) => event.name === "status");
+}
+
+function seedWipeHistory(fixture) {
+  const contact = fixture.logic.getContact("Boria");
+  const entry = {
+    ts: Date.now(),
+    dir: "in",
+    text: "historia przed wyczyszczeniem",
+    image: { url: "blob:kontrolowany-obraz" },
+  };
+  contact.history.push(entry);
+  contact.unseenCount = 1;
+  return { contact, entry, history: contact.history.slice() };
+}
+
+test("4.7: WIPE czysci historie i media dopiero po pelnym transporcie", OPTS, async () => {
+  const { A } = await setupTwo();
+  const { contact, entry, history } = seedWipeHistory(A);
+  const sentBefore = A.sent.length;
+  const result = await A.logic.wipe("Boria");
+  assert.equal(result.ok, true);
+  assert.equal(A.sent.length, sentBefore + 1);
+  assert.deepEqual(contact.history, []);
+  assert.equal(contact.unseenCount, 0);
+  assert.equal(entry.image.url, undefined, "lokalny commit zwalnia adres obrazu");
+  assert.equal(wipeStatusEvents(A).at(-1).payload.text,
+    "Wysłano żądanie wyczyszczenia do rozmówcy");
+});
+
+test("4.7: awaria zapisu WIPE zachowuje historie i blokuje transport", OPTS, async () => {
+  const { A } = await setupTwo();
+  const { contact, entry, history } = seedWipeHistory(A);
+  const sentBefore = A.sent.length;
+  A.failStorage = true;
+  const result = await A.logic.wipe("Boria");
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /zapisu/);
+  assert.equal(A.sent.length, sentBefore);
+  assert.deepEqual(contact.history, history);
+  assert.equal(contact.unseenCount, 1);
+  assert.equal(entry.image.url, "blob:kontrolowany-obraz");
+  assert.equal(wipeStatusEvents(A).at(-1).payload.text,
+    "Błąd szyfrowania: nie udało się zapisać stanu sesji — spróbuj ponownie");
+});
+
+test("4.7: odrzucone WIPE zachowuje historie i ma jednoznaczny wynik", OPTS, async () => {
+  const { A } = await setupTwo();
+  const { contact, entry, history } = seedWipeHistory(A);
+  const timerStart = A.timers.length;
+  A.onSend = () => { throw new Error("kontrolowane odrzucenie WIPE"); };
+  const result = await A.logic.wipe("Boria");
+  assert.equal(result.ok, false);
+  assert.deepEqual(contact.history, history);
+  assert.equal(contact.unseenCount, 1);
+  assert.equal(entry.image.url, "blob:kontrolowany-obraz");
+  assert.equal(wipeStatusEvents(A).at(-1).payload.text,
+    "Nie wysłano wyczyszczenia: Błąd wysyłki (linia 1/1). Historia i media pozostały bez zmian.");
+  assert.ok(echoCorrelationClosed(A, timerStart));
+});
+
+test("4.7: rozpoznany blad gry WIPE zachowuje historie bez sukcesu", OPTS, async () => {
+  const { A } = await setupTwo();
+  const { contact, entry, history } = seedWipeHistory(A);
+  const timerStart = A.timers.length;
+  const observed = {};
+  A.onSend = () => {
+    observed.error = A.logic.onLine("Szepnij komu co?").action;
+  };
+  const result = await A.logic.wipe("Boria");
+  assert.equal(result.ok, false);
+  assert.equal(observed.error, "mask");
+  assert.deepEqual(contact.history, history);
+  assert.equal(contact.unseenCount, 1);
+  assert.match(wipeStatusEvents(A).at(-1).payload.text,
+    /^Nie wysłano wyczyszczenia do Boria/);
+  assert.ok(echoCorrelationClosed(A, timerStart));
+});
+
+test("4.7: zmiana postaci podczas seal WIPE zatrzymuje skutki starej operacji", OPTS, async () => {
+  const { A } = await setupTwo();
+  const { contact, entry, history } = seedWipeHistory(A);
+  const session = contact.machine.session;
+  const originalSeal = session.seal.bind(session);
+  session.seal = async (inner) => {
+    const sealed = await originalSeal(inner);
+    A.charName = "celia";
+    return sealed;
+  };
+  const sentBefore = A.sent.length;
+  const pending = A.logic.wipe("Boria");
+  const statusCount = wipeStatusEvents(A).length;
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.equal(A.sent.length, sentBefore);
+  assert.equal(wipeStatusEvents(A).length, statusCount,
+    "stara operacja nie publikuje bledu w kontekscie nowej postaci");
+  assert.deepEqual(contact.history, history);
+  assert.equal(entry.image.url, "blob:kontrolowany-obraz");
+});
+
+test("4.7: zmiana postaci podczas transportu WIPE blokuje lokalny commit i status", OPTS, async () => {
+  const { A } = await setupTwo();
+  const { contact, entry, history } = seedWipeHistory(A);
+  let statusCount = 0;
+  A.onSend = () => {
+    A.charName = "celia";
+    statusCount = wipeStatusEvents(A).length;
+  };
+  const result = await A.logic.wipe("Boria");
+  assert.equal(result.ok, false);
+  assert.equal(wipeStatusEvents(A).length, statusCount,
+    "stara operacja nie nadpisuje statusu nowej postaci");
+  assert.deepEqual(contact.history, history);
+  assert.equal(contact.unseenCount, 1);
+  assert.equal(entry.image.url, "blob:kontrolowany-obraz");
+});
+
+test("4.7: WIPE ma osobny opis czesciowego transportu bez automatycznego ponowienia", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("../src/arkadia_arkszept/arkszept_logic.js", import.meta.url), "utf8");
+  const start = source.indexOf("async function wipe(name)");
+  const end = source.indexOf("\n  // --- multicast", start);
+  assert.ok(start >= 0 && end > start, "brak pelnej funkcji WIPE");
+  const body = source.slice(start, end);
+  assert.ok(body.includes('sent.status === "wyslano-czesciowo"'));
+  assert.ok(body.includes('"Wysłano częściowo żądanie wyczyszczenia: " + sent.sentLines + " z " + sent.totalLines'));
+  assert.ok(body.includes("linii. Historia i media pozostały bez zmian; pozostałych linii nie ponowiono."));
 });

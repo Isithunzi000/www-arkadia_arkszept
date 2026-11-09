@@ -1803,19 +1803,20 @@ export function createArkszeptLogic(deps) {
     return { ok: true };
   }
 
-  // WIPE (W4-krok 3): żądanie wyczyszczenia historii u obu stron —
-  // lokalnie czyścimy od razu (optymistycznie), ramka zaszyfrowana
-  // sesją 1:1 jak w rp (runWipe z index.ts 4.0.2). Gate sesji i form
-  // 1:1; wymóg encryptOut pilnuje UI (pozycja menu disabled, U7a).
+  // WIPE: lokalny commit historii i mediów następuje dopiero po przekazaniu
+  // wszystkich linii. Błąd przygotowania, transportu albo zmiana postaci
+  // pozostawia historię bez zmian i nie uruchamia automatycznego ponowienia.
   async function wipe(name) {
     const c = typeof name === "string" ? contacts.get(name) : name;
     if (!c) return { ok: false, reason: "Brak kontaktu" };
     if (!c.machine.session.active) return { ok: false, reason: "Brak aktywnej sesji" };
+    const operation = captureCharacterOperation(c);
+    if (!operation) return { ok: false, reason: "Błąd wysyłki" };
     if (!gateForms(c, bearerOf(c), "wyczyszczenie rozmowy")) return { ok: false, reason: "Brak form" };
-    // Lokalna historię czyścimy dopiero po przekazaniu wszystkich linii.
     setStatus("Wysyłanie żądania wyczyszczenia do rozmówcy…", "info");
     try {
       const sealed = await c.machine.session.seal(buildWipeHistoryInner());
+      if (!characterOperationCurrent(operation)) return { ok: false, reason: "Błąd wysyłki" };
       if (!sealed.ok) {
         setStatus(sealErrorMessage(sealed.reason), "error");
         return { ok: false, reason: sealed.reason };
@@ -1826,10 +1827,23 @@ export function createArkszeptLogic(deps) {
       const sentRef = { contactName: c.name, ctrl: "wipe", msgId: msgId, controlOperationId: controlOperationId };
       lastSentRef = sentRef;
       const sent = await sendFrameLines(c, sealed.frame, msgId, undefined, sentRef);
+      if (!characterOperationCurrent(operation)) return { ok: false, reason: "Błąd wysyłki" };
       if (sentRef.failed) return { ok: false, reason: "Błąd wysyłki w grze" };
       if (!sent.ok) {
         controlEcho.discard(ctlKey(msgId), controlOperationId);
-        setStatus("Błąd wysyłki żądania: " + humanizeSealReason(sent.reason), "error");
+        if (sent.status === "wyslano-czesciowo") {
+          setStatus(
+            "Wysłano częściowo żądanie wyczyszczenia: " + sent.sentLines + " z " + sent.totalLines +
+              " linii. Historia i media pozostały bez zmian; pozostałych linii nie ponowiono.",
+            "error"
+          );
+        } else {
+          setStatus(
+            "Nie wysłano wyczyszczenia: " + humanizeSealReason(sent.reason) +
+              ". Historia i media pozostały bez zmian.",
+            "error"
+          );
+        }
         return { ok: false, reason: sent.reason };
       }
       for (const e of c.history) revokeImageUrl(e);
@@ -1840,6 +1854,7 @@ export function createArkszeptLogic(deps) {
       setStatus("Wysłano żądanie wyczyszczenia do rozmówcy", "success");
       return { ok: true };
     } catch {
+      if (!characterOperationCurrent(operation)) return { ok: false, reason: "Błąd wysyłki" };
       setStatus("Błąd wysyłki żądania", "error");
       return { ok: false, reason: "Błąd wysyłki" };
     }
