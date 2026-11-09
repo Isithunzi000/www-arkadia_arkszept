@@ -1461,6 +1461,7 @@ export class Session2 {
      * @param {number} [opts.graceMs] dlugosc okna grace (testy)
      * @param {object} [opts.crypt] adapter krypto {hmacSha256, aesGcmEncrypt,
      *   aesGcmDecrypt, sha256} — domyslnie WebCrypto
+     * @param {(epoch: number) => void} [opts.onEpochChange] uniewaznia zasoby starej epoki
      */
     constructor(opts) {
         this.kSend = opts.kSend || null;
@@ -1471,9 +1472,23 @@ export class Session2 {
         this.setTimeoutFn = opts.setTimeoutFn || ((cb, ms) => setTimeout(cb, ms));
         this.clearTimeoutFn = opts.clearTimeoutFn || ((id) => clearTimeout(id));
         this.crypt = opts.crypt || defaultCrypt;
+        this.onEpochChange = opts.onEpochChange || null;
         this.graceMs = opts.graceMs ?? GRACE_MS;
         /** @type {{kRecv: Uint8Array, lastRecv: number, timerId: any, token: object} | null} */
         this.grace = null;
+        this.operationQueue = Promise.resolve();
+        this.epoch = 0;
+    }
+
+    /** Jedna kolejka operacji sesji; epoka uniewaznia stare kontynuacje. */
+    enqueue(operation) {
+        const run = this.operationQueue.then(() => operation(this.epoch));
+        this.operationQueue = run.then(() => undefined, () => undefined);
+        return run;
+    }
+
+    epochCurrent(epoch) {
+        return this.epoch === epoch;
     }
 
     get active() {
@@ -1502,22 +1517,31 @@ export class Session2 {
      * @param {Uint8Array} inner ramka wewnetrzna
      * @returns {Promise<{ok: true, frame: Uint8Array} | {ok: false, reason: string}>}
      */
-    async seal(inner) {
-        if (!this.active) return { ok: false, reason: "sesja zamknieta" };
-        if (this.nextSend >= Number.MAX_SAFE_INTEGER) {
-            return { ok: false, reason: "przepelnienie licznika wysylkowego" };
-        }
-        const counter = this.nextSend;
-        const kSend = this.kSend;
-        const ctTag = await encryptMsg2(kSend, counter, inner, this.crypt);
-        this.kSend = await this.crypt.sha256(kSend);
-        this.nextSend = counter + 1;
-        if (!this.persist()) {
-            this.kSend = kSend; // nic nie wyslano — klucz i licznik wolne
-            this.nextSend = counter;
-            return { ok: false, reason: "awaria zapisu stanu — wysylka przerwana" };
-        }
-        return { ok: true, frame: buildMsgFrame(counter, ctTag) };
+    seal(inner) {
+        return this.enqueue(async (epoch) => {
+            if (!this.active) return { ok: false, reason: "sesja zamknieta" };
+            if (this.nextSend >= Number.MAX_SAFE_INTEGER) {
+                return { ok: false, reason: "przepelnienie licznika wysylkowego" };
+            }
+            const counter = this.nextSend;
+            const kSend = this.kSend;
+            const ctTag = await encryptMsg2(kSend, counter, inner, this.crypt);
+            if (!this.epochCurrent(epoch)) {
+                return { ok: false, reason: "operacja uniewazniona przez zmiane sesji" };
+            }
+            const nextKey = await this.crypt.sha256(kSend);
+            if (!this.epochCurrent(epoch)) {
+                return { ok: false, reason: "operacja uniewazniona przez zmiane sesji" };
+            }
+            this.kSend = nextKey;
+            this.nextSend = counter + 1;
+            if (!this.persist()) {
+                this.kSend = kSend; // nic nie wyslano — klucz i licznik wolne
+                this.nextSend = counter;
+                return { ok: false, reason: "awaria zapisu stanu — wysylka przerwana" };
+            }
+            return { ok: true, frame: buildMsgFrame(counter, ctTag) };
+        });
     }
 
     /**
@@ -1590,6 +1614,8 @@ export class Session2 {
      * @param {Uint8Array} kRecv
      */
     rekey(kSend, kRecv) {
+        this.epoch += 1;
+        if (this.onEpochChange) this.onEpochChange(this.epoch);
         this.demoteRecvToGrace();
         this.kSend = kSend;
         this.kRecv = kRecv;
@@ -1604,6 +1630,8 @@ export class Session2 {
      * niemozliwa — inwariant 5.5: ramke UNPAIR buduje sie PRZED retireKeys.
      */
     retireKeys() {
+        this.epoch += 1;
+        if (this.onEpochChange) this.onEpochChange(this.epoch);
         this.demoteRecvToGrace();
         this.kSend = null;
         this.kRecv = null;

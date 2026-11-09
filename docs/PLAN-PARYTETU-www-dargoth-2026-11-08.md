@@ -119,7 +119,7 @@ Stan www z analizy i zamkniętego etapu 0 na bazie `e11591b`. Skróty: POTW. = p
 
 | Pozycja | Temat | Stan www | Pakiet | Realizacja |
 |---|---|---|---|---|
-| 3.1 | wyścig `Session2.seal()` | POTW. (A) | B | [ ] |
+| 3.1 | wyścig `Session2.seal()` | POTW. (A) | B | [x] ten commit; RED: 3 awarie; GREEN: testy ukierunkowane 102/102, pelne 878 zdane, 0 bledow, 1 pominiety; build OK |
 | 3.2 | wyścigi `Session2.open()` | POTW. (B) | B | [ ] |
 | 3.3 | wyścigi `clickAccept()`/`rxAccept()` | POTW. (C) | B | [ ] |
 | 3.4 | reassembly bez epoki | POTW. (D) | B | [ ] |
