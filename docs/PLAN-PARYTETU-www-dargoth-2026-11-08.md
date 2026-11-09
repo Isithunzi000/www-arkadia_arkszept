@@ -130,7 +130,7 @@ Stan www z analizy i zamkniętego etapu 0 na bazie `e11591b`. Skróty: POTW. = p
 | 3.9 | `EntropyPool2` / CSPRNG | POTW. (Q) | A | [x] ten commit; RED: 9 awarii; GREEN: testy ukierunkowane 122/122, pelne 844 zdane, 0 bledow, 1 pominiety; build OK |
 | 3.10 | brak kontroli all-zero X25519 | POTW. (R) | A | [x] ten commit; RED: 3 awarie + osobny RED obslugi UI 1/1; GREEN: testy ukierunkowane 122/122, pelne 844 zdane, 0 bledow, 1 pominiety; build OK |
 | 3.11 | walidacja snapshotów | CZĘŚĆ. (S) | A | [x] ten commit; RED: 31 awarii; GREEN: testy ukierunkowane 122/122, pelne 844 zdane, 0 bledow, 1 pominiety; build OK |
-| 3.12 | TTL przez `>>> 0` | POTW. (T) | B | [ ] |
+| 3.12 | TTL przez `>>> 0` | POTW. (T) | B | [x] ten commit; RED: walidacja 14 awarii, drut 1 awaria; GREEN: testy ukierunkowane 109/109, pelne 936 zdane, 0 bledow, 1 pominiety, paczka 10/10; build OK |
 | 3.13 | uint32 DELETE/REACTION | POTW. (U) | B | [ ] |
 | 4.1 | pending po transporcie | POTW. (F) | C | [ ] |
 | 4.2 | równoległe wysyłki i szkic | POTW. (I; etap 0 pkt 2) | C | [ ] |

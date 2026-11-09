@@ -11,6 +11,14 @@ import { createArkszeptLogic } from "../src/arkadia_arkszept/arkszept_logic.js";
 const tick = () => new Promise((r) => setTimeout(r, 20));
 const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
 
+async function waitFor(predicate, message) {
+  for (let i = 0; i < 250; i++) {
+    if (predicate()) return;
+    await tick();
+  }
+  assert.ok(predicate(), message);
+}
+
 // fake deps.ios (kontrakt rp) — obraz TTL w teście 5; encode stały rozmiar
 function makeFakeIos(opts = {}) {
   return {
@@ -60,16 +68,25 @@ async function makePaired(optsA = {}, optsB = {}) {
   await tick(); await tick(); // refillSpareKeyPair
   await A.logic.addContact("Boria", "borii", "borii");
   await B.logic.addContact("Adal", "adala", "adalowa");
-  await A.logic.pair("Boria");
+  const offered = await A.logic.pair("Boria");
+  assert.equal(offered.ok, true, "oferta parowania A");
   const offer = payloadOf(A.sent[A.sent.length - 1]);
   A.logic.onLine("Szepczesz do Boria: " + offer);
   B.logic.onLine("Adal szepcze do ciebie: " + offer);
-  await tick();
-  await B.logic.accept("Adal");
+  await waitFor(
+    () => B.logic.getContact("Adal").history.some((e) => e.text === "Oferta parowania od Adal"),
+    "oferta parowania zostala przetworzona przez B"
+  );
+  const accepted = await B.logic.accept("Adal");
+  assert.equal(accepted.ok, true, "akceptacja parowania B");
   const acc = payloadOf(B.sent[B.sent.length - 1]);
   B.logic.onLine("Szepczesz do Adal: " + acc);
   A.logic.onLine("Boria szepcze do ciebie: " + acc);
-  await tick();
+  await waitFor(
+    () => A.logic.getContact("Boria").machine.state === "sparowany" &&
+      B.logic.getContact("Adal").machine.state === "sparowany",
+    "obie strony maja aktywna sesje"
+  );
   return { A, B };
 }
 
@@ -121,18 +138,36 @@ test("W7.1: revealTimed — expiresAt od odsłonięcia, sweep zabiera po wygaśn
     "wpis żyje przed expiresAt"
   );
 
-  // po wygaśnięciu sweep zabiera po cichu
+  // po wygaśnięciu sweep zabiera po cichu, bez automatycznego DELETE
+  const commandsBeforeExpiry = B.sent.length;
   B.setNow(before + 31 * 1000);
   B.logic.sweepExpired();
   assert.ok(
     !B.logic.getContact("Adal").history.some((x) => x.text === "tajny paragon"),
     "sweep zabral wygasly odsłonięty wpis"
   );
+  assert.equal(B.sent.length, commandsBeforeExpiry, "wygaśnięcie nie wysyła komend");
   // emit historii po odsłonięciu (panel odświeża countdown)
   assert.ok(
     B.events.some((x) => x.name === "history" && x.payload && x.payload.name === "Adal"),
     "emitHistory po odsłonięciu"
   );
+});
+
+test("TTL nadawcy: expiresAt od wyslania, wygaszenie bez komend transportowych", async () => {
+  const { A } = await makePaired();
+  await A.logic.setDisappearing("Boria", 30);
+  const sentAt = A.fakeNow();
+  await A.logic.sendText("Boria", "wiadomosc nadawcy");
+  const entry = A.logic.getContact("Boria").history.filter((x) => x.dir === "out").pop();
+  assert.equal(entry.ttlSec, 30);
+  assert.equal(entry.expiresAt, sentAt + 30 * 1000, "expiresAt = sentAt + TTL");
+
+  const commandsBeforeExpiry = A.sent.length;
+  A.setNow(sentAt + 31 * 1000);
+  A.logic.sweepExpired();
+  assert.ok(!A.logic.getContact("Boria").history.includes(entry), "wpis zniknal lokalnie");
+  assert.equal(A.sent.length, commandsBeforeExpiry, "wygaszenie nie wysyla DELETE ani innej komendy");
 });
 
 test("W7.1: revealTimed idempotentne — drugie odsłonięcie nie przesuwa expiresAt", async () => {
