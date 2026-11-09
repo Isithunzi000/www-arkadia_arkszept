@@ -124,7 +124,7 @@ Stan www z analizy i zamkniętego etapu 0 na bazie `e11591b`. Skróty: POTW. = p
 | 3.3 | wyścigi `clickAccept()`/`rxAccept()` | POTW. (C) | B | [x] ten commit; RED: 7 awarii; GREEN: testy ukierunkowane 172/172, pelne 890 zdane, 0 bledow, 1 pominiety; build OK |
 | 3.4 | reassembly bez epoki | POTW. (D) | B | [x] ten commit; RED: 9 awarii; GREEN: nowe 11/11, testy ukierunkowane 162/162, pelne 901 zdane, 0 bledow, 1 pominiety; build OK |
 | 3.5 | kolizje echa i „AAA" | POTW. (E) | B | [x] ten commit; RED: korelacja 9 awarii, teksty 10 awarii; GREEN: testy ukierunkowane 126/126, pelne 913 zdane, 0 bledow, 1 pominiety, paczka 10/10; build OK |
-| 3.6 | fallback deszyfracji na dup | POTW. (etap 0 pkt 1) | B | [ ] |
+| 3.6 | fallback deszyfracji na dup | POTW. (etap 0 pkt 1) | B | [x] ten commit; RED: 4 awarie; GREEN: nowe 6/6, testy ukierunkowane 257/257, pelne 919 zdane, 0 bledow, 1 pominiety, paczka 10/10; build OK |
 | 3.7 | PAIR_REJECT bez identyfikatora oferty | POTW. (P) | C | [ ] |
 | 3.8 | teardown mimo nieudanego UNPAIR seal | POTW. (sekcja 3 pkt 9) | C | [ ] |
 | 3.9 | `EntropyPool2` / CSPRNG | POTW. (Q) | A | [x] ten commit; RED: 9 awarii; GREEN: testy ukierunkowane 122/122, pelne 844 zdane, 0 bledow, 1 pominiety; build OK |

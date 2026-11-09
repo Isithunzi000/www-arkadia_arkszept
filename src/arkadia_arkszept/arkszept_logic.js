@@ -657,15 +657,17 @@ export function createArkszeptLogic(deps) {
     const primary = sender !== "" ? findContactCi(sender) : null;
     let desync = false;
     let desyncContact = null;
+    let sawDup = false;
     if (primary) {
       const r = await primary.machine.session.open(bytes);
       if (!characterOperationCurrent(operation)) return;
+      if (r.kind === "inactive") return;
       if (r.kind === "ok") {
         dispatchInner(primary, r.inner, sender, r.counter, bearer, recs.length);
         return;
       }
-      if (r.kind === "dup") return;
-      if (primary.machine.state === "sparowany") {
+      if (r.kind === "dup") sawDup = true;
+      else if (primary.machine.state === "sparowany") {
         desync = true;
         desyncContact = primary;
       }
@@ -675,16 +677,20 @@ export function createArkszeptLogic(deps) {
       if (!c.machine.session.active && !c.machine.session.grace) continue;
       const r = await c.machine.session.open(bytes);
       if (!characterOperationCurrent(operation)) return;
+      if (r.kind === "inactive") return;
       if (r.kind === "ok") {
         dispatchInner(c, r.inner, sender !== "" ? sender : c.name, r.counter, bearer, recs.length);
         return;
       }
-      if (r.kind === "dup") return;
-      if (c.machine.state === "sparowany") {
+      if (r.kind === "dup") sawDup = true;
+      else if (c.machine.state === "sparowany") {
         desync = true;
         desyncContact = c;
       }
     }
+    // dup przed uwierzytelnieniem nie wskazuje wlasciwego kontaktu, dlatego
+    // nie przerywa prob. Dopiero duplikaty po calej liscie koncza sie cicho.
+    if (sawDup) return;
     if (!characterOperationCurrent(operation)) return;
     reprintLines(recs);
     if (desync) reportDesync(desyncContact);
