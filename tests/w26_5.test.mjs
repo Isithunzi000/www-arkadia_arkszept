@@ -3,8 +3,8 @@
 // B: checkbox "Enter wysyła" + pref globalny (dg buildContent L7883-7890,
 //    loadEnterSends L2130, keydown L8046-8059)
 // C: title "Potwierdź akcję" na Tak menu wipe (dg renderMenu L4164)
-// E: status multicast "Niedoręczono do X" (dg L6183/6565/7375), www miało
-//    "Niedoręczono: X"
+// E: status multicast "Nie wysłano do X" (dg L6183/6565/7375), www miało
+//    "Nie wysłano: X"
 // dg = prawda (repo/testy/engines/arkadia-dargoth-arkszept/index.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -148,8 +148,8 @@ test("W26-5 A: głos na 7+ linii = wpis błędu, zero renderu (dg L1389-1398)", 
   );
 });
 
-// --- E: status multicast "Niedoręczono do X" ------------------------------
-test("W26-5 E: multicast z nogą failed -> status 'Niedoręczono do Celia' (dg L6183)", async () => {
+// --- E: status multicast "Nie wysłano do X" ------------------------------
+test("W26-5 E: multicast z nogą failed -> status 'Nie wysłano do Celia' (dg L6183)", async () => {
   const { A } = await setupThree();
   A.logic.getContact("Celia").dative = ""; // noga failed 'zła forma'
   await A.logic.startVoice("Boria", ["Boria", "Celia"]);
@@ -159,9 +159,9 @@ test("W26-5 E: multicast z nogą failed -> status 'Niedoręczono do Celia' (dg L
   await waitSent(A.sent, sentBefore);
   await A.logic.onLine("Szepczesz do Boria: " + payloadOf(A.sent[A.sent.length - 1]));
   await p;
-  assert.match(lastStatus(A.statuses), /Niedoręczono do Celia/,
-    "RED na starym kodzie: www dawało 'Niedoręczono: Celia' (dwukropek)");
-  assert.doesNotMatch(lastStatus(A.statuses), /Niedoręczono: /,
+  assert.match(lastStatus(A.statuses), /Nie wysłano do Celia/,
+    "RED na starym kodzie: www dawało 'Niedoręczono do Celia' (dwukropek)");
+  assert.doesNotMatch(lastStatus(A.statuses), /Niedoręczono/,
     "zero odchylenia dwukropka (1:1 dg 'do')");
 });
 

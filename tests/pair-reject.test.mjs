@@ -134,7 +134,7 @@ test("B6: ctrl pair-reject w atrybucji bledow gry", () => {
   assert.ok(i >= 0, 'brak CTRL_ERROR_MSGS');
   const decl = SRC.slice(i, i + 700);
   assert.ok(decl.includes('"pair-reject"'), 'CTRL_ERROR_MSGS bez pair-reject');
-  assert.ok(decl.includes('Niedoręczono odrzucenie parowania'), 'brak komunikatu pair-reject');
+  assert.ok(decl.includes('Nie wysłano odrzucenia parowania'), 'brak komunikatu pair-reject');
 });
 
 test("B6: panel — baner oferty z drugim CTA Odrzuć zwiazanym z logic.reject", () => {

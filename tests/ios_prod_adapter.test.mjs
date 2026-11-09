@@ -452,7 +452,7 @@ test("plik -> decodeImage (bitmap+canvas) -> AVIF z PRAWDZIWEGO WASM -> drut -> 
   A.logic.onLine("Szepczesz do Boria: " + wire);
   const res = await pSend;
   assert.equal(res.ok, true);
-  assert.equal(A.logic.getContact("Boria").history.at(-1).status, "delivered");
+  assert.equal(A.logic.getContact("Boria").history.at(-1).status, "wyslano");
 });
 
 test("peer bez caps bit2 -> WebP przez canvas.toBlob; downscale 1600x800 -> 640x320 na zmniejszonym canvasie", async () => {

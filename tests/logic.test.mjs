@@ -35,6 +35,14 @@ function makeLogic(charName, sharedStorage) {
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
 
+async function waitFor(predicate, message) {
+  for (let i = 0; i < 100; i++) {
+    if (predicate()) return;
+    await tick();
+  }
+  assert.ok(predicate(), message);
+}
+
 // komenda "szepnij <forma> <payload>" -> linia nadawcy u odbiorcy
 function payloadOf(cmd) {
   const i = cmd.lastIndexOf(" ");
@@ -61,23 +69,23 @@ async function makePaired() {
   assert.equal(r1.ok, true, "oferta A->B");
   const offerCmd = A.sent[A.sent.length - 1];
   // echo serwera oferty u nadawcy (realny drut: serwer odsyla linie echa)
-  const vEchoOffer = A.logic.onLine("Szepczesz do Boria: " + payloadOf(offerCmd));
+  const vEchoOffer = A.logic.onLine("Szepczesz do borii: " + payloadOf(offerCmd));
   assert.equal(vEchoOffer.action, "mask", "echo oferty znika u nadawcy");
   const v1 = await deliver(offerCmd, B.logic, "Adal", "Adal szepcze do ciebie: <P>");
   assert.equal(v1.action, "mask", "szyfrogram oferty znika u odbiorcy");
-  assert.ok(
-    B.logic.getContact("Adal").history.some((e) => e.text === "Oferta parowania od Adal"),
+  await waitFor(
+    () => B.logic.getContact("Adal").history.some((e) => e.text === "Oferta parowania od Adal"),
     "oferta w historii B"
   );
 
   const r2 = await B.logic.accept("Adal");
   assert.equal(r2.ok, true, "akceptacja B->A");
   const acceptCmd = B.sent[B.sent.length - 1];
-  const vEchoAccept = B.logic.onLine("Szepczesz do Adal: " + payloadOf(acceptCmd));
+  const vEchoAccept = B.logic.onLine("Szepczesz do " + B.logic.getContact("Adal").dative + ": " + payloadOf(acceptCmd));
   assert.equal(vEchoAccept.action, "mask", "echo akceptacji znika u B");
   const v2 = await deliver(acceptCmd, A.logic, "Boria", "Boria szepcze do ciebie: <P>");
   assert.equal(v2.action, "mask", "szyfrogram akceptacji znika u A");
-  assert.equal(A.logic.getContact("Boria").machine.state, "sparowany", "A sparowany");
+  await waitFor(() => A.logic.getContact("Boria").machine.state === "sparowany", "A sparowany");
   assert.equal(B.logic.getContact("Adal").machine.state, "sparowany", "B sparowany");
   return { A, B };
 }
@@ -98,13 +106,13 @@ test("szept zaszyfrowany A->B: odbiorca deszyfruje, nadawca dostaje echo", async
   assert.equal(r.ok, true);
   assert.ok(A.sent.length > sentBefore, "ramka poszla na drut");
 
-  // echo serwera u nadawcy: "Szepczesz do Boria: <ramka>" -> mask + notka
+  // echo serwera u nadawcy: "Szepczesz do borii: <ramka>" -> mask + notka
   const echoPayload = payloadOf(A.sent[A.sent.length - 1]);
-  const vEcho = A.logic.onLine("Szepczesz do Boria: " + echoPayload);
+  const vEcho = A.logic.onLine("Szepczesz do borii: " + echoPayload);
   assert.equal(vEcho.action, "mask");
   const entryA = A.logic.getContact("Boria").history.filter((e) => e.dir === "out").pop();
-  assert.equal(entryA.status, "delivered", "echo = delivered");
-  assert.ok(A.printed.some((t) => t.includes("Boria")), "notka echa nadawcy");
+  assert.equal(entryA.status, "wyslano", "techniczne echo nie zmienia wyniku po transporcie");
+  assert.ok(A.printed.some((t) => t.includes("borii")), "notka echa nadawcy");
 
   // odbiorca: kazda linia ramki trafia jako szept od nadawcy
   const frames = A.sent.slice(sentBefore);
@@ -119,7 +127,7 @@ test("szept zaszyfrowany A->B: odbiorca deszyfruje, nadawca dostaje echo", async
 
 test("obce echo z markerem (nie z tej sesji): replace, zostaje widoczne", async () => {
   const { A } = await makePaired();
-  const markerEcho = "Szepczesz do Boria: 123ABDXYZ01DUMMYDUMMYDUMMY";
+  const markerEcho = "Szepczesz do borii: 123ABDXYZ01DUMMYDUMMYDUMMY";
   const v = A.logic.onLine(markerEcho);
   assert.equal(v.action, "replace");
   assert.equal(typeof v.text, "string");
@@ -143,7 +151,7 @@ test("blad gry w oknie wysylki: mask + wpis failed; poza oknem: pass", async () 
   const vIn = A.logic.onLine("Szepnij komu co?");
   assert.equal(vIn.action, "mask", "blad w oknie zjada linie");
   const entry = A.logic.getContact("Boria").history.filter((e) => e.dir === "out").pop();
-  assert.equal(entry.status, "failed", "wpis failed po kontekstowym bledzie");
+  assert.equal(entry.status, "nie-wyslano", "wpis failed po kontekstowym bledzie");
   const vOut = A.logic.onLine("Szepnij komu co?");
   assert.equal(vOut.action, "pass", "poza oknem zero reakcji");
 });

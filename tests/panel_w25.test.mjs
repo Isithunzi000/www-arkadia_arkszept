@@ -152,17 +152,17 @@ test("F3: wpis multicast = agregat + rozwin/zwin + wiersze per noga", async () =
   panel.open();
   panel.selectContact("Boria");
   logic.getContact("Boria").history.push({
-    dir: "out", text: "mc-w25", ts: Date.now(), status: "delivered", counter: 7,
+    dir: "out", text: "mc-w25", ts: Date.now(), status: "wyslano", counter: 7,
     recipients: [
-      { name: "Boria", status: "delivered", counter: 7 },
-      { name: "Celina", status: "failed", reason: "offline" },
+      { name: "Boria", status: "wyslano", counter: 7 },
+      { name: "Celina", status: "nie-wyslano", reason: "offline" },
     ],
   });
   panel.selectContact("Boria");
   const root = panel._root;
   const sum = $(root, ".mc-status .mc-sum");
   assert.ok(sum, "agregat statusow (dg L3576-3579)");
-  assert.ok(sum.textContent.includes("✓ dostarczono: Boria"), "czesc delivered");
+  assert.ok(sum.textContent.includes("✓ wysłano: Boria"), "czesc wyslana");
   assert.ok(sum.textContent.includes("✗ Celina"), "czesc failed");
   const toggle = $(root, ".mc-status .mc-toggle");
   assert.ok(toggle, "przycisk rozwin (dg L3581)");
@@ -171,7 +171,7 @@ test("F3: wpis multicast = agregat + rozwin/zwin + wiersze per noga", async () =
   await tick();
   const rows = $$(root, ".mc-status .mc-leg");
   assert.equal(rows.length, 2, "dwa wiersze per noga po rozwinieciu");
-  assert.ok(rows[0].textContent.includes("✓ Boria"), "wiersz nogi delivered");
+  assert.ok(rows[0].textContent.includes("✓ Boria"), "wiersz nogi wyslanej");
   assert.ok(rows[1].textContent.includes("✗ Celina"), "wiersz nogi failed");
   assert.ok(rows[1].textContent.includes("— offline"), "powod nogi (dg L3597)");
   assert.equal($(root, ".mc-status .mc-toggle").textContent, "zwiń", "toggle po rozwinieciu");
@@ -188,10 +188,10 @@ test("F3: noga jawna i usunieta — sufiksy 1:1 dg", async () => {
   panel.open();
   panel.selectContact("Boria");
   logic.getContact("Boria").history.push({
-    dir: "out", text: "mc-w25b", ts: Date.now(), status: "delivered", counter: 3,
+    dir: "out", text: "mc-w25b", ts: Date.now(), status: "wyslano", counter: 3,
     recipients: [
-      { name: "Boria", status: "delivered", counter: 3, plain: true },
-      { name: "Celina", status: "delivered", counter: 4, deleted: true },
+      { name: "Boria", status: "wyslano", counter: 3, plain: true },
+      { name: "Celina", status: "wyslano", counter: 4, deleted: true },
     ],
   });
   panel.selectContact("Boria");
@@ -200,7 +200,7 @@ test("F3: noga jawna i usunieta — sufiksy 1:1 dg", async () => {
   await tick();
   const rows = $$(root, ".mc-status .mc-leg");
   assert.ok(rows[0].textContent.includes("(jawnie)"), "sufiks jawny (dg L3596)");
-  assert.ok(rows[1].textContent.includes("— usunięto u odbiorcy"), "sufiks usuniety (dg L3597)");
+  assert.ok(rows[1].textContent.includes("— wysłano żądanie usunięcia"), "sufiks lokalnego wyniku usunięcia");
 });
 
 // --- F4: tarcza stanu szyfrowania (dg renderShield L3808) ------------------

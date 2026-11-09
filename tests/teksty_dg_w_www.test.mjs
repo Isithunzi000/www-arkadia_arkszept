@@ -45,6 +45,25 @@ function extractLiterals(src) {
 
 const literals = extractLiterals(DG);
 
+// Repo testow moze jeszcze zawierac silnik 4.0.28. Te literaly sa sprzeczne
+// z norma transportu i dg 4.1.1: nigdy nie wolno dopuscic ich do WWW, ale
+// starszy wzorzec nie moze wymuszac ich obecnosci. Aktualne odpowiedniki
+// ("wyslano" / "nie wyslano") wymusza takze tests/teksty_ui_1_1.test.mjs.
+const OBSOLETE_TRANSPORT_LITERALS = new Set([
+  "(niedostarczono)",
+  " — dostarczono do serwera",
+  "Usunięto u rozmówcy — dostarczono do serwera",
+  "Wysłano żądanie wyczyszczenia — dostarczono do serwera",
+  "Żądanie dostarczone do serwera",
+  " (brak potwierdzenia z serwera)",
+  "Wysłano żądanie wyczyszczenia (brak potwierdzenia z serwera)",
+  " — porównaj kod bezpieczeństwa (brak potwierdzenia z serwera)",
+  "Żądanie wysłane (brak potwierdzenia z serwera)",
+  "Wysyłanie oferty parowania…",
+  "Wysyłanie akceptacji parowania…",
+  "Wysyłanie odrzucenia oferty…",
+]);
+
 // ---------------------------------------------------------------------------
 // ALLOWLIST — legalne braki w www, wyacznie KONSTRUKCJA klienta:
 // "Enter wysyła" — instrukcja binda kompozera dg (www nie renderuje jej
@@ -63,11 +82,17 @@ test("W25: guard odwrotnny wyciaga litery UI z dg", () => {
   assert.ok(literals.length > 70, "ekstraktor powinien znalezc >70 literalow, znalazl " + literals.length);
 });
 
-test("W25: kazdy literal UI dg istnieje w www (minus allowlista)", () => {
+test("W25: kazdy aktualny literal UI dg istnieje w www (minus allowlista)", () => {
   const allowed = new Set(ALLOWLIST.map((a) => a.lit));
-  const missing = literals.filter((l) => !allowed.has(l) && !WWW.includes(l));
+  const missing = literals.filter((l) =>
+    !allowed.has(l) && !OBSOLETE_TRANSPORT_LITERALS.has(l) && !WWW.includes(l));
   assert.deepEqual(missing, [],
     "litery dg nieobecne w www: " + JSON.stringify(missing));
+});
+
+test("3.5: przestarzale literaly transportu nigdy nie wystepuja w www", () => {
+  const stale = [...OBSOLETE_TRANSPORT_LITERALS].filter((l) => WWW.includes(l));
+  assert.deepEqual(stale, [], "przestarzale litery transportu: " + JSON.stringify(stale));
 });
 
 test("W25: allowlista konstrukcyjna — wpisy udokumentowane", () => {

@@ -143,14 +143,14 @@ test("W28 SVG: meta wiadomości lock-closed/telepathy + placeholder TTL bańki (
   // render ikon meta testujemy przez wpisy w historii (ścieżka wire'owa
   // ma własne testy; tu audytowany jest wyłącznie glif renderu)
   const c = A.logic.getContact("Boria");
-  c.history.push({ ts: 1, dir: "out", text: "czesc", plain: false, status: "delivered" });
+  c.history.push({ ts: 1, dir: "out", text: "czesc", plain: false, status: "wyslano" });
   panel.handleEvent("history", { name: "Boria" });
   await tick();
   const chans = $$(root, ".msg-chan");
   assert.ok(chans.length > 0, "znacznik kanału w meta");
   assert.ok(chans.every(hasIc), "lock-closed = SVG (dg L3365)");
   // telepatia -> ikona telepathy (dg L3374)
-  c.history.push({ ts: 2, dir: "out", text: "tele", plain: false, bearer: "telepatia", status: "delivered" });
+  c.history.push({ ts: 2, dir: "out", text: "tele", plain: false, bearer: "telepatia", status: "wyslano" });
   panel.handleEvent("history", { name: "Boria" });
   await tick();
   assert.ok($$(root, ".msg-chan").some((el) => hasIc(el)), "telepatia = SVG w meta (dg L3374)");

@@ -75,7 +75,7 @@ const PANEL_SRC = readFileSync(
 test("W31.6: karta 1:1 dg — meta NAD trescia, tresc czysta, info z czasem", async () => {
   storeMap.clear();
   const { root } = await fixture([
-    { dir: "out", text: "hej-borio", ts: Date.now(), status: "delivered", counter: 3 },
+    { dir: "out", text: "hej-borio", ts: Date.now(), status: "wyslano", counter: 3 },
     { dir: "in", text: "czesc-adal", ts: Date.now() },
     { dir: "info", text: "Cos poszlo nie tak", kind: "error", ts: Date.now() },
   ]);
@@ -101,7 +101,7 @@ test("W31.6: karta 1:1 dg — meta NAD trescia, tresc czysta, info z czasem", as
 test("W31.6: countdown i del w META (dg L3418/L3428), nie w tresci", async () => {
   storeMap.clear();
   const { root } = await fixture([
-    { dir: "out", text: "mc-count", ts: Date.now(), status: "delivered", counter: 7,
+    { dir: "out", text: "mc-count", ts: Date.now(), status: "wyslano", counter: 7,
       expiresAt: Date.now() + 30_000 },
   ]);
   const row = $(root, ".hist .row");
@@ -114,7 +114,7 @@ test("W31.6: countdown i del w META (dg L3418/L3428), nie w tresci", async () =>
 test("W31.6: confirm kasowania ZAMIAST tresci (dg L3493-3540)", async () => {
   storeMap.clear();
   const { dom, root } = await fixture([
-    { dir: "out", text: "do-kasacji", ts: Date.now(), status: "delivered", counter: 7 },
+    { dir: "out", text: "do-kasacji", ts: Date.now(), status: "wyslano", counter: 7 },
   ]);
   const row = $(root, ".hist .row");
   row.querySelector(".msg-del").dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));

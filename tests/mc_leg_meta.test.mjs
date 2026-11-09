@@ -38,5 +38,5 @@ test('C1: noga multicastu dostaje counter ramki po seal', () => {
 
 test('C1: nogi inicjowane z polami meta (status pending, deleted domyślnie)', () => {
   assert.ok(SRC.includes('deleted'), 'pole deleted używane (C2)');
-  assert.ok(SRC.includes('mcDelLegDelivered'), 'brak obsługi echa mc-del-leg');
+  assert.ok(SRC.includes('mcDelLegSent'), 'brak lokalnego wyniku mc-del-leg po transporcie');
 });

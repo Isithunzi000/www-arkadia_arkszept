@@ -112,12 +112,12 @@ async function setupThree(optsA = {}) {
   const pairOne = async (peer, other, gen) => {
     await A.logic.pair(peer);
     const offer = payloadOf(A.sent[A.sent.length - 1]);
-    A.logic.onLine("Szepczesz do " + peer + ": " + offer);
+    A.logic.onLine("Szepczesz do " + A.logic.getContact(peer).dative + ": " + offer);
     other.logic.onLine("Adal szepcze do ciebie: " + offer);
     await tick();
     await other.logic.accept("Adal");
     const acc = payloadOf(other.sent[other.sent.length - 1]);
-    other.logic.onLine("Szepczesz do Adal: " + acc);
+    other.logic.onLine("Szepczesz do " + other.logic.getContact("Adal").dative + ": " + acc);
     A.logic.onLine(gen + " szepcze do ciebie: " + acc);
     await tick();
   };
@@ -191,7 +191,7 @@ test("W5.1: Anuluj -> zero komend, status anulowano, brak wpisu", async () => {
   assert.match(lastStatus(A.statuses), /anulowana/);
 });
 
-test("W5.1: E2E solo — wpis z voice{codecId,durationMs,caption,bitstream}, peer dekoduje, echo -> delivered", async () => {
+test("W5.1: E2E solo — wpis z voice{codecId,durationMs,caption,bitstream}, peer dekoduje, transport -> wyslano", async () => {
   const { A, B } = await setupThree();
   await A.logic.startVoice("Boria", ["Boria"]);
   await A.logic.finishVoice();
@@ -202,10 +202,10 @@ test("W5.1: E2E solo — wpis z voice{codecId,durationMs,caption,bitstream}, pee
   assert.equal(A.sent.length, sentBefore + 1, "jedna ramka szeptem");
   assert.match(A.sent[A.sent.length - 1], /^szepnij borii /i);
   const wire = payloadOf(A.sent[A.sent.length - 1]);
-  // wpis własny z pełnym voice (pending na starcie nogi)
+  // wpis własny z pełnym voice; wynik powstaje po lokalnym transporcie
   const entry = A.logic.getContact("Boria").history.at(-1);
   assert.equal(entry.dir, "out");
-  assert.equal(entry.status, "pending");
+  assert.equal(entry.status, "wyslano");
   assert.match(entry.text, /wiadomość głosowa \(1,5 s\) — atakujemy/);
   assert.equal(entry.voice.codecId, 0);
   assert.equal(entry.voice.durationMs, 1500);
@@ -219,11 +219,11 @@ test("W5.1: E2E solo — wpis z voice{codecId,durationMs,caption,bitstream}, pee
   assert.equal(bEntry.voice.codecId, 0);
   assert.equal(bEntry.voice.caption, "atakujemy");
   assert.match(bEntry.text, /wiadomość głosowa \(1,5 s\) — atakujemy/);
-  // echo -> delivered
-  A.logic.onLine("Szepczesz do Boria: " + wire);
   const res = await p;
+  // Echo jest wyłącznie techniczne i nie zmienia wyniku.
+  A.logic.onLine("Szepczesz do " + A.logic.getContact("Boria").dative + ": " + wire);
   assert.equal(res.ok, true);
-  assert.equal(A.logic.getContact("Boria").history.at(-1).status, "delivered");
+  assert.equal(A.logic.getContact("Boria").history.at(-1).status, "wyslano");
 });
 
 test("W5.1: multicast 2 odbiorcow — nogi szeregowe, agregat, jeden dymek z recipients, forceBearer szept", async () => {
@@ -234,22 +234,17 @@ test("W5.1: multicast 2 odbiorcow — nogi szeregowe, agregat, jeden dymek z rec
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
   await tick();
   await tick();
-  assert.equal(A.sent.length, sentBefore + 1, "szeregowo: najpierw tylko 1. noga");
-  assert.match(A.sent[A.sent.length - 1], /^szepnij borii /i);
+  assert.equal(A.sent.length, sentBefore + 2, "obie nogi przekazane transportowi bez oczekiwania na echo");
+  assert.match(A.sent[A.sent.length - 2], /^szepnij borii /i);
+  assert.match(A.sent[A.sent.length - 1], /^szepnij celii /i);
   const entry = A.logic.getContact("Boria").history.at(-1);
   assert.equal(entry.recipients.length, 2);
   assert.equal(entry.bearer, "szept");
-  assert.equal(entry.status, "pending");
-  // echo 1. nogi -> dopiero wylatuje 2.
-  A.logic.onLine("Szepczesz do Boria: " + payloadOf(A.sent[A.sent.length - 1]));
-  await tick();
-  assert.equal(A.sent.length, sentBefore + 2, "2. noga po echu 1.");
-  assert.match(A.sent[A.sent.length - 1], /^szepnij celii /i);
-  // dostawa obu nóg -> delivered na agregacie
-  A.logic.onLine("Szepczesz do Celia: " + payloadOf(A.sent[A.sent.length - 1]));
+  assert.equal(entry.status, "wyslano");
+  assert.deepEqual(entry.recipients.map((leg) => leg.status), ["wyslano", "wyslano"]);
   const res = await p;
   assert.equal(res.ok, true);
-  assert.equal(A.logic.getContact("Boria").history.at(-1).status, "delivered");
+  assert.equal(A.logic.getContact("Boria").history.at(-1).status, "wyslano");
   // B i C faktycznie dostają głosówkę
   B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(A.sent[A.sent.length - 2]));
   C.logic.onLine("Adal szepcze do ciebie: " + payloadOf(A.sent[A.sent.length - 1]));
@@ -274,11 +269,9 @@ test("W5.1: rozjazd kodekow — bit5=1 dostaje Opus-diet (6), bit5=0 dostaje Cod
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
   await tick();
   await tick();
-  assert.equal(A.sent.length, sentBefore + 1, "szeregowo: 1. noga = Boria (diet)");
-  A.logic.onLine("Szepczesz do Boria: " + payloadOf(A.sent[A.sent.length - 1]));
-  await tick();
-  assert.equal(A.sent.length, sentBefore + 2, "2. noga = Celia (Codec2) po echu");
-  A.logic.onLine("Szepczesz do Celia: " + payloadOf(A.sent[A.sent.length - 1]));
+  assert.equal(A.sent.length, sentBefore + 2, "obie nogi: Boria (diet), potem Celia (Codec2)");
+  assert.match(A.sent[A.sent.length - 2], /^szepnij borii /i);
+  assert.match(A.sent[A.sent.length - 1], /^szepnij celii /i);
   const res = await p;
   assert.equal(res.ok, true);
   const entry = A.logic.getContact("Boria").history.at(-1);
@@ -295,7 +288,6 @@ test("W5.1: peer bez caps bit0 pomijany z powodem (spec 16.4)", async () => {
   const sentBefore = A.sent.length;
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
   await tick();
-  A.logic.onLine("Szepczesz do Boria: " + payloadOf(A.sent[A.sent.length - 1]));
   const res = await p;
   assert.equal(res.ok, true);
   assert.deepEqual(res.skipped.map((s) => [s.name, s.reason]), [["Celia", "starsza wersja — brak głosu (VoS)"]]);
@@ -321,9 +313,6 @@ test("W5.1: cap diety solo 8,72 s — wysyłka multi dozwolona po capie, cooldow
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
   await tick();
   assert.ok(A.sent.length > sentBefore, "ramki lecą — brak odmowy");
-  A.logic.onLine("Szepczesz do Boria: " + payloadOf(A.sent[A.sent.length - 1]));
-  await tick();
-  A.logic.onLine("Szepczesz do Celia: " + payloadOf(A.sent[A.sent.length - 1]));
   const res = await p;
   assert.equal(res.ok, true);
   assert.ok(A.logic.voiceCooldownLeft() > 0, "cooldown po wysyłce");
@@ -336,14 +325,11 @@ test("W5.1: cooldown 120 s po PIERWSZEJ udanej nodze, .src='mic' w LS (V6)", asy
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
   await tick();
   await tick();
-  // po pierwszej nodze (echo Boria) cooldown już ustawiony, druga noga jeszcze w locie
-  A.logic.onLine("Szepczesz do Boria: " + payloadOf(A.sent[A.sent.length - 1]));
-  await tick();
+  // Cooldown startuje po pierwszej nodze przekazanej transportowi, bez echa.
   assert.ok(A.logic.voiceCooldownLeft() > 0, "cooldown liczony od pierwszej udanej nogi");
   assert.equal(A.storage.get("arkszept.v3.vos.cooldown.src"), "mic");
-  A.logic.onLine("Szepczesz do Celia: " + payloadOf(A.sent[A.sent.length - 1]));
   await p;
-  assert.equal(A.logic.getContact("Boria").history.at(-1).status, "delivered");
+  assert.equal(A.logic.getContact("Boria").history.at(-1).status, "wyslano");
 });
 
 test("W5.1: noga z brakiem form — leg failed 'zla forma', cooldown i tak startuje", async () => {
@@ -354,13 +340,12 @@ test("W5.1: noga z brakiem form — leg failed 'zla forma', cooldown i tak start
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
   await tick();
   await tick();
-  A.logic.onLine("Szepczesz do Boria: " + payloadOf(A.sent[A.sent.length - 1]));
   const res = await p;
   assert.equal(res.ok, false);
   assert.deepEqual(res.failed.map((f) => [f.name, f.reason]), [["Celia", "zła forma"]]);
   assert.ok(A.logic.voiceCooldownLeft() > 0, "pierwsza noga (Boria) przeszła -> cooldown");
   const entry = A.logic.getContact("Boria").history.at(-1);
-  assert.equal(entry.recipients.find((l) => l.name === "Celia").status, "failed");
+  assert.equal(entry.recipients.find((l) => l.name === "Celia").status, "nie-wyslano");
 });
 
 test("W5.1: tor plikowy — FAKEAUD dekoduje, cap duo diety tnie do 6,32 s z notka cut", async () => {
@@ -380,9 +365,6 @@ test("W5.1: tor plikowy — FAKEAUD dekoduje, cap duo diety tnie do 6,32 s z not
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
   await tick();
   await tick();
-  A.logic.onLine("Szepczesz do Boria: " + payloadOf(A.sent[A.sent.length - 1]));
-  await tick();
-  A.logic.onLine("Szepczesz do Celia: " + payloadOf(A.sent[A.sent.length - 1]));
   const res = await p;
   assert.equal(res.ok, true);
   assert.equal(A.storage.get("arkszept.v3.vos.cooldown.src"), "file");
@@ -415,10 +397,9 @@ test("W5.1: solo telepatia — noga capowana do 2 linii budzetu, ramka leci pomy
   B.logic.onLine("W twoim umysle rozbrzmiewa glos Adal: " + payloadOf(A.sent[A.sent.length - 1]));
   await tick();
   assert.equal(B.logic.getContact("Adal").history.at(-1).voice.codecId, 0);
-  A.logic.onLine("Myslisz do Borii: " + payloadOf(A.sent[A.sent.length - 1]));
   const res = await p;
   assert.equal(res.ok, true);
-  assert.equal(A.logic.getContact("Boria").history.at(-1).status, "delivered");
+  assert.equal(A.logic.getContact("Boria").history.at(-1).status, "wyslano");
 });
 
 test("W5.1: encryptOut OFF — nagrywanie i plik odmowione; wysylka pomija z powodem", async () => {
@@ -437,7 +418,6 @@ test("W5.1: encryptOut OFF — nagrywanie i plik odmowione; wysylka pomija z pow
   await A.logic.finishVoice();
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
   await tick();
-  A.logic.onLine("Szepczesz do Boria: " + payloadOf(A.sent[A.sent.length - 1]));
   const res = await p;
   assert.equal(res.ok, true);
   assert.deepEqual(res.skipped.map((s) => [s.name, s.reason]), [["Celia", "szyfrowanie wyłączone (kontakt)"]]);

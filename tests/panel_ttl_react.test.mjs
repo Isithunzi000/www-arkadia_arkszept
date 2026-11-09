@@ -53,12 +53,12 @@ async function makePaired() {
   await B.logic.addContact("Adal", "adala", "adalowa");
   await A.logic.pair("Boria");
   const offer = payloadOf(A.sent[A.sent.length - 1]);
-  A.logic.onLine("Szepczesz do Boria: " + offer);
+  A.logic.onLine("Szepczesz do " + A.logic.getContact("Boria").dative + ": " + offer);
   B.logic.onLine("Adal szepcze do ciebie: " + offer);
   await tick();
   await B.logic.accept("Adal");
   const acc = payloadOf(B.sent[B.sent.length - 1]);
-  B.logic.onLine("Szepczesz do Adal: " + acc);
+  B.logic.onLine("Szepczesz do " + B.logic.getContact("Adal").dative + ": " + acc);
   A.logic.onLine("Boria szepcze do ciebie: " + acc);
   await tick();
   return { A, B };
@@ -205,7 +205,7 @@ test("W7.2/U7a: canReact bramkuje przycisk — encryptOut OFF, wpis bez counter,
 test("W7.2/F10: akcja kasowania — tylko własne szyfrowane, potwierdzenie inline, 'Usuń u siebie' bez drutu", async () => {
   const { B, ui } = await makePaired().then(async ({ A, B }) => {
     await B.logic.sendText("Adal", "do skasowania lokalnie");
-    B.logic.onLine("Szepczesz do adalowa: " + payloadOf(B.sent[B.sent.length - 1]));
+    B.logic.onLine("Szepczesz do adala: " + payloadOf(B.sent[B.sent.length - 1]));
     await tick();
     return { A, B, ui: makePanel(B) };
   });
@@ -247,10 +247,10 @@ test("W7.2/F10: akcja kasowania — tylko własne szyfrowane, potwierdzenie inli
   );
 });
 
-test("W7.2/F10: 'Usuń u obu stron' — ramka DELETE na drut, wpis znika dopiero na echu", async () => {
+test("W7.2/F10: 'Usuń u obu stron' — ramka DELETE na drut, wpis znika po pomyślnym transporcie", async () => {
   const { A, B, ui } = await makePaired().then(async ({ A, B }) => {
     await B.logic.sendText("Adal", "kasujemy u obu");
-    B.logic.onLine("Szepczesz do adalowa: " + payloadOf(B.sent[B.sent.length - 1]));
+    B.logic.onLine("Szepczesz do adala: " + payloadOf(B.sent[B.sent.length - 1]));
     await tick();
     return { A, B, ui: makePanel(B) };
   });
@@ -263,15 +263,15 @@ test("W7.2/F10: 'Usuń u obu stron' — ramka DELETE na drut, wpis znika dopiero
   await tick(); await tick();
   assert.equal(B.sent.length, sentBefore + 1, "ramka DELETE na drut");
   assert.ok(
-    B.logic.getContact("Adal").history.some((e) => e.text === "kasujemy u obu"),
-    "wpis NIE znika optymistycznie przed echem (fala D)"
+    !B.logic.getContact("Adal").history.some((e) => e.text === "kasujemy u obu"),
+    "wpis zniknął po przekazaniu DELETE transportowi, bez echa"
   );
-  // echo serwera -> dopiero teraz kasujemy lokalnie
-  B.logic.onLine("Szepczesz do adalowa: " + payloadOf(B.sent[B.sent.length - 1]));
+  // Techniczne echo nie przywraca wpisu ani nie zmienia wyniku operacji.
+  B.logic.onLine("Szepczesz do adala: " + payloadOf(B.sent[B.sent.length - 1]));
   await tick(); await tick();
   assert.ok(
     !B.logic.getContact("Adal").history.some((e) => e.text === "kasujemy u obu"),
-    "wpis zniknął po echu"
+    "echo nie zmienia lokalnego wyniku"
   );
   // A po stronie odbiorcy: nagrobek (pinezka test_dispatch_delete_branch_and_tombstone)
   // (ramka DELETE dostarczona do A powyżej przez ten sam ładunek — osobno:
@@ -282,7 +282,7 @@ test("W7.2/F10: DELETE u odbiorcy — tombstone 'Rozmówca usunął wiadomość'
   const { A, B } = await makePaired().then(async ({ A, B }) => {
     await B.logic.sendText("Adal", "zniknie u adala");
     const wire = payloadOf(B.sent[B.sent.length - 1]);
-    B.logic.onLine("Szepczesz do adalowa: " + wire);
+    B.logic.onLine("Szepczesz do adala: " + wire);
     A.logic.onLine("Boria szepcze do ciebie: " + wire);
     await tick();
     return { A, B };
@@ -295,7 +295,7 @@ test("W7.2/F10: DELETE u odbiorcy — tombstone 'Rozmówca usunął wiadomość'
   const delFrame = payloadOf(B.sent[B.sent.length - 1]);
   assert.equal(B.sent.length, sentBefore + 1, "ramka DELETE wysłana");
   A.logic.onLine("Boria szepcze do ciebie: " + delFrame);
-  B.logic.onLine("Szepczesz do adalowa: " + delFrame);
+  B.logic.onLine("Szepczesz do adala: " + delFrame);
   await p;
   await tick();
   const tomb = A.logic.getContact("Boria").history.filter((e) => e.dir === "info").pop();

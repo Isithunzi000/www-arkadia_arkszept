@@ -2464,12 +2464,12 @@ export function createArkszeptPanel(opts) {
     const head = doc.createElement("div");
     head.className = "mc-head";
     const parts = [];
-    const delivered = legs.filter((l) => l.status === "delivered").map((l) => l.name);
+    const sent = legs.filter((l) => l.status === "wyslano").map((l) => l.name);
     const pending = legs.filter((l) => l.status === "pending").map((l) => l.name);
-    const failedL = legs.filter((l) => l.status === "failed");
-    if (delivered.length) parts.push("✓ dostarczono: " + delivered.join(", "));
+    const unsent = legs.filter((l) => l.status === "nie-wyslano");
+    if (sent.length) parts.push("✓ wysłano: " + sent.join(", "));
     if (pending.length) parts.push("⏳ " + pending.join(", "));
-    if (failedL.length) parts.push("✗ " + failedL.map((l) => l.name).join(", "));
+    if (unsent.length) parts.push("✗ " + unsent.map((l) => l.name).join(", "));
     const sum = doc.createElement("span");
     sum.className = "mc-sum";
     sum.textContent = parts.join("  ·  ");
@@ -2490,12 +2490,12 @@ export function createArkszeptPanel(opts) {
       for (const l of legs) {
         const lrow = doc.createElement("div");
         lrow.className = "mc-leg";
-        const icon = l.status === "delivered" ? "✓" : l.status === "pending" ? "⏳" : "✗";
+        const icon = l.status === "wyslano" ? "✓" : l.status === "pending" ? "⏳" : "✗";
         lrow.textContent =
           icon + " " + l.name + (l.plain ? " (jawnie)" : "") +
-          (l.deleted ? " — usunięto u odbiorcy" : l.reason ? " — " + l.reason : "");
+          (l.deleted ? " — wysłano żądanie usunięcia" : l.reason ? " — " + l.reason : "");
         // C2: zdalne kasowanie per noga (tylko dostarczona, nieusunięta)
-        if (l.status === "delivered" && !l.deleted) {
+        if (l.status === "wyslano" && !l.deleted) {
           const del = doc.createElement("button");
           del.type = "button";
           del.className = "leg-del";
@@ -2701,12 +2701,11 @@ export function createArkszeptPanel(opts) {
         dir.textContent = c.name;
         meta.appendChild(dir);
       }
-      // W26 1:1 dg L3391-3394: marker failed jako osobny span BEZ spacji
-      // (stary www doklejal " (niedostarczono)" do czasu — rozjazd)
-      if (e.dir === "out" && e.status === "failed") {
+      // Lokalny wynik transportu, bez twierdzenia o odbiorze przez rozmowce.
+      if (e.dir === "out" && e.status === "nie-wyslano") {
         const mark = doc.createElement("span");
         mark.className = "msg-failed-mark";
-        mark.textContent = "(niedostarczono)";
+        mark.textContent = "(nie wysłano)";
         meta.appendChild(mark);
       }
       // W25-F6b 1:1 dg L3402-3408: znacznik (jawnie) przy wpisach jawnych

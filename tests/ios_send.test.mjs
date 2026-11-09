@@ -73,12 +73,12 @@ async function setupPair(optsA = {}) {
   await B.logic.addContact("Adal", "adala", "adalowa");
   await A.logic.pair("Boria");
   const offer = payloadOf(A.sent[A.sent.length - 1]);
-  A.logic.onLine("Szepczesz do Boria: " + offer);
+  A.logic.onLine("Szepczesz do " + A.logic.getContact("Boria").dative + ": " + offer);
   B.logic.onLine("Adal szepcze do ciebie: " + offer);
   await tick();
   await B.logic.accept("Adal");
   const acc = payloadOf(B.sent[B.sent.length - 1]);
-  B.logic.onLine("Szepczesz do Adal: " + acc);
+  B.logic.onLine("Szepczesz do " + B.logic.getContact("Adal").dative + ": " + acc);
   A.logic.onLine("Boria szepcze do ciebie: " + acc);
   await tick();
   return { A, B, iosA, statuses: A.statuses };
@@ -86,7 +86,7 @@ async function setupPair(optsA = {}) {
 
 const JPG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
 
-test("W6.1: E2E — procesuj -> podglad AVIF (caps bit2), wyslij -> ramka IMAGE, echo -> delivered, cooldown start", async () => {
+test("W6.1: E2E — procesuj -> podglad AVIF (caps bit2), wyslij -> ramka IMAGE, transport -> wyslano, cooldown start", async () => {
   const { A, B, iosA } = await setupPair();
   const r = await A.logic.imageProcessFile("Boria", JPG, "foto.jpg");
   assert.equal(r.ok, true, "imageProcessFile ok");
@@ -110,10 +110,10 @@ test("W6.1: E2E — procesuj -> podglad AVIF (caps bit2), wyslij -> ramka IMAGE,
   assert.equal(A.sent.length, sentBefore + 1, "jedna ramka szeptem");
   assert.match(A.sent[A.sent.length - 1], /^szepnij borii /i);
   const wire = payloadOf(A.sent[A.sent.length - 1]);
-  // wpis własny z pełnym image{...} (pending na starcie nogi)
+  // wpis własny z pełnym image{...}; wynik powstaje po lokalnym transporcie
   const entry = A.logic.getContact("Boria").history.at(-1);
   assert.equal(entry.dir, "out");
-  assert.equal(entry.status, "pending");
+  assert.equal(entry.status, "wyslano");
   assert.match(entry.text, /obraz \(800×600\) — zachodnia brama/);
   assert.equal(entry.image.format, 3);
   assert.equal(entry.image.width, 800);
@@ -128,11 +128,11 @@ test("W6.1: E2E — procesuj -> podglad AVIF (caps bit2), wyslij -> ramka IMAGE,
   await tick();
   const bEntry = B.logic.getContact("Adal").history.at(-1);
   assert.match(bEntry.text, /obraz \(800×600\)/);
-  // echo -> delivered + cooldown F-7
-  A.logic.onLine("Szepczesz do Boria: " + wire);
   const res = await p;
+  // Techniczne echo nie jest warunkiem wyniku ani nie zmienia go na dostarczenie.
+  A.logic.onLine("Szepczesz do " + A.logic.getContact("Boria").dative + ": " + wire);
   assert.equal(res.ok, true);
-  assert.equal(A.logic.getContact("Boria").history.at(-1).status, "delivered");
+  assert.equal(A.logic.getContact("Boria").history.at(-1).status, "wyslano");
   assert.ok(A.logic.imageCooldownLeft() > 0, "cooldown po udanej nodze");
   assert.ok(Number(A.storage.get("arkszept.v3.ios.cooldown")) > 0, "cooldown persist w LS");
 });
@@ -255,7 +255,7 @@ test("W6.1: noga z brakiem form — failed, cooldown NIE startuje (F-7)", async 
   assert.deepEqual(res.failed.map((f) => [f.name, f.reason]), [["Boria", "zła forma"]]);
   assert.equal(A.logic.imageCooldownLeft(), 0, "jedyna noga failed -> bez cooldownu");
   assert.equal(A.storage.has("arkszept.v3.ios.cooldown"), false);
-  assert.equal(A.logic.getContact("Boria").history.filter((e) => e.dir === "out").at(-1).status, "failed");
+  assert.equal(A.logic.getContact("Boria").history.filter((e) => e.dir === "out").at(-1).status, "nie-wyslano");
 });
 
 test("W6.1: cooldown 120 s blokuje kolejny obraz; persist globalny", async () => {
@@ -268,19 +268,18 @@ test("W6.1: cooldown 120 s blokuje kolejny obraz; persist globalny", async () =>
   await B.logic.addContact("Adal", "adala", "adalowa");
   await A.logic.pair("Boria");
   const offer = payloadOf(A.sent[A.sent.length - 1]);
-  A.logic.onLine("Szepczesz do Boria: " + offer);
+  A.logic.onLine("Szepczesz do " + A.logic.getContact("Boria").dative + ": " + offer);
   B.logic.onLine("Adal szepcze do ciebie: " + offer);
   await tick();
   await B.logic.accept("Adal");
   const acc = payloadOf(B.sent[B.sent.length - 1]);
-  B.logic.onLine("Szepczesz do Adal: " + acc);
+  B.logic.onLine("Szepczesz do " + B.logic.getContact("Adal").dative + ": " + acc);
   A.logic.onLine("Boria szepcze do ciebie: " + acc);
   await tick();
   // wysyłka 1: udana, cooldown w shared LS (globalny, nie per postać)
   await A.logic.imageProcessFile("Boria", JPG, "a.png");
   const p1 = A.logic.sendImage("Boria");
   await tick();
-  A.logic.onLine("Szepczesz do Boria: " + payloadOf(A.sent[A.sent.length - 1]));
   assert.equal((await p1).ok, true);
   assert.ok(shared.has("arkszept.v3.ios.cooldown"));
   assert.ok(!shared.has("adal:arkszept.v3.ios.cooldown"), "klucz globalny bez charPrefix");

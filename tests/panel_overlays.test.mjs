@@ -95,7 +95,7 @@ test("picker odbiorców: nie zamyka się przed click kasowania multicastu", () =
   const ui = makeOverlayPanel();
   ui.contact.history.push({
     dir: "out", text: "grupa", ts: Date.now(), counter: 1,
-    recipients: [{ name: "Boria", status: "delivered" }],
+    recipients: [{ name: "Boria", status: "wyslano" }],
   });
   ui.panel.handleEvent("history", { name: "Boria" });
   click(ui.win, $(ui.root, ".do-btn"));

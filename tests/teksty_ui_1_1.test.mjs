@@ -32,9 +32,9 @@ const POPRAWKI = [
   {id: "W25-F2a", forbidden: null, required: '"Ta rozmowa nie jest jeszcze szyfrowana"'},
   {id: "W25-F2b", forbidden: null, required: '"Szyfrowane od Ciebie do rozmówcy — serwer gry nie widzi treści"'},
   // W25-F3: status multicast per noga (dg buildMcStatus L3566-3618)
-  {id: "W25-F3a", forbidden: null, required: '"✓ dostarczono: " + delivered.join(", ")'},
+  {id: "W25-F3a", forbidden: '"✓ dostarczono: "', required: '"✓ wysłano: " + sent.join(", ")'},
   {id: "W25-F3b", forbidden: '"Rozwiń statusy multicastu"', required: '"Rozwiń statusy per odbiorca"'},
-  {id: "W25-F3c", forbidden: null, required: '" — usunięto u odbiorcy"'},
+  {id: "W25-F3c", forbidden: '" — usunięto u odbiorcy"', required: '" — wysłano żądanie usunięcia"'},
   {id: "W25-F3d", forbidden: null, required: 'mc-toggle'},
   // W25-F4: tarcza stanu szyfrowania (dg renderShield L3813-3824)
   {id: "W25-F4a", forbidden: null, required: '"Szyfrowanie wyłączone — wiadomości wychodzą jawnie"'},
@@ -98,7 +98,8 @@ const POPRAWKI = [
   // żyje w bloku pendingMenuConfirm (zmienna no), nie w starym wipeConfirm
   {id: "P3", forbidden: 'back.setAttribute("data-action", "wipe-cancel");\n        back.textContent = "Anuluj"', required: 'no.textContent = "Nie"'},
   // P4-P6: meta wiersza historii (dg renderHistory L3388-3414)
-  {id: "P4", forbidden: '" ✗ niedoręczono"', required: '"(niedostarczono)"'},
+  {id: "P4", forbidden: '"(niedostarczono)"', required: '"(nie wysłano)"'},
+  {id: "P4-legacy", forbidden: '" ✗ niedoręczono"', required: null},
   {id: "P5", forbidden: 'm += " ✓"', required: 'del.title = "Usuń wiadomość"'},
   {id: "P6", forbidden: '" ⏳ " + e.ttlSec + "s"', required: '"zniknie za "'},
   // P7: kasowanie per noga (dg L3604)
@@ -157,12 +158,12 @@ const POPRAWKI = [
     required: 'doc.createTextNode(" Enter wysyła")'},
   // C: title "Potwierdź akcję" na Tak menu wipe (dg renderMenu L4164)
   {id: "W26C", forbidden: null, required: 'yes.title = "Potwierdź akcję"'},
-  // E: status multicast "Niedoręczono do X" (dg L6183/6565/7375); www miało
-  //    odchylenie "Niedoręczono: X" (dwukropek zamiast "do")
+  // E: lokalny błąd multicastu "Nie wysłano do X" (dg 4.1.1), bez modelu dostarczenia.
   {id: "W26E", forbidden: '"Niedoręczono: "',
-    required: 'parts.push("Niedoręczono do " + failed.map'},
+    required: 'parts.push("Nie wysłano do " + failed.map'},
+  {id: "W26E2", forbidden: '"Niedoręczono do "', required: null},
   // F: sukces multicast = czysty pasek statusu (dg L6183-6184), potwierdzenie
-  //    = mcStatus "✓ dostarczono:" w historii (dg L3575); www dopisywał
+  //    = mcStatus "✓ wysłano:" w historii (dg 4.1.1); www dopisywał
   //    własny "Wysłano do: ..." — odchylenie wyrównane
   {id: "W26F", forbidden: '"Wysłano do: " + targets.map', required: null},
   // G: menu ⋮ — sekcja sparowana 1:1 dg renderMenu L4190-4240: "Zweryfikuj"

@@ -53,8 +53,8 @@ async function panelWithHistory(entry) {
 // --- znaczniki kierunku w meta (dg renderHistory L3383-3400) --------------
 test("W26: multicast-out = znacznik 'Ty' w meta po ikonach kanalu 1:1 dg L3383-3390", async () => {
   const { meta } = await panelWithHistory({
-    dir: "out", text: "mc-w26", ts: Date.now(), status: "delivered", counter: 7,
-    recipients: [{ name: "Boria", status: "delivered", counter: 7 }],
+    dir: "out", text: "mc-w26", ts: Date.now(), status: "wyslano", counter: 7,
+    recipients: [{ name: "Boria", status: "wyslano", counter: 7 }],
   });
   assert.ok(meta, "meta istnieje");
   // W28: glif kanału = SVG (brak tekstu) — textContent to czas+Ty
@@ -78,24 +78,24 @@ test("W26: wpis przychodzacy = imie nadawcy w meta 1:1 dg L3394-3399", async () 
   assert.equal(dir.textContent, "Boria", "imie nadawcy 1:1 dg (c.name)");
 });
 
-test("W26: '(niedostarczono)' = osobny span BEZ spacji 1:1 dg L3391-3394", async () => {
+test("W26: '(nie wysłano)' = osobny span BEZ spacji 1:1 dg 4.1.1", async () => {
   const { meta } = await panelWithHistory({
-    dir: "out", text: "fail-w26", ts: Date.now(), status: "failed", counter: 5,
+    dir: "out", text: "fail-w26", ts: Date.now(), status: "nie-wyslano", counter: 5,
   });
   // W31 (D5-B): del × zyje w meta (dg L3440) — wpis z counterem ma × na koncu
-  assert.match(meta.textContent, /^\d{2}:\d{2}\(niedostarczono\)×$/,
-    "brak spacji przed markiem + del w meta (stary www: 'czas (niedostarczono)' z spacja)");
+  assert.match(meta.textContent, /^\d{2}:\d{2}\(nie wysłano\)×$/,
+    "brak spacji przed markiem + del w meta; brak twierdzenia o dostarczeniu");
   assert.ok(meta.querySelector(".msg-chan svg.arkszept-ic"), "klodka = SVG przed markiem (W28)");
 });
 
 test("W26: multicast-out failed = Ty przed markiem, kolejnosc 1:1 dg", async () => {
   const { meta } = await panelWithHistory({
-    dir: "out", text: "mc-fail", ts: Date.now(), status: "failed", counter: 9,
-    recipients: [{ name: "Boria", status: "failed", reason: "offline" }],
+    dir: "out", text: "mc-fail", ts: Date.now(), status: "nie-wyslano", counter: 9,
+    recipients: [{ name: "Boria", status: "nie-wyslano", reason: "offline" }],
   });
   // W31 (D5-B): del × zyje w meta (dg L3440) — kolejnosc konczy ×
-  assert.match(meta.textContent, /^\d{2}:\d{2}Ty\(niedostarczono\)×$/,
-    "dg: kanal -> Ty -> (niedostarczono) -> del");
+  assert.match(meta.textContent, /^\d{2}:\d{2}Ty\(nie wysłano\)×$/,
+    "dg: kanal -> Ty -> (nie wysłano) -> del");
   assert.ok(meta.querySelector(".msg-chan svg.arkszept-ic"), "klodka = SVG przed Ty (W28)");
 });
 

@@ -1,10 +1,9 @@
-// Fala W10 (rp 4.0.9/2): deterministyczne parowanie — sukces oferty/
-// akceptacji dopiero na echo serwera (onDelivered), rollback maszyny po
-// błędzie gry w trakcie await ("Szepnij komu co?" = brak celu na lokacji).
-// Stary kod wstawiał "Wysłano ofertę parowania" optymistycznie — kłamał
-// przy braku celu, bo gra oddaje błąd asynchronicznie, w trakcie await.
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
+// Deterministyczne parowanie: lokalny sukces oferty, akceptacji i odrzucenia
+// powstaje po przekazaniu ramki transportowi. Echo jest techniczne, a jego
+// timeout nie zmienia wyniku. Rozpoznany błąd gry w trakcie wysyłki nadal
+// zatrzymuje sukces i wykonuje właściwy dla operacji rollback.
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { createArkszeptLogic } from "../src/arkadia_arkszept/arkszept_logic.js";
 
 function makeLogic(charName, opts) {
@@ -12,12 +11,10 @@ function makeLogic(charName, opts) {
   const sent = [];
   const printed = [];
   const timers = [];
-  let logic = null;
   const logicRef = { current: null };
-  logic = createArkszeptLogic({
+  const logic = createArkszeptLogic({
     sendCommand: async (cmd) => {
       sent.push(cmd);
-      // błąd gry dostarczany W TRAKCIE await sendFrameLines (mid-flight)
       if (opts && opts.gameErrorOnSend && logicRef.current) {
         logicRef.current.onLine("Szepnij komu co?");
       }
@@ -40,6 +37,10 @@ function makeLogic(charName, opts) {
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
 const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
+const fireTimers = (timers) => {
+  const pending = timers.filter((t) => !t.dead);
+  for (const t of pending) { t.dead = true; t.cb(); }
+};
 
 async function makeOffered() {
   const A = makeLogic("adal");
@@ -47,181 +48,133 @@ async function makeOffered() {
   await tick();
   await A.logic.addContact("Boria", "borii", "borii");
   await B.logic.addContact("Adal", "adala", "adali");
-  const r = await A.logic.pair("Boria");
-  assert.equal(r.ok, true);
+  const result = await A.logic.pair("Boria");
+  assert.equal(result.ok, true);
   const offerCmd = A.sent[A.sent.length - 1];
   B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(offerCmd));
-  await tick();
-  B.logic.onLine("Szepczesz do Adala: " + payloadOf(offerCmd));
   await tick();
   return { A, B, offerCmd };
 }
 
-test("W10: sukces oferty dopiero na echo — przed echem brak wpisu", async () => {
+test("oferta: wpis i komunikat powstają po transporcie, echo niczego nie dubluje", async () => {
   const A = makeLogic("adal");
   await tick();
   await A.logic.addContact("Boria", "borii", "borii");
-  const r = await A.logic.pair("Boria");
-  assert.equal(r.ok, true);
-  const hist = A.logic.getContact("Boria").history;
-  assert.ok(
-    !hist.some((e) => e.text && e.text.indexOf("Wysłano ofertę parowania") !== -1),
-    "przed echem serwera nie ma byc wpisu o wyslaniu (sukces = echo)"
-  );
+  const result = await A.logic.pair("Boria");
+  assert.equal(result.ok, true);
+
+  const history = A.logic.getContact("Boria").history;
+  assert.ok(history.some((e) => e.text === "Wysłano ofertę parowania dla Boria"));
+  assert.ok(A.printed.some((t) => t.includes("Wysłano zaproszenie do tajemniczej rozmowy dla Boria")));
+  const historyLength = history.length;
   const offerCmd = A.sent[A.sent.length - 1];
-  A.logic.onLine("Szepczesz do Borii: " + payloadOf(offerCmd));
+  assert.equal(A.logic.onLine("Szepczesz do borii: " + payloadOf(offerCmd)).action, "mask");
   await tick();
-  const hist2 = A.logic.getContact("Boria").history;
-  assert.ok(
-    hist2.some((e) => e.text && e.text.indexOf("Wysłano ofertę parowania dla Boria") !== -1),
-    "po echo wpis 'Wysłano ofertę parowania dla Boria'"
-  );
-  assert.ok(
-    A.printed.some((t) => t.indexOf("Wysłano zaproszenie do tajemniczej rozmowy dla Boria") !== -1),
-    "print w oknie gry dopiero po echo (B5)"
-  );
+  assert.equal(history.length, historyLength, "techniczne echo nie dodaje drugiego wpisu");
 });
 
-test("W10: blad gry w trakcie await oferty — rollback, zero klamliwego sukcesu", async () => {
+test("oferta: błąd gry w trakcie await cofa oczekiwanie i nie pokazuje sukcesu", async () => {
   const A = makeLogic("adal", { gameErrorOnSend: true });
   await tick();
   await A.logic.addContact("Boria", "borii", "borii");
-  const r = await A.logic.pair("Boria");
-  assert.equal(r.ok, false, "pair ma zwrocic porazke po bledzie gry");
-  const m = A.logic.getContact("Boria").machine;
-  assert.equal(m.state, "niesparowany", "maszyna cofnieta z oczekuje (clickPairFailed)");
-  assert.equal(m.pendingCount, 0);
-  const hist = A.logic.getContact("Boria").history;
-  assert.ok(
-    !hist.some((e) => e.text && e.text.indexOf("Wysłano ofertę parowania") !== -1),
-    "zero optymistycznego sukcesu"
-  );
-  assert.ok(
-    hist.some((e) => e.text && e.text.indexOf("Oferta parowania nie dotarła do Boria") !== -1),
-    "wpis o niedoręczeniu oferty"
-  );
+  const result = await A.logic.pair("Boria");
+  assert.equal(result.ok, false);
+  const machine = A.logic.getContact("Boria").machine;
+  assert.equal(machine.state, "niesparowany");
+  assert.equal(machine.pendingCount, 0);
+  const history = A.logic.getContact("Boria").history;
+  assert.ok(!history.some((e) => e.text && e.text.includes("Wysłano ofertę parowania")));
+  assert.ok(history.some((e) => e.text && e.text.includes("Oferta parowania nie dotarła do Boria")));
 });
 
-test("W10: akceptacja — blad gry w trakcie await: bez rollbacku rekey, wpis z 'Sparuj'", async () => {
+test("akceptacja: wpis o sparowaniu powstaje po transporcie, bez oczekiwania na echo", async () => {
   const { B } = await makeOffered();
   const sentBefore = B.sent.length;
-  // mid-flight error u B podczas wysylki akceptacji
-  B.logicRef.current = B.logic;
-  const origSend = null;
-  // podmiana depa nie jest mozliwa po create — symulujemy przez nowa instancje?
-  // Nie: B juz istnieje. Dostarczamy blad recznie w trakcie — wystarczy
-  // sprawdzic sciezke posrednio: akceptacja bez bledu, potem scenariusz bledu.
-  const ra = await B.logic.accept("Adal");
-  assert.equal(ra.ok, true);
+  const result = await B.logic.accept("Adal");
+  assert.equal(result.ok, true);
   assert.equal(B.sent.length, sentBefore + 1);
-  // sukces akceptacji dopiero po echo:
+  const history = B.logic.getContact("Adal").history;
+  assert.ok(history.some((e) => e.text === "Sparowano z Adal — porównaj kod bezpieczeństwa"));
+
+  const historyLength = history.length;
   const acceptCmd = B.sent[B.sent.length - 1];
-  const histBeforeEcho = B.logic.getContact("Adal").history;
-  assert.ok(
-    !histBeforeEcho.some((e) => e.text && e.text.indexOf("Sparowano z Adal") !== -1),
-    "przed echem brak wpisu 'Sparowano z' — sukces dopiero na echo"
-  );
-  B.logic.onLine("Szepczesz do Adala: " + payloadOf(acceptCmd));
+  assert.equal(B.logic.onLine("Szepczesz do adali: " + payloadOf(acceptCmd)).action, "mask");
   await tick();
-  const histAfter = B.logic.getContact("Adal").history;
-  assert.ok(
-    histAfter.some((e) => e.text && e.text.indexOf("Sparowano z Adal — porównaj kod bezpieczeństwa") !== -1),
-    "po echo wpis 'Sparowano z Adal'"
-  );
+  assert.equal(history.length, historyLength);
 });
 
-test("W10: pairCtrlSendFailed — blad gry mid-flight przy akceptacji", async () => {
-  // dedykowana instancja z bledem gry podczas wysylki akceptacji
+test("akceptacja: błąd gry nie cofa lokalnego rekey i wskazuje ponowne sparowanie", async () => {
   const A = makeLogic("adal");
   const B = makeLogic("boria", { gameErrorOnSend: true });
   await tick();
   await A.logic.addContact("Boria", "borii", "borii");
   await B.logic.addContact("Adal", "adala", "adali");
-  const r = await A.logic.pair("Boria");
-  assert.equal(r.ok, true);
+  const result = await A.logic.pair("Boria");
+  assert.equal(result.ok, true);
   const offerCmd = A.sent[A.sent.length - 1];
   B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(offerCmd));
   await tick();
-  B.logic.onLine("Szepczesz do Adala: " + payloadOf(offerCmd));
-  await tick();
-  const ra = await B.logic.accept("Adal");
-  assert.equal(ra.ok, false, "akceptacja zwraca porazke po bledzie gry");
-  const mB = B.logic.getContact("Adal").machine;
-  assert.equal(mB.state, "sparowany", "BEZ rollbacku — lokalny rekey zostaje (desync guard)");
-  const hist = B.logic.getContact("Adal").history;
-  assert.ok(
-    !hist.some((e) => e.text && e.text.indexOf("Sparowano z Adal") !== -1),
-    "zero optymistycznego 'Sparowano z'"
-  );
-  assert.ok(
-    hist.some((e) => e.text && e.text.indexOf("Akceptacja parowania nie dotarła do Adal — spróbuj ponownie (Sparuj)") !== -1),
-    "wpis kaze ponowic przez Sparuj"
-  );
+
+  const accepted = await B.logic.accept("Adal");
+  assert.equal(accepted.ok, false);
+  const machine = B.logic.getContact("Adal").machine;
+  assert.equal(machine.state, "sparowany", "lokalny rekey zostaje jako zabezpieczenie przed rozjazdem");
+  const history = B.logic.getContact("Adal").history;
+  assert.ok(!history.some((e) => e.text && e.text.includes("Sparowano z Adal")));
+  assert.ok(history.some((e) => e.text && e.text.includes(
+    "Akceptacja parowania nie dotarła do Adal — spróbuj ponownie (Sparuj)"
+  )));
 });
 
-test("W10: odrzucenie — widocznosc dopiero na wlasne echo (symetria 4.0.9/2)", async () => {
+test("odrzucenie: wpis i komunikat powstają po transporcie, bez echa", async () => {
   const { B } = await makeOffered();
-  const r = await B.logic.reject("Adal");
-  assert.equal(r.ok, true);
-  assert.ok(
-    !B.printed.some((t) => t.indexOf("Odrzucasz zaproszenie") !== -1),
-    "przed echem brak printu odrzucenia"
-  );
-  const hist = B.logic.getContact("Adal").history;
-  assert.ok(
-    !hist.some((e) => e.text && e.text.indexOf("Odrzucono ofertę parowania od Adal") !== -1),
-    "przed echem brak wpisu o odrzuceniu"
-  );
+  const result = await B.logic.reject("Adal");
+  assert.equal(result.ok, true);
+  assert.ok(B.printed.some((t) => t.includes("Odrzucasz zaproszenie do tajemniczej rozmowy od Adal")));
+  const history = B.logic.getContact("Adal").history;
+  assert.ok(history.some((e) => e.text === "Odrzucono ofertę parowania od Adal"));
+
+  const historyLength = history.length;
   const rejectCmd = B.sent[B.sent.length - 1];
-  B.logic.onLine("Szepczesz do Adala: " + payloadOf(rejectCmd));
+  assert.equal(B.logic.onLine("Szepczesz do adali: " + payloadOf(rejectCmd)).action, "mask");
   await tick();
-  assert.ok(
-    B.printed.some((t) => t.indexOf("Odrzucasz zaproszenie do tajemniczej rozmowy od Adal") !== -1),
-    "po echo print w oknie gry"
-  );
-  const hist2 = B.logic.getContact("Adal").history;
-  assert.ok(
-    hist2.some((e) => e.text && e.text.indexOf("Odrzucono ofertę parowania od Adal") !== -1),
-    "po echo wpis w historii"
-  );
+  assert.equal(history.length, historyLength);
 });
 
-test("W10: odrzucenie — blad gry w trakcie await, status z tabeli, bez printu", async () => {
+test("odrzucenie: błąd gry nie pokazuje sukcesu, a oferta pozostaje zamknięta lokalnie", async () => {
   const A = makeLogic("adal");
   const B = makeLogic("boria", { gameErrorOnSend: true });
   await tick();
   await A.logic.addContact("Boria", "borii", "borii");
   await B.logic.addContact("Adal", "adala", "adali");
-  const r = await A.logic.pair("Boria");
-  assert.equal(r.ok, true);
+  const result = await A.logic.pair("Boria");
+  assert.equal(result.ok, true);
   const offerCmd = A.sent[A.sent.length - 1];
   B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(offerCmd));
   await tick();
-  B.logic.onLine("Szepczesz do Adala: " + payloadOf(offerCmd));
-  await tick();
-  const rr = await B.logic.reject("Adal");
-  assert.equal(rr.ok, false, "reject zwraca porazke po bledzie gry");
-  assert.ok(
-    !B.printed.some((t) => t.indexOf("Odrzucasz zaproszenie") !== -1),
-    "brak printu sukcesu po bledzie"
-  );
-  const m = B.logic.getContact("Adal").machine;
-  assert.equal(m.incoming, null, "oferta kasuje sie lokalnie mimo bledu wysylki");
+
+  const rejected = await B.logic.reject("Adal");
+  assert.equal(rejected.ok, false);
+  assert.ok(!B.printed.some((t) => t.includes("Odrzucasz zaproszenie")));
+  assert.equal(B.logic.getContact("Adal").machine.incoming, null);
 });
 
-test("W10: onTimeout oferty — wpis w historii (brak potwierdzenia)", async () => {
+test("oferta: timeout korelacji nie dodaje błędu i nie zmienia wyniku", async () => {
   const A = makeLogic("adal");
   await tick();
   await A.logic.addContact("Boria", "borii", "borii");
-  await A.logic.pair("Boria");
-  // timeout echa kontrolnego: odpal wszystkie zywe timery (jak multicast.test.mjs)
-  const pending = A.timers.filter((t) => !t.dead);
-  assert.ok(pending.length > 0, "timer echa istnieje");
-  for (const t of pending) { t.dead = true; t.cb(); }
+  const result = await A.logic.pair("Boria");
+  assert.equal(result.ok, true);
+  const history = A.logic.getContact("Boria").history;
+  const historyLength = history.length;
+  const printedLength = A.printed.length;
+  assert.ok(A.timers.some((t) => !t.dead), "korelacja echa ma timer sprzątający");
+
+  fireTimers(A.timers);
   await tick();
-  const hist = A.logic.getContact("Boria").history;
-  assert.ok(
-    hist.some((e) => e.text && e.text.indexOf("Oferta parowania nie dotarła do Boria — spróbuj ponownie") !== -1),
-    "timeout oferty = wpis w historii"
-  );
+  assert.equal(history.length, historyLength, "timeout nie dodaje wpisu o błędzie");
+  assert.equal(A.printed.length, printedLength, "timeout nie dodaje komunikatu");
+  assert.ok(history.some((e) => e.text === "Wysłano ofertę parowania dla Boria"));
+  assert.ok(!history.some((e) => e.text && e.text.includes("Oferta parowania nie dotarła")));
+  assert.equal(A.logic.getContact("Boria").machine.state, "oczekuje");
 });

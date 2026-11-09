@@ -12,6 +12,14 @@ import { createArkszeptPanel } from "../src/arkadia_arkszept/arkszept_panel.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
 
+async function waitFor(predicate, message) {
+  for (let i = 0; i < 100; i++) {
+    if (predicate()) return;
+    await tick();
+  }
+  assert.ok(predicate(), message);
+}
+
 function makeLogic(charName, sharedStorage) {
   const storage = sharedStorage || new Map();
   const sent = [];
@@ -93,7 +101,7 @@ test("panel: lista kontaktow — sortowanie po aktywnosci, badge, podglad, szuka
   assert.deepEqual($$($ (root, ".clist"), ".cname").map((e) => e.textContent), ["Celia"]);
 });
 
-test("panel: historia — bubbles, status delivered, linie info", async () => {
+test("panel: historia — bubbles, statusy wysylki, linie info", async () => {
   const dom = makeDom();
   const { logic } = makeLogic("adal");
   await logic.addContact("Boria", "borii", "borii");
@@ -161,7 +169,8 @@ test("panel: Sparuj — klik = logic.pair, strefa pokazuje oczekiwanie", async (
   const pairBtn = $$($ (root, ".pairzone"), ".pbtn").find((b) => b.textContent === "Sparuj");
   assert.ok(pairBtn, "przycisk Sparuj widoczny");
   pairBtn.click();
-  await tick();
+  await waitFor(() => logic.getContact("Boria").machine.state === "oczekuje" &&
+    $(root, ".pairzone").textContent.trim() === "", "oferta wyslana i strefa odswiezona");
   assert.equal(logic.getContact("Boria").machine.state, "oczekuje", "oferta wyslana");
   // W19 1:1 dg renderBanner: stan oczekuje = cisza (brak banera/strefy);
   // stara notka "czekam na akceptację" wyparta
@@ -189,7 +198,7 @@ test("panel: Akceptuj po ofercie z drutu, potem Usuń parowanie", async () => {
   const accBtn = $$($ (root, ".pairzone"), ".pbtn").find((b) => b.textContent === "Akceptuj");
   assert.ok(accBtn, "Akceptuj widoczne po ofercie");
   accBtn.click();
-  await tick();
+  await waitFor(() => B.logic.getContact("Adal").machine.state === "sparowany", "sparowane po kliku");
   assert.equal(B.logic.getContact("Adal").machine.state, "sparowany", "sparowane po kliku");
   // W26-5 H: stan "sparowany" = tarcza (dg renderShield L3831), nie tekst
   // w strefie — dodatkowy przycisk sas-toggle wyparty 1:1 z dg
@@ -209,7 +218,7 @@ test("panel: Akceptuj po ofercie z drutu, potem Usuń parowanie", async () => {
   const yes = $(root, '.menu-list [data-action="unpair-yes"]');
   assert.ok(yes, "potwierdzenie Tak");
   yes.click();
-  await tick();
+  await waitFor(() => B.logic.getContact("Adal").machine.state === "niesparowany", "rozlaczone");
   assert.equal(B.logic.getContact("Adal").machine.state, "niesparowany", "rozlaczone");
 });
 
@@ -265,9 +274,9 @@ test("panel: zdarzenie pair odblokowuje composer aktywnego kontaktu", async () =
   assert.equal(r2.ok, true);
   const acceptCmd = B.sent[B.sent.length - 1];
   const acceptPayload = acceptCmd.slice(acceptCmd.lastIndexOf(" ") + 1);
-  B.logic.onLine("Szepczesz do Adal: " + acceptPayload);
+  B.logic.onLine("Szepczesz do " + B.logic.getContact("Adal").dative + ": " + acceptPayload);
   await A.logic.onLine("Boria szepcze do ciebie: " + acceptPayload);
-  await tick();
+  await waitFor(() => A.logic.getContact("Boria").machine.state === "sparowany", "sesja gotowa");
   assert.equal(A.logic.getContact("Boria").machine.state, "sparowany", "sesja gotowa");
 
   // main.js: deps.onEvent -> panelRef.handleEvent — symulujemy to samo
