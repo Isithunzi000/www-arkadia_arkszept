@@ -127,7 +127,7 @@ const TTL_LABELS = {
 
 const SEAL_REASON_HUMAN = {
   "sesja zamknieta": "sesja została zamknięta",
-  "przepelnienie licznika wysylkowego": "przekroczono limit wiadomości sesji — napraw szyfrowanie",
+  "przepelnienie licznika wysylkowego": "Nie wysłano. Osiągnięto limit numerów wiadomości dla tego parowania. Sparuj ponownie, aby kontynuować.",
   "awaria zapisu stanu — wysylka przerwana": "nie udało się zapisać stanu sesji — spróbuj ponownie",
   "brak oferty do akceptacji": "rozmówca nie wysłał oferty parowania",
   "self-pair zakazany": "nie możesz sparować kontaktu z samym sobą",
@@ -168,6 +168,12 @@ function normalizeName(s) {
 function humanizeSealReason(reason) {
   if (!reason) return "nieznany błąd";
   return SEAL_REASON_HUMAN[reason] || reason;
+}
+
+function sealErrorMessage(reason) {
+  const human = humanizeSealReason(reason);
+  if (reason === "przepelnienie licznika wysylkowego") return human;
+  return "Błąd szyfrowania: " + human;
 }
 
 function formatTs(ms) {
@@ -1419,7 +1425,7 @@ export function createArkszeptLogic(deps) {
     }
     if (!characterOperationCurrent(operation)) return { ok: false, reason: "Błąd wysyłki" };
     if (!sealed.ok) {
-      setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
+      setStatus(sealErrorMessage(sealed.reason), "error");
       return { ok: false, reason: sealed.reason };
     }
 
@@ -1683,7 +1689,7 @@ export function createArkszeptLogic(deps) {
     try {
       const sealed = await c.machine.session.seal(buildWipeHistoryInner());
       if (!sealed.ok) {
-        setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
+        setStatus(sealErrorMessage(sealed.reason), "error");
         return { ok: false, reason: sealed.reason };
       }
       const msgId = msgIdOfMsgFrame(sealed.frame);
@@ -2974,7 +2980,7 @@ export function createArkszeptLogic(deps) {
     try {
       const sealed = await c.machine.session.seal(buildDeleteInner([entry.counter]));
       if (!sealed.ok) {
-        setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
+        setStatus(sealErrorMessage(sealed.reason), "error");
         return false;
       }
       const msgId = msgIdOfMsgFrame(sealed.frame);
@@ -3015,7 +3021,7 @@ export function createArkszeptLogic(deps) {
     try {
       const sealed = await rc.machine.session.seal(buildDeleteInner([leg.counter]));
       if (!sealed.ok) {
-        setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
+        setStatus(sealErrorMessage(sealed.reason), "error");
         return false;
       }
       const msgId = msgIdOfMsgFrame(sealed.frame);
@@ -3135,7 +3141,7 @@ export function createArkszeptLogic(deps) {
       return false;
     }
     if (!sealed.ok) {
-      setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
+      setStatus(sealErrorMessage(sealed.reason), "error");
       return false;
     }
     const msgId = msgIdOfMsgFrame(sealed.frame);

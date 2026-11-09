@@ -116,3 +116,10 @@ test('happy path: najnowszy zip + kopia pod stala nazwa + index.json z wlasciwa 
   assert.equal(index.version, '1.0.9');
   assert.equal(index.zip, PKG + '_1_0_9.zip');
 });
+
+test('deploy Pages ma 30 minut na synchronizacje plikow', () => {
+  const workflow = fs.readFileSync(path.join(REPO, '.github', 'workflows', 'build.yml'), 'utf8');
+  const match = workflow.match(/uses:\s*actions\/deploy-pages@v4\s*\n\s*with:\s*\n\s*timeout:\s*["']?(\d+)["']?/);
+  assert.ok(match, 'deploy-pages musi miec jawny limit czasu');
+  assert.ok(Number(match[1]) >= 1800000, 'limit synchronizacji nie moze byc krotszy niz 30 minut');
+});
