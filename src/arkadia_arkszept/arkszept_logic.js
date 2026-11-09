@@ -1117,7 +1117,10 @@ export function createArkszeptLogic(deps) {
       mcLeg.status = "nie-wyslano";
       mcLeg.reason = MC_ERROR_REASONS[errKind];
     } else if (entry) {
-      entry.status = "nie-wyslano";
+      // Blad w trakcie pętli dotyczy linii sentLines + 1. Blad pozniejszy
+      // dotyczy ostatniej linii, ktora transport zdazyl juz policzyc.
+      const acceptedLines = Math.max(0, (sentRef.sentLines || 0) - (sentRef.transportComplete ? 1 : 0));
+      entry.status = acceptedLines > 0 ? "wyslano-czesciowo" : "nie-wyslano";
     }
     for (const [id, p] of pendingSends) {
       if (p.entry === entry) {
@@ -1351,8 +1354,21 @@ export function createArkszeptLogic(deps) {
       };
     }
     let sentLines = 0;
+    if (sentRef) {
+      sentRef.sentLines = 0;
+      sentRef.totalLines = totalLines;
+    }
     for (const line of lines) {
       const sent = await sendConsciousCommand(operation, bearerCommandFor(bearer, c, line), sentRef);
+      if (sentRef && sentRef.failed) {
+        return {
+          ok: false,
+          status: sentLines > 0 ? "wyslano-czesciowo" : "nie-wyslano",
+          sentLines: sentLines,
+          totalLines: totalLines,
+          reason: "Błąd wysyłki w grze (linia " + (sentLines + 1) + "/" + totalLines + ")",
+        };
+      }
       if (!sent) {
         return {
           ok: false,
@@ -1363,7 +1379,9 @@ export function createArkszeptLogic(deps) {
         };
       }
       sentLines += 1;
+      if (sentRef) sentRef.sentLines = sentLines;
     }
+    if (sentRef) sentRef.transportComplete = true;
     return { ok: true, status: "wyslano", sentLines: sentLines, totalLines: totalLines };
   }
 
@@ -1466,11 +1484,19 @@ export function createArkszeptLogic(deps) {
       discardPending();
       return { ok: false, reason: "Błąd wysyłki" };
     }
+    entry.status = result.status;
     if (sentRef.failed) {
       discardPending();
+      if (result.status === "wyslano-czesciowo") {
+        setStatus(
+          "Wysłano częściowo: " + result.sentLines + " z " + result.totalLines +
+            " linii. Pozostałych nie ponowiono; szkic zachowano.",
+          "error"
+        );
+        emitHistory(c.name);
+      }
       return { ok: false, reason: "Błąd wysyłki w grze" };
     }
-    entry.status = result.status;
     if (!result.ok) {
       discardPending();
       if (result.status === "wyslano-czesciowo") {

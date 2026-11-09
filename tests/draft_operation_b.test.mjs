@@ -149,3 +149,29 @@ test("4.2: nowa wersja moze wyslac sie rownolegle, a starszy sukces jej nie kasu
   await flush();
   assert.equal(textarea.value, "");
 });
+
+
+test("4.3: czesciowa wysylka zachowuje szkic do swiadomego ponowienia", OPTS, async () => {
+  const ui = makeOverlayPanel();
+  const calls = [];
+  ui.logic.sendText = async (name, text) => {
+    calls.push({ name, text });
+    return calls.length === 1
+      ? { ok: false, reason: "Błąd wysyłki (linia 2/4)" }
+      : { ok: true };
+  };
+  const textarea = input(ui, "cala wiadomosc do ponowienia");
+
+  $(ui.root, ".send-btn").click();
+  await flush();
+  assert.equal(textarea.value, "cala wiadomosc do ponowienia");
+  assert.equal(calls.length, 1);
+
+  $(ui.root, ".send-btn").click();
+  await flush();
+  assert.deepEqual(calls, [
+    { name: "Boria", text: "cala wiadomosc do ponowienia" },
+    { name: "Boria", text: "cala wiadomosc do ponowienia" },
+  ]);
+  assert.equal(textarea.value, "");
+});

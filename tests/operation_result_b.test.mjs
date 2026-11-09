@@ -185,3 +185,58 @@ test("4.1: multicast ma wpis pending i korelacje przed transportem kazdej nogi",
   assert.equal(entry.status, "wyslano");
   assert.deepEqual(entry.recipients.map((leg) => leg.status), ["wyslano", "wyslano"]);
 });
+
+
+test("4.3: odrzucenie drugiej linii daje wynik czesciowy i zatrzymuje multipart", OPTS, async () => {
+  const { A } = await setupTwo();
+  await A.logic.setDisappearing("Boria", 30);
+  const text = "x".repeat(3000);
+  const timerStart = A.timers.length;
+  let lines = 0;
+  A.onSend = () => {
+    lines += 1;
+    if (lines === 2) throw new Error("kontrolowane odrzucenie drugiej linii");
+  };
+  const result = await A.logic.sendText("Boria", text);
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /linia 2\//);
+  assert.equal(lines, 2, "po awarii nie wolno przekazac kolejnej linii");
+  const entry = outEntry(A, "Boria", text);
+  assert.equal(entry.status, "wyslano-czesciowo");
+  assert.equal(entry.expiresAt, undefined);
+  assert.ok(echoCorrelationClosed(A, timerStart));
+  const status = A.events.filter((event) => event.name === "status").at(-1).payload.text;
+  assert.match(status, /^Wysłano częściowo: 1 z \d+ linii\./);
+});
+
+test("4.3: blad gry na drugiej linii zachowuje czesciowy wynik i konczy transport", OPTS, async () => {
+  const { A } = await setupTwo();
+  await A.logic.setDisappearing("Boria", 30);
+  const text = "y".repeat(3000);
+  const timerStart = A.timers.length;
+  const observed = {};
+  let lines = 0;
+  A.onSend = () => {
+    lines += 1;
+    if (lines === 2) {
+      try {
+        observed.error = A.logic.onLine("Szepnij komu co?").action;
+      } catch (error) {
+        observed.thrown = error;
+      }
+      observed.status = outEntry(A, "Boria", text)?.status;
+    }
+  };
+  const result = await A.logic.sendText("Boria", text);
+  assert.equal(result.ok, false);
+  assert.equal(observed.thrown?.stack, undefined);
+  assert.equal(observed.error, "mask");
+  assert.equal(observed.status, "wyslano-czesciowo", "pierwsza linia zostala juz przekazana");
+  assert.equal(lines, 2, "rozpoznany blad gry konczy multipart bez kolejnych komend");
+  const entry = outEntry(A, "Boria", text);
+  assert.equal(entry.status, "wyslano-czesciowo");
+  assert.equal(entry.expiresAt, undefined);
+  assert.ok(echoCorrelationClosed(A, timerStart));
+  const status = A.events.filter((event) => event.name === "status").at(-1).payload.text;
+  assert.match(status, /^Wysłano częściowo: 1 z \d+ linii\./);
+});
