@@ -185,6 +185,18 @@ export class Reassembler {
         this.buffers.clear();
     }
 
+    /** Gasi timery i usuwa wylacznie bufory spelniajace predykat. */
+    clearWhere(predicate) {
+        let removed = 0;
+        for (const [key, buf] of Array.from(this.buffers.entries())) {
+            if (!predicate(key)) continue;
+            this.clearTimeoutFn(buf.timer);
+            this.buffers.delete(key);
+            removed += 1;
+        }
+        return removed;
+    }
+
     /** @returns {number} liczba otwartych buforow */
     get size() {
         return this.buffers.size;
@@ -195,14 +207,17 @@ export class Reassembler {
 export const HISTORY_CAP = 500;
 
 /**
- * Klucz bufora reassembly: nadawca + msgId. Dwoje rozmowcow z tym samym
- * losowym msgId nigdy nie wymiesza fragmentow jednej wiadomosci.
+ * Klucz bufora reassembly: nadawca, opcjonalny wlasciciel, epoka i nosnik,
+ * a na koncu msgId. Nadawca zostaje pierwszym polem limitu per kontakt.
  * @param {string} sender
  * @param {string} msgId
+ * @param {{owner: number|string, epoch: number|string, bearer: string}} [context]
  * @returns {string}
  */
-export function bufferKey(sender, msgId) {
-    return String(sender) + ":" + String(msgId);
+export function bufferKey(sender, msgId, context) {
+    if (!context) return String(sender) + ":" + String(msgId);
+    return String(sender) + ":" + String(context.owner) + ":" + String(context.epoch) +
+        ":" + String(context.bearer) + ":" + String(msgId);
 }
 
 /**
@@ -1810,6 +1825,7 @@ export class ContactMachine2 {
      * @param {number} [opts.caps] wlasny bajt mozliwosci (ArkSzept v1 pkt. 5)
      * @param {object} [opts.crypt] adapter krypto {hmacSha256, aesGcmEncrypt,
      *   aesGcmDecrypt, sha256} — domyslnie WebCrypto (seam pod porty)
+     * @param {(epoch: number) => void} [opts.onEpochChange] uniewaznia zasoby starej epoki
      */
     constructor(opts) {
         this.generateKeyPair = opts.generateKeyPair;
@@ -1841,6 +1857,7 @@ export class ContactMachine2 {
             setTimeoutFn: this.setTimeoutFn,
             clearTimeoutFn: this.clearTimeoutFn,
             crypt: this.crypt,
+            onEpochChange: opts.onEpochChange,
         });
     }
 

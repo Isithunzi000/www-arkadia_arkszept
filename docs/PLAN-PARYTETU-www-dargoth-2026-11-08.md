@@ -122,7 +122,7 @@ Stan www z analizy i zamkniętego etapu 0 na bazie `e11591b`. Skróty: POTW. = p
 | 3.1 | wyścig `Session2.seal()` | POTW. (A) | B | [x] ten commit; RED: 3 awarie; GREEN: testy ukierunkowane 102/102, pelne 878 zdane, 0 bledow, 1 pominiety; build OK |
 | 3.2 | wyścigi `Session2.open()` | POTW. (B) | B | [x] ten commit; RED: 5 awarii; GREEN: testy ukierunkowane 107/107, pelne 883 zdane, 0 bledow, 1 pominiety; build OK |
 | 3.3 | wyścigi `clickAccept()`/`rxAccept()` | POTW. (C) | B | [x] ten commit; RED: 7 awarii; GREEN: testy ukierunkowane 172/172, pelne 890 zdane, 0 bledow, 1 pominiety; build OK |
-| 3.4 | reassembly bez epoki | POTW. (D) | B | [ ] |
+| 3.4 | reassembly bez epoki | POTW. (D) | B | [x] ten commit; RED: 9 awarii; GREEN: nowe 11/11, testy ukierunkowane 162/162, pelne 901 zdane, 0 bledow, 1 pominiety; build OK |
 | 3.5 | kolizje echa i „AAA" | POTW. (E) | B | [ ] |
 | 3.6 | fallback deszyfracji na dup | POTW. (etap 0 pkt 1) | B | [ ] |
 | 3.7 | PAIR_REJECT bez identyfikatora oferty | POTW. (P) | C | [ ] |

@@ -418,6 +418,7 @@ export function createArkszeptLogic(deps) {
       clearTimeoutFn: D.clearTimeoutFn,
       snapshot: loadedSnapshot === null ? undefined : loadedSnapshot,
       caps: OUR_CAPS,
+      onEpochChange: () => clearReassemblyForContact(c),
     });
     if (loadedSnapshot === null) {
       c.history.push({
@@ -517,6 +518,11 @@ export function createArkszeptLogic(deps) {
       reprintLines(recs);
     },
   });
+
+  function clearReassemblyForContact(contact) {
+    const prefix = (contact.name + ":" + String(contact.characterGeneration) + ":").toLowerCase();
+    reassembly.clearWhere((key) => key.toLowerCase().startsWith(prefix));
+  }
 
   const pendingSends = new Map();
 
@@ -1284,7 +1290,16 @@ export function createArkszeptLogic(deps) {
     }
 
     const rec = { sender: trimEdges(senderRaw), originalText: originalLine ?? text, bearer: bearer };
-    ingestFragment(bufferKey(rec.sender, hdr.msgId), hdr.partIdx, hdr.partCount, hdr.fragment, rec);
+    const contact = findContactCi(rec.sender);
+    const owner = contact ? contact.characterGeneration : (captureCharacterContext()?.generation ?? -1);
+    const epoch = contact ? contact.machine.session.epoch : "bez-kontaktu";
+    ingestFragment(
+      bufferKey(rec.sender, hdr.msgId, { owner: owner, epoch: epoch, bearer: bearer }),
+      hdr.partIdx,
+      hdr.partCount,
+      hdr.fragment,
+      rec
+    );
     return { action: "mask" };
   }
 
