@@ -1711,13 +1711,12 @@ export class Session2 {
 
 // ---------------------------------------------------------------------------
 // Maszyna stanow kontaktu v2 (WIRE-v2 pkt. 6, 7, 12): N/O/P, ceremonia
-// parowania 2-ramkowego, LO-priority W SILNIKU, echo 8B, bufor ofert <=8.
+// parowania 2-ramkowego, LO-priority W SILNIKU, echo 8B, jedna wlasna oferta.
 // Zero auto-send: metody rx* nigdy nie zwracaja ramek; ramke daja wylacznie
 // swiadome kliki (clickPair/clickAccept/clickUnpair/clickResetNotify).
 // Generator par kluczy, storage i timery wstrzykiwane przez adapter.
 // ---------------------------------------------------------------------------
 
-const PENDING_OFFERS_CAP = 8;
 const SNAPSHOT_PENDING_OFFERS_CAP = 1;
 
 export const MACHINE_SNAPSHOT_VERSION = 1;
@@ -1880,7 +1879,7 @@ export class ContactMachine2 {
         /** @type {"niesparowany"|"oczekuje"|"sparowany"} */
         this.state = snap ? snap.state : "niesparowany";
         this.verified = snap ? snap.verified : false;
-        /** @type {{pub: Uint8Array, priv: Uint8Array}[]} oczekujace oferty (<=8) */
+        /** @type {{pub: Uint8Array, priv: Uint8Array}[]} najwyzej jedna wlasna oferta */
         this.pending = snap ? snap.pending.map((o) => ({ pub: o.pub, priv: o.priv })) : [];
         /** @type {Uint8Array|null} najswiezsza oferta od peera */
         this.incoming = snap ? snap.incoming : null;
@@ -1934,26 +1933,48 @@ export class ContactMachine2 {
     }
 
     /**
-     * Klik "Sparuj" (tez re-pair w P): nowy efemeryczny keypair, oferta do
-     * bufora (<=8), ramka PAIR_OFFER na drut. Stara sesja dziala dalej.
-     * @returns {{frame: Uint8Array}}
+     * Klik "Sparuj" (tez re-pair w P): najwyzej jedna wlasna oferta oczekuje.
+     * Kolejna wymaga swiadomego anulowania poprzedniej. Persist poprzedza
+     * zwrocenie ramki; stara sesja dziala dalej.
+     * @returns {{ok: true, frame: Uint8Array} | {ok: false, reason: string}}
      */
     clickPair() {
-        const kp = this.generateKeyPair();
-        const previousPending = this.pending.slice();
+        if (this.pending.length > 0) {
+            return { ok: false, reason: "istnieje oczekujaca oferta parowania" };
+        }
         const previousState = this.state;
         const previousOfferFrame = this.lastOfferFrame;
+        const kp = this.generateKeyPair();
         this.pending.push({ pub: kp.pub, priv: kp.priv });
-        while (this.pending.length > PENDING_OFFERS_CAP) this.pending.shift();
         if (this.state === "niesparowany") this.state = "oczekuje";
         this.lastOfferFrame = buildPairOfferFrame(kp.pub, this.caps);
         if (!this.persist()) {
-            this.pending = previousPending;
+            this.pending.pop();
             this.state = previousState;
             this.lastOfferFrame = previousOfferFrame;
-            return { ok: false, reason: "awaria zapisu stanu — wysylka przerwana" };
+            return this.persistFailure();
         }
         return { ok: true, frame: this.lastOfferFrame };
+    }
+
+    /** Swiadome, calkowicie lokalne anulowanie jedynej wlasnej oferty. */
+    cancelPairOffer() {
+        if (this.pending.length === 0) {
+            return { ok: false, reason: "brak oczekujacej oferty parowania" };
+        }
+        const offer = this.pending[0];
+        const previousState = this.state;
+        const previousOfferFrame = this.lastOfferFrame;
+        this.pending.pop();
+        if (this.state === "oczekuje") this.state = "niesparowany";
+        this.lastOfferFrame = null;
+        if (!this.persist()) {
+            this.pending.push(offer);
+            this.state = previousState;
+            this.lastOfferFrame = previousOfferFrame;
+            return this.persistFailure();
+        }
+        return { ok: true };
     }
 
     /**
@@ -2092,7 +2113,7 @@ export class ContactMachine2 {
     }
 
     /**
-     * Odebrana PAIR_REJECT: kasuje NADAWCE jego najnowsza oczekujaca oferte.
+     * Odebrana PAIR_REJECT: kasuje NADAWCE jego jedyna oczekujaca oferte.
      * Guard anty-spam: bez wiszacej oferty -> ignored, stan nietkniety.
      * Oferta PRZYCHODZACA (skrzyzowana) zostaje — strona HI moze akceptowac.
      * @returns {{kind: "rejected"|"ignored"}}
@@ -2109,7 +2130,7 @@ export class ContactMachine2 {
 
     /**
      * Rollback wlasnej oferty po bledzie wysylki (serwer: "Szepnij komu
-     * co?" / brak celu na lokacji). Symetria z rxReject — zdejmuje najnowsza
+     * co?" / brak celu na lokacji). Symetria z rxReject — zdejmuje jedyna
      * oczekujaca oferte; przy pustej kolejce w stanie oczekuje wraca do
      * niesparowanego. Stan sparowany nietkniety (oferta i tak juz domknieta
      * lub — w P — re-pair przechodzi przez osobna sciezke).

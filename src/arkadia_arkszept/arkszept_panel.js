@@ -3182,6 +3182,24 @@ export function createArkszeptPanel(opts) {
   }
 
   // --- strefa parowania ---
+  function appendPendingPairOffer(c) {
+    const m = c.machine;
+    const banner = doc.createElement("div");
+    banner.className = "pair-banner";
+    const text = doc.createElement("span");
+    text.textContent = m.state === "sparowany"
+      ? "Wysłana oferta ponownego parowania oczekuje na decyzję rozmówcy."
+      : "Wysłana oferta parowania oczekuje na decyzję rozmówcy.";
+    text.title = text.textContent;
+    banner.appendChild(text);
+    banner.appendChild(mkBtn("", "Anuluj ofertę",
+      "Anuluje wyłącznie lokalną oczekującą ofertę — bez wysyłania komendy", () => {
+        const result = logic.cancelPairOffer(c.name);
+        if (result.ok) renderAll();
+      }));
+    pairzone.appendChild(banner);
+  }
+
   function renderPairZoneInner() {
     pairzone.replaceChildren();
     const c = activeContact();
@@ -3189,6 +3207,10 @@ export function createArkszeptPanel(opts) {
     pairzone.style.display = "";
     const m = c.machine;
     const state = m ? m.state : "niesparowany";
+    if (state === "sparowany" && m.pendingCount > 0) {
+      appendPendingPairOffer(c);
+      return;
+    }
     if (state === "sparowany") {
       if (!c.desync) {
         // W26-5 H 1:1 dg renderPairZone L4018-4023: strefa = TARCZA +
@@ -3268,9 +3290,10 @@ export function createArkszeptPanel(opts) {
       pairzone.appendChild(note);
       return;
     }
-    if (state === "oczekuje") {
-      // 1:1 dg renderBanner: stan oczekuje nie ma banera — cisza oznacza
-      // ofertę w drodze; ponowny Sparuj mógłby wysłać duplikat oferty
+    if (m.pendingCount > 0) {
+      // Jedyna oferta pozostaje widoczna do swiadomej decyzji: akceptacji,
+      // odrzucenia przez rozmowce albo lokalnego anulowania.
+      appendPendingPairOffer(c);
       return;
     }
     // W19 1:1 z dg pairTooltip L3990-3996: tooltip adaptacyjny Sparuj

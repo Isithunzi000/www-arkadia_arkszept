@@ -170,12 +170,15 @@ test("panel: Sparuj — klik = logic.pair, strefa pokazuje oczekiwanie", async (
   assert.ok(pairBtn, "przycisk Sparuj widoczny");
   pairBtn.click();
   await waitFor(() => logic.getContact("Boria").machine.state === "oczekuje" &&
-    $(root, ".pairzone").textContent.trim() === "", "oferta wyslana i strefa odswiezona");
+    $(root, ".pairzone").textContent.includes("Wysłana oferta parowania oczekuje"),
+    "oferta wyslana i strefa odswiezona");
   assert.equal(logic.getContact("Boria").machine.state, "oczekuje", "oferta wyslana");
-  // W19 1:1 dg renderBanner: stan oczekuje = cisza (brak banera/strefy);
-  // stara notka "czekam na akceptację" wyparta
-  assert.equal($ (root, ".pairzone").textContent.trim(), "", "strefa pusta w stanie oczekuje (1:1 dg)");
-  assert.equal($$(root, ".pairzone").filter((b) => b.textContent === "Sparuj").length, 0, "przycisk zniknal");
+  assert.match($ (root, ".pairzone").textContent,
+    /Wysłana oferta parowania oczekuje na decyzję rozmówcy/);
+  assert.ok($$(root, ".pairzone .pbtn").some((b) => b.textContent === "Anuluj ofertę"),
+    "swiadome anulowanie jedynej oferty jest dostepne");
+  assert.equal($$(root, ".pairzone .pbtn").filter((b) => b.textContent === "Sparuj").length, 0,
+    "przycisk kolejnej oferty zniknal");
 });
 
 test("panel: Akceptuj po ofercie z drutu, potem Usuń parowanie", async () => {

@@ -38,7 +38,7 @@ test("rxReject: brak oferty = ignored, stan nietkniety", () => {
   assert.equal(m.state, "niesparowany");
 });
 
-test("rxReject: kasuje najnowsza oferte, stan wraca z oczekuje", () => {
+test("rxReject: kasuje jedyna oferte, stan wraca z oczekuje", () => {
   const m = mkMachine();
   m.clickPair();
   assert.equal(m.state, "oczekuje");

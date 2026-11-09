@@ -130,6 +130,8 @@ const SEAL_REASON_HUMAN = {
   "przepelnienie licznika wysylkowego": "Nie wysłano. Osiągnięto limit numerów wiadomości dla tego parowania. Sparuj ponownie, aby kontynuować.",
   "awaria zapisu stanu — wysylka przerwana": "nie udało się zapisać stanu sesji — spróbuj ponownie",
   "brak oferty do akceptacji": "rozmówca nie wysłał oferty parowania",
+  "istnieje oczekujaca oferta parowania": "najpierw anuluj poprzednią ofertę parowania",
+  "brak oczekujacej oferty parowania": "nie ma oczekującej oferty parowania",
   "self-pair zakazany": "nie możesz sparować kontaktu z samym sobą",
   "invalid-peer-key": "nieprawidłowy klucz publiczny rozmówcy",
   "pierwszenstwo strony LO — czekaj na akceptacje wlasnej oferty":
@@ -1479,7 +1481,7 @@ export function createArkszeptLogic(deps) {
     try {
       const offered = c.machine.clickPair();
       if (!offered.ok) {
-        setStatus(offered.reason, "error");
+        setStatus("Nie wysłano: " + humanizeSealReason(offered.reason), "error");
         return { ok: false, reason: offered.reason };
       }
       frame = offered.frame;
@@ -1513,6 +1515,21 @@ export function createArkszeptLogic(deps) {
     setStatus("Wysłano ofertę parowania dla " + c.name, "success");
     emitPair(c.name);
     return { ok: true };
+  }
+
+  // Swiadome anulowanie wlasnej oferty jest wylacznie lokalne. Nie wymaga
+  // form kontaktu ani WebCrypto, poniewaz nie powstaje zadna ramka ani komenda.
+  function cancelPairOffer(name) {
+    const c = typeof name === "string" ? contacts.get(name) : name;
+    if (!c) return { ok: false, reason: "Brak kontaktu" };
+    const result = c.machine.cancelPairOffer();
+    if (!result.ok) {
+      setStatus(humanizeSealReason(result.reason), "error");
+      return result;
+    }
+    setStatus("Anulowano własną ofertę parowania — nie wysłano żadnej komendy", "info");
+    emitPair(c.name);
+    return result;
   }
 
   async function accept(name) {
@@ -3404,6 +3421,7 @@ export function createArkszeptLogic(deps) {
     syncCharacterContext: syncCharacterContext,
     sendText: sendText,
     pair: pair,
+    cancelPairOffer: cancelPairOffer,
     accept: accept,
     reject: reject,
     unpair: unpair,

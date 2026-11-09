@@ -2,7 +2,7 @@
 // A: pairzone NIE ma przycisku "Usuń parowanie" — jedyna droga = menu ⋮
 //    z potwierdzeniem "Na pewno? [Tak][Nie]" (dg F3d: pasek akcji usuniety,
 //    L4035-4037; menu = jedyne zrodlo akcji destrukcyjnych, L4050-4053).
-//    Pusty pairzone (sparowany+zweryfikowany, stan oczekuje) chowa sie
+//    Pusty pairzone (sparowany+zweryfikowany, bez wlasnej oferty) chowa sie
 //    (display:none) — pusty pasek nad rozmowa nie moze zostac.
 // B: picker emoji kotwiczony do przycisku (dg anchorEmoji L7031-7047,
 //    4.0.15a/b/c): .emoji-host = overlay na .wrap (inset:0,

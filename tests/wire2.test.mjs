@@ -641,7 +641,7 @@ test("MSG⊗UNPAIR: wiadomosc w locie z kierunku przeciwnego dochodzi w oknie gr
 
 // ===========================================================================
 // F2d: maszyna stanow kontaktu N/O/P (WIRE-v2 pkt. 6, 7, 12) — ceremonia
-// parowania, LO-priority w silniku, echo 8B, pending offers <=8, self-pair
+// parowania, LO-priority w silniku, echo 8B, jedna wlasna oferta, self-pair
 // ===========================================================================
 
 import { ContactMachine2 } from "../src/arkadia_arkszept/wire.js";
@@ -717,23 +717,23 @@ test("szczescie: A oferuje -> B akceptuje -> A domyka; sesje gadaja, fp8 zgodny"
     assert.equal(sasFromFp8(B.m.fp8), "4270 3385 4051 5262");
 });
 
-test("ponowny klik Sparuj = nowa oferta; akceptacja STARSZEJ domyka sie po echu", async () => {
+test("ponowny klik Sparuj odrzucony; akceptacja jedynej oferty domyka sie po echu", async () => {
     const KP_A2 = keypairFromLabel("arkszept v2 test scalar A2");
     const A = makeMachine(makeGen([KP_A, KP_A2]));
     const B = makeMachine(makeGen([KP_B]));
 
     const offer1 = A.m.clickPair();
     const pub1 = parseFrame2(offer1.frame).pub;
-    B.m.rxOffer(pub1); // B widzi pierwsza oferte...
-    A.m.clickPair();   // ...ale A klika jeszcze raz (nowa oferta)
-    assert.equal(A.m.pendingCount, 2, "oba privy buforowane");
+    B.m.rxOffer(pub1); // B widzi jedyna dozwolona oferte
+    const second = A.m.clickPair();
+    assert.deepEqual(second, { ok: false, reason: "istnieje oczekujaca oferta parowania" });
+    assert.equal(A.m.pendingCount, 1, "nowy keypair ani druga oferta nie powstaja");
 
-    const acc = await B.m.clickAccept(); // B akceptuje pierwsza (starsza)
+    const acc = await B.m.clickAccept();
     const pa = parseFrame2(acc.frame);
     assert.equal(hexs(pa.echo), hexs(pub1.slice(0, 8)));
     const done = await A.m.rxAccept(pa.pub, pa.echo);
-    assert.equal(done.kind, "paired", "echo dopasowalo starsza oferte do wlasciwego privu");
-    // klucze policzone z privu PIERWSZEJ oferty — sesje musza grac
+    assert.equal(done.kind, "paired", "echo dopasowalo jedyna oferte do jej privu");
     const f = (await A.m.session.seal(textInner("x"))).frame;
     assert.equal((await B.m.session.open(f)).kind, "ok");
 });
@@ -803,21 +803,27 @@ test("self-pair zakazany: silnik odmawia, zero ramki", async () => {
     assert.equal(r.kind, "ignored");
 });
 
-test("bufor oczekujacych ofert <=8: najstarsze wypadaja, ich echo nie dziala", async () => {
+test("najwyzej jedna oczekujaca oferta: kolejne kliki nie zmieniaja stanu ani echa", async () => {
     const kps = [];
     for (let i = 0; i < 10; i++) kps.push(keypairFromLabel("offer-" + i));
     const A = makeMachine(makeGen(kps));
-    const echoes = [];
-    for (let i = 0; i < 10; i++) {
-        echoes.push(parseFrame2(A.m.clickPair().frame).pub.slice(0, 8));
+    const first = A.m.clickPair();
+    const pending = A.m.pending[0];
+    const persistCount = A.persist.calls.length;
+    const echo = parseFrame2(first.frame).pub.slice(0, 8);
+    for (let i = 1; i < 10; i++) {
+        assert.deepEqual(A.m.clickPair(), {
+            ok: false,
+            reason: "istnieje oczekujaca oferta parowania",
+        });
     }
-    assert.equal(A.m.pendingCount, 8);
-    const r0 = await A.m.rxAccept(KP_B.pub, echoes[0]);
-    assert.equal(r0.kind, "ignored", "najstarsza oferta wypadla z bufora");
-    const r1 = await A.m.rxAccept(KP_B.pub, echoes[1]);
-    assert.equal(r1.kind, "ignored", "druga tez wypadla");
-    const r2 = await A.m.rxAccept(KP_B.pub, echoes[2]);
-    assert.equal(r2.kind, "paired", "trzecia najstarsza zyjaca — domyka");
+    assert.equal(A.m.pendingCount, 1);
+    assert.equal(A.m.pending[0], pending);
+    assert.equal(A.persist.calls.length, persistCount, "odrzucone kliki nie zapisuja stanu");
+    const unknown = await A.m.rxAccept(KP_B.pub, kps[1].pub.slice(0, 8));
+    assert.equal(unknown.kind, "ignored", "echo nieutworzonej oferty nie dziala");
+    const done = await A.m.rxAccept(KP_B.pub, echo);
+    assert.equal(done.kind, "paired", "echo jedynej oferty domyka parowanie");
 });
 
 test("re-pair w P: stara sesja dziala do PA, potem rekey; flaga kasowana; liczniki od 0", async () => {
