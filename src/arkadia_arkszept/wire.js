@@ -1624,8 +1624,9 @@ export class Session2 {
      * odbiorczy trafia do grace; liczniki od zera (pkt. 5.4).
      * @param {Uint8Array} kSend
      * @param {Uint8Array} kRecv
+     * @param {boolean} [persist] false gdy kandydat zapisano przed zmiana RAM
      */
-    rekey(kSend, kRecv) {
+    rekey(kSend, kRecv, persist = true) {
         this.epoch += 1;
         if (this.onEpochChange) this.onEpochChange(this.epoch);
         this.demoteRecvToGrace();
@@ -1633,7 +1634,7 @@ export class Session2 {
         this.kRecv = kRecv;
         this.nextSend = 0;
         this.lastRecv = -1;
-        this.persist();
+        if (persist) this.persist();
     }
 
     /**
@@ -1924,43 +1925,53 @@ export class ContactMachine2 {
      * Self-pair: silnik odmawia, zero ramki.
      * @returns {Promise<{ok: true, frame: Uint8Array} | {ok: false, reason: string}>}
      */
-    async clickAccept() {
-        if (!this.incoming) return { ok: false, reason: "brak oferty do akceptacji" };
+    clickAccept() {
+        return this.session.enqueue(async (epoch) => {
+            if (!this.incoming) return { ok: false, reason: "brak oferty do akceptacji" };
+            const incoming = this.incoming;
 
-        if (this.state === "oczekuje" && this.pending.length > 0) {
-            const own = this.pending[this.pending.length - 1];
-            if (compareBytes(own.pub, this.incoming) <= 0) {
-                if (bytesEqual(own.pub, this.incoming)) {
-                    return { ok: false, reason: "self-pair zakazany" };
+            if (this.state === "oczekuje" && this.pending.length > 0) {
+                const own = this.pending[this.pending.length - 1];
+                if (compareBytes(own.pub, incoming) <= 0) {
+                    if (bytesEqual(own.pub, incoming)) {
+                        return { ok: false, reason: "self-pair zakazany" };
+                    }
+                    return { ok: false, reason: "pierwszenstwo strony LO — czekaj na akceptacje wlasnej oferty" };
                 }
-                return { ok: false, reason: "pierwszenstwo strony LO — czekaj na akceptacje wlasnej oferty" };
+                // HI akceptuje skrzyzowana oferte pubem z wlasnej oferty.
+                // Dopiero poprawny derive i ponowna walidacja wolno skonsumowac oferte.
+                let keys;
+                try {
+                    keys = await deriveSessionKeys2(own.priv, own.pub, incoming, this.crypt);
+                } catch (err) {
+                    if (isAllZeroSharedSecretError(err)) return { ok: false, reason: "invalid-peer-key" };
+                    throw err;
+                }
+                if (!this.session.epochCurrent(epoch) || this.incoming !== incoming ||
+                    this.state !== "oczekuje" || this.pending[this.pending.length - 1] !== own) {
+                    return { ok: false, reason: "oferta zmienila sie przed akceptacja" };
+                }
+                const frame = buildPairAcceptFrame(own.pub, incoming.slice(0, 8), this.caps);
+                return this.commitAccept(frame, keys, true);
             }
-            // HI akceptuje skrzyzowana oferte pubem z wlasnej oferty.
-            // Dopiero poprawny derive wolno skonsumowac oferte.
+
+            const kp = this.generateKeyPair();
+            if (bytesEqual(kp.pub, incoming)) {
+                return { ok: false, reason: "self-pair zakazany" }; // zero ramki
+            }
             let keys;
             try {
-                keys = await deriveSessionKeys2(own.priv, own.pub, this.incoming, this.crypt);
+                keys = await deriveSessionKeys2(kp.priv, kp.pub, incoming, this.crypt);
             } catch (err) {
                 if (isAllZeroSharedSecretError(err)) return { ok: false, reason: "invalid-peer-key" };
                 throw err;
             }
-            const frame = buildPairAcceptFrame(own.pub, this.incoming.slice(0, 8), this.caps);
-            return this.commitAccept(frame, keys, true);
-        }
-
-        const kp = this.generateKeyPair();
-        if (bytesEqual(kp.pub, this.incoming)) {
-            return { ok: false, reason: "self-pair zakazany" }; // zero ramki
-        }
-        let keys;
-        try {
-            keys = await deriveSessionKeys2(kp.priv, kp.pub, this.incoming, this.crypt);
-        } catch (err) {
-            if (isAllZeroSharedSecretError(err)) return { ok: false, reason: "invalid-peer-key" };
-            throw err;
-        }
-        const frame = buildPairAcceptFrame(kp.pub, this.incoming.slice(0, 8), this.caps);
-        return this.commitAccept(frame, keys, false);
+            if (!this.session.epochCurrent(epoch) || this.incoming !== incoming) {
+                return { ok: false, reason: "oferta zmienila sie przed akceptacja" };
+            }
+            const frame = buildPairAcceptFrame(kp.pub, incoming.slice(0, 8), this.caps);
+            return this.commitAccept(frame, keys, false);
+        });
     }
 
     // Persist kandydata poprzedza rekey i konsumpcje oferty. Sukces nie moze
@@ -1980,7 +1991,7 @@ export class ContactMachine2 {
         };
         if (!this.persistCandidate(candidate)) return this.persistFailure();
         if (consumePending) this.pending.pop();
-        this.session.rekey(keys.kSend, keys.kRecv);
+        this.session.rekey(keys.kSend, keys.kRecv, false);
         this.fp8 = keys.fp8;
         this.state = "sparowany";
         this.verified = false;
@@ -1995,27 +2006,32 @@ export class ContactMachine2 {
      * @param {Uint8Array} echo 8 bajtow
      * @returns {Promise<{kind: "paired"|"repaired"|"ignored"}>}
      */
-    async rxAccept(pub, echo, caps = 0) {
-        const idx = this.pending.findIndex((o) => bytesEqual(o.pub.slice(0, 8), echo));
-        if (idx < 0) return { kind: "ignored" };
-        const offer = this.pending[idx];
-        if (bytesEqual(offer.pub, pub)) return { kind: "ignored" }; // self-pair
-        let keys;
-        try {
-            keys = await deriveSessionKeys2(offer.priv, offer.pub, pub, this.crypt);
-        } catch (err) {
-            if (isAllZeroSharedSecretError(err)) return { kind: "invalid", reason: "invalid-peer-key" };
-            throw err;
-        }
-        this.pending.splice(idx, 1);
-        this.peerCaps = caps; // v3: mozliwosci peera z ramki akceptacji
-        const wasRepaired = this.state === "sparowany";
-        this.session.rekey(keys.kSend, keys.kRecv);
-        this.fp8 = keys.fp8;
-        this.state = "sparowany";
-        this.verified = false; // re-pair kasuje flage po obu stronach
-        this.persist();
-        return { kind: wasRepaired ? "repaired" : "paired" };
+    rxAccept(pub, echo, caps = 0) {
+        return this.session.enqueue(async (epoch) => {
+            const idx = this.pending.findIndex((o) => bytesEqual(o.pub.slice(0, 8), echo));
+            if (idx < 0) return { kind: "ignored" };
+            const offer = this.pending[idx];
+            if (bytesEqual(offer.pub, pub)) return { kind: "ignored" }; // self-pair
+            let keys;
+            try {
+                keys = await deriveSessionKeys2(offer.priv, offer.pub, pub, this.crypt);
+            } catch (err) {
+                if (isAllZeroSharedSecretError(err)) return { kind: "invalid", reason: "invalid-peer-key" };
+                throw err;
+            }
+            if (!this.session.epochCurrent(epoch)) return { kind: "ignored" };
+            const currentIdx = this.pending.indexOf(offer);
+            if (currentIdx < 0) return { kind: "ignored" };
+            this.pending.splice(currentIdx, 1);
+            this.peerCaps = caps; // v3: mozliwosci peera z ramki akceptacji
+            const wasRepaired = this.state === "sparowany";
+            this.session.rekey(keys.kSend, keys.kRecv);
+            this.fp8 = keys.fp8;
+            this.state = "sparowany";
+            this.verified = false; // re-pair kasuje flage po obu stronach
+            this.persist();
+            return { kind: wasRepaired ? "repaired" : "paired" };
+        });
     }
 
     /**
