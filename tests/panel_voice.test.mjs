@@ -14,6 +14,14 @@ import { deferred } from "./audio_worklet_testkit.mjs";
 const tick = () => new Promise((r) => setTimeout(r, 20));
 const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
 
+async function waitFor(predicate, message) {
+  for (let i = 0; i < 250; i++) {
+    if (predicate()) return;
+    await tick();
+  }
+  assert.ok(predicate(), message);
+}
+
 const bpf = { 0: 8, 1: 6, 2: 7, 3: 4 };
 function makeFakeAudio(opts = {}) {
   return {
@@ -81,6 +89,28 @@ const fire = (doc, type, init) => {
   doc.dispatchEvent(new win.KeyboardEvent(type, { bubbles: true, ...init }));
 };
 
+async function pairLogic(A, B) {
+  const offered = await A.logic.pair("Boria");
+  assert.equal(offered.ok, true, "oferta parowania A");
+  const offer = payloadOf(A.sent[A.sent.length - 1]);
+  A.logic.onLine("Szepczesz do Boria: " + offer);
+  B.logic.onLine("Adal szepcze do ciebie: " + offer);
+  await waitFor(
+    () => B.logic.getContact("Adal").history.some((e) => e.text === "Oferta parowania od Adal"),
+    "oferta parowania zostala przetworzona przez B"
+  );
+  const accepted = await B.logic.accept("Adal");
+  assert.equal(accepted.ok, true, "akceptacja parowania B");
+  const acc = payloadOf(B.sent[B.sent.length - 1]);
+  B.logic.onLine("Szepczesz do Adal: " + acc);
+  A.logic.onLine("Boria szepcze do ciebie: " + acc);
+  await waitFor(
+    () => A.logic.getContact("Boria").machine.state === "sparowany" &&
+      B.logic.getContact("Adal").machine.state === "sparowany",
+    "obie strony maja aktywna sesje"
+  );
+}
+
 // parowanie A<->Boria z panelami (dowod druciany jak w panel.test.mjs)
 async function setupPaired(optsA = {}, optsB = {}) {
   const audioA = optsA.audio || makeFakeAudio();
@@ -95,16 +125,7 @@ async function setupPaired(optsA = {}, optsB = {}) {
   await tick();
   await A.logic.addContact("Boria", "borii", "borii");
   await B.logic.addContact("Adal", "adala", "adalowi");
-  await A.logic.pair("Boria");
-  const offer = payloadOf(A.sent[A.sent.length - 1]);
-  A.logic.onLine("Szepczesz do Boria: " + offer);
-  B.logic.onLine("Adal szepcze do ciebie: " + offer);
-  await tick();
-  await B.logic.accept("Adal");
-  const acc = payloadOf(B.sent[B.sent.length - 1]);
-  B.logic.onLine("Szepczesz do Adal: " + acc);
-  A.logic.onLine("Boria szepcze do ciebie: " + acc);
-  await tick();
+  await pairLogic(A, B);
   panelA.open();
   panelB.open();
   panelA.selectContact("Boria");
@@ -408,16 +429,7 @@ test("W5.5: twardy stop capu (timer) emituje zdarzenie â€” panel pokazuje podglÄ
   await A.logic.addContact("Boria", "borii", "borii");
   const B = makeLogic("boria");
   await B.logic.addContact("Adal", "adala", "adalowa");
-  await A.logic.pair("Boria");
-  const offer = payloadOf(A.sent[A.sent.length - 1]);
-  A.logic.onLine("Szepczesz do Boria: " + offer);
-  B.logic.onLine("Adal szepcze do ciebie: " + offer);
-  await tick();
-  await B.logic.accept("Adal");
-  const acc = payloadOf(B.sent[B.sent.length - 1]);
-  B.logic.onLine("Szepczesz do Adal: " + acc);
-  A.logic.onLine("Boria szepcze do ciebie: " + acc);
-  await tick();
+  await pairLogic(A, B);
   panelA.open();
   panelA.selectContact("Boria");
   assert.equal($(panelA._root, ".mic-btn").disabled, false, "sparowany: mic odblokowany");
