@@ -1432,18 +1432,11 @@ export function createArkszeptLogic(deps) {
     }
 
     const msgId = msgIdOfMsgFrame(sealed.frame);
-    const result = await sendFrameLines(c, sealed.frame, msgId);
-    if (!characterOperationCurrent(operation)) return { ok: false, reason: "Błąd wysyłki" };
-    if (!result.ok) {
-      setStatus("Nie wysłano: " + humanizeSealReason(result.reason), "error");
-      return { ok: false, reason: result.reason };
-    }
-
     const entry = {
       ts: now(),
       dir: "out",
       text: m,
-      status: "wyslano",
+      status: "pending",
       bearer: bearerOf(c),
     };
     const sealedFrame = parseFrame2(sealed.frame);
@@ -1452,18 +1445,52 @@ export function createArkszeptLogic(deps) {
     if (ttlSec !== null) {
       entry.ttlSec = ttlSec;
       entry.revealed = true;
-      entry.expiresAt = now() + ttlSec * 1000;
     }
+    // Wpis i pelna korelacja istnieja przed pierwszym await transportu.
+    // Natychmiastowe echo lub blad gry trafia zatem do tej wlasnie operacji.
     pushCapped(c.history, entry, HISTORY_CAP, revokeImageUrl);
     emitHistory(c.name);
-    noteSent(c.name, entry);
+    const sentRef = noteSent(c.name, entry);
     const contactName = c.name;
     const pKey = pendingKey(contactName, msgId);
     const timer = D.setTimeoutFn(() => {
       if (pendingSends.get(pKey)?.timer === timer) pendingSends.delete(pKey);
     }, SEND_ECHO_TIMEOUT_MS);
     registerPendingSend(pKey, { contactName: contactName, entry: entry, timer: timer });
+    const discardPending = () => {
+      D.clearTimeoutFn(timer);
+      if (pendingSends.get(pKey)?.timer === timer) pendingSends.delete(pKey);
+    };
+    const result = await sendFrameLines(c, sealed.frame, msgId, undefined, sentRef);
+    if (!characterOperationCurrent(operation)) {
+      discardPending();
+      return { ok: false, reason: "Błąd wysyłki" };
+    }
+    if (sentRef.failed) {
+      discardPending();
+      return { ok: false, reason: "Błąd wysyłki w grze" };
+    }
+    entry.status = result.status;
+    if (!result.ok) {
+      discardPending();
+      if (result.status === "wyslano-czesciowo") {
+        setStatus(
+          "Wysłano częściowo: " + result.sentLines + " z " + result.totalLines +
+            " linii. Pozostałych nie ponowiono; szkic zachowano.",
+          "error"
+        );
+      } else {
+        setStatus("Nie wysłano: " + humanizeSealReason(result.reason), "error");
+      }
+      emitHistory(c.name);
+      return { ok: false, reason: result.reason };
+    }
+
+    // Sukces jest lokalnym wynikiem swiadomego transportu. Echo nigdy
+    // nie cofa tego wyniku; TTL wlasnej kopii startuje dopiero tutaj.
+    if (ttlSec !== null) entry.expiresAt = now() + ttlSec * 1000;
     c.unseenCount = 0;
+    emitHistory(c.name);
     setStatus("", "info");
     return { ok: true };
   }
