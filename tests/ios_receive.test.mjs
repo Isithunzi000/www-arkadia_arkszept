@@ -68,6 +68,14 @@ async function waitSent(sent, before, tries = 100) {
   throw new Error("wysyłka nie wyemitowała komendy na drut w czasie (seal?)");
 }
 
+async function waitFor(condition, label, tries = 250) {
+  for (let i = 0; i < tries; i++) {
+    if (condition()) return;
+    await tick();
+  }
+  assert.ok(condition(), label);
+}
+
 async function setupPair(optsA = {}) {
   const iosA = optsA.ios || makeFakeIos();
   const A = makeLogic("adal", null, { ios: iosA });
@@ -78,20 +86,24 @@ async function setupPair(optsA = {}) {
   const pr = await A.logic.pair("Boria");
   assert.equal(pr.ok, true, "pair: " + JSON.stringify(pr));
   const offer = payloadOf(A.sent[A.sent.length - 1]);
-  // W26-4: onLine jest async (session.open = HKDF+AES-GCM) — MUSI być
-  // awaitowane. Stary kod zostawiał obietnice bez await i polegał na
-  // tick() 20 ms; pod pełnym obciążeniem suite'u maszyna nie osiągała
-  // stanu 'sparowany' przed sendImage → seal "sesja zamknieta" → płatek
-  // (await p).ok === false w sendImageWire (1/6 pełnych przebiegów).
+  // Przetwarzanie ramki po onLine jest asynchroniczne (HKDF+AES-GCM).
+  // Czekamy na rzeczywisty stan oferty i sesji, nie na zegar; pod obciazeniem
+  // staly tick potrafil zakonczyc sie przed aktywacja parowania.
   await A.logic.onLine("Szepczesz do Boria: " + offer);
   await B.logic.onLine("Adal szepcze do ciebie: " + offer);
-  await tick();
+  await waitFor(
+    () => B.logic.getContact("Adal").machine.incoming !== null,
+    "oferta musi byc gotowa przed akceptacja"
+  );
   const ar = await B.logic.accept("Adal");
   assert.equal(ar.ok, true, "accept: " + JSON.stringify(ar));
   const acc = payloadOf(B.sent[B.sent.length - 1]);
   await B.logic.onLine("Szepczesz do Adal: " + acc);
   await A.logic.onLine("Boria szepcze do ciebie: " + acc);
-  await tick();
+  await waitFor(
+    () => A.logic.getContact("Boria").machine.state === "sparowany",
+    "akceptacja musi aktywowac sesje przed testem obrazu"
+  );
   assert.equal(A.logic.getContact("Boria").machine.state, "sparowany",
     "A sparowany po await onLine ( deterministyczny setup )");
   return { A, B, iosA };
@@ -116,13 +128,21 @@ async function sendImageWire(A, caption) {
   return wire;
 }
 
+async function waitReceivedImage(B, caption) {
+  await waitFor(() => {
+    const e = B.logic.getContact("Adal").history.at(-1);
+    return e && e.dir === "in" && e.image && !e.imagePending &&
+      (caption === undefined || e.image.caption === caption);
+  }, "asynchroniczne dekodowanie musi utworzyc pelny wpis obrazu");
+  return B.logic.getContact("Adal").history.at(-1);
+}
+
 test("W6.2: odbiór — pełny wpis image{format,width,height,caption,bytes}, lazy URL jeden na wpis", async () => {
   const { A, B } = await setupPair();
   const wire = await sendImageWire(A, "zachodnia brama");
   const verdict = await B.logic.onLine("Adal szepcze do ciebie: " + wire);
   assert.equal(verdict.action, "mask");
-  await tick();
-  const e = B.logic.getContact("Adal").history.at(-1);
+  const e = await waitReceivedImage(B, "zachodnia brama");
   assert.equal(e.dir, "in");
   assert.match(e.text, /obraz \(800×600\) — zachodnia brama/);
   assert.equal(e.image.format, 3);
@@ -144,8 +164,7 @@ test("W6.2: TTL z ramki (U5) — ttlSec na wpisie, expiresAt dopiero po odsłoni
   await A.logic.setDisappearing("Boria", 30);
   const wire = await sendImageWire(A);
   await B.logic.onLine("Adal szepcze do ciebie: " + wire);
-  await tick();
-  const e = B.logic.getContact("Adal").history.at(-1);
+  const e = await waitReceivedImage(B);
   assert.equal(e.ttlSec, 30, "ttlSec z ramki");
   assert.equal(e.expiresAt, undefined, "brak expiresAt przed odsłonięciem (jak tekst)");
   B.logic.sweepExpired();
@@ -167,7 +186,11 @@ test("W6.2: obraz ponad 6 linii (I1) — wpis błędu, zero renderu", async () =
     const piece = frag.slice((i - 1) * step, i * step);
     await B.logic.onLine("Adal szepcze do ciebie: " + hdr + msgId + enc2(i) + enc2(7) + piece);
   }
-  await tick();
+  await waitFor(() => {
+    const e = B.logic.getContact("Adal").history.at(-1);
+    return e && e.dir === "info" && e.kind === "error" &&
+      /Obraz nie dotarł — przekroczono limit wiadomości/.test(e.text);
+  }, "przekroczenie limitu musi utworzyc wpis bledu");
   const e = B.logic.getContact("Adal").history.at(-1);
   assert.equal(e.dir, "info");
   assert.equal(e.kind, "error");
@@ -199,8 +222,7 @@ test("W6.2: sweep TTL zwalnia blob URL wygasłego wpisu", async () => {
   const { A, B } = await setupPair();
   const wire = await sendImageWire(A);
   await B.logic.onLine("Adal szepcze do ciebie: " + wire);
-  await tick();
-  const e = B.logic.getContact("Adal").history.at(-1);
+  const e = await waitReceivedImage(B);
   const url = B.logic.imageUrlFor(e);
   e.expiresAt = Date.now() - 1; // stan po odsłonięciu (reveal = W7)
   B.logic.sweepExpired();
@@ -215,8 +237,7 @@ test("W6.2: wipe lokalny zwalnia blob URL wpisów kontaktu (teardown A5)", async
   const { A, B } = await setupPair();
   const wire = await sendImageWire(A);
   await B.logic.onLine("Adal szepcze do ciebie: " + wire);
-  await tick();
-  const e = B.logic.getContact("Adal").history.at(-1);
+  const e = await waitReceivedImage(B);
   const url = B.logic.imageUrlFor(e);
   const r = await B.logic.wipe("Adal");
   assert.equal(r.ok, true);
@@ -228,8 +249,7 @@ test("W6.2: destroy zwalnia blob URL-e wszystkich wpisów", async () => {
   const { A, B } = await setupPair();
   const wire = await sendImageWire(A);
   await B.logic.onLine("Adal szepcze do ciebie: " + wire);
-  await tick();
-  const e = B.logic.getContact("Adal").history.at(-1);
+  const e = await waitReceivedImage(B);
   const url = B.logic.imageUrlFor(e);
   B.logic.destroy();
   assert.ok(revoked.includes(url), "revoke URL przy destroy");

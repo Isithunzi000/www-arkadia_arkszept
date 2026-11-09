@@ -1108,14 +1108,15 @@ export function createArkszeptLogic(deps) {
       return true;
     }
     // U3: błąd dotyczy bieżącej nogi (kolejka szeregowa = jedna noga w
-    // locie); powód w wierszu statusu dymka, bez wpisu w historii
-    if (mcLeg && entry) {
-      mcLeg.status = "nie-wyslano";
-      mcLeg.reason = MC_ERROR_REASONS[errKind];
-      mcAggregate(entry);
-    } else if (mcLeg) {
-      mcLeg.status = "nie-wyslano";
-      mcLeg.reason = MC_ERROR_REASONS[errKind];
+    // locie); powód w wierszu statusu dymka, bez wpisu w historii. Multipart
+    // zachowuje liczbę linii przekazanych przed linia objeta bledem.
+    if (mcLeg) {
+      const acceptedLines = Math.max(0, (sentRef.sentLines || 0) - (sentRef.transportComplete ? 1 : 0));
+      mcLeg.status = acceptedLines > 0 ? "wyslano-czesciowo" : "nie-wyslano";
+      mcLeg.reason = acceptedLines > 0
+        ? "wysłano częściowo: " + acceptedLines + " z " + sentRef.totalLines + " linii"
+        : MC_ERROR_REASONS[errKind];
+      if (entry) mcAggregate(entry);
     } else if (entry) {
       // Blad w trakcie pętli dotyczy linii sentLines + 1. Blad pozniejszy
       // dotyczy ostatniej linii, ktora transport zdazyl juz policzyc.
@@ -1957,7 +1958,6 @@ export function createArkszeptLogic(deps) {
     if (ttlSec !== null) {
       entry.ttlSec = ttlSec;
       entry.revealed = true;
-      entry.expiresAt = now() + ttlSec * 1000;
     }
     appendHistory(host, entry);
     host.unseenCount = 0;
@@ -1966,17 +1966,33 @@ export function createArkszeptLogic(deps) {
       const rc = targets[i];
       const leg = legs[i];
       if (!rc.encryptOut) {
-        // noga jawna: encryptOut odbiorcy OFF — jak 1:1, bez śledzenia
-        try {
-          await D.sendCommand(bearerCommandFor("szept", rc, m));
-          leg.status = "wyslano";
-          leg.plain = true;
-        } catch {
+        // Noga jawna ma wlasny kontekst bledu gry, jak kazda inna noga.
+        const plainOperation = captureCharacterOperation(rc);
+        if (!plainOperation) {
           leg.status = "nie-wyslano";
           leg.reason = "błąd wysyłki";
+          mcAggregate(entry);
+          failed.push({ name: leg.name, reason: leg.reason });
+          continue;
+        }
+        const plainSentRef = noteSent(rc.name, entry, leg);
+        const plainSent = await sendConsciousCommand(
+          plainOperation,
+          bearerCommandFor("szept", rc, m),
+          plainSentRef
+        );
+        if (!characterOperationCurrent(plainOperation)) return;
+        if (!plainSentRef.failed) {
+          if (plainSent) {
+            leg.status = "wyslano";
+            leg.plain = true;
+          } else {
+            leg.status = "nie-wyslano";
+            leg.reason = "błąd wysyłki";
+          }
         }
         mcAggregate(entry);
-        if (leg.status === "nie-wyslano") failed.push({ name: leg.name, reason: leg.reason });
+        if (leg.status !== "wyslano") failed.push({ name: leg.name, reason: leg.reason || "nie wysłano" });
         continue;
       }
       if (!gateForms(rc, "szept", "wysyłka multicast")) {
@@ -1987,15 +2003,29 @@ export function createArkszeptLogic(deps) {
         continue;
       }
       await sendMulticastLeg(host, rc, entry, leg, mcTextInner(m, ttlSec), "szept");
-      if (leg.status === "nie-wyslano") failed.push({ name: leg.name, reason: leg.reason || "nie wysłano" });
+      if (leg.status !== "wyslano") failed.push({ name: leg.name, reason: leg.reason || "nie wysłano" });
+    }
+    // Pozny blad gry moze zmienic wczesniejsza noge podczas przygotowania
+    // kolejnej. Koncowa lista zawsze odzwierciedla aktualne statusy nog.
+    failed.length = 0;
+    for (const leg of legs) {
+      if (leg.status !== "wyslano") failed.push({ name: leg.name, reason: leg.reason || "nie wysłano" });
     }
     mcAggregate(entry);
+    if (entry.status === "wyslano" && ttlSec !== null) {
+      entry.expiresAt = now() + ttlSec * 1000;
+    } else {
+      delete entry.expiresAt;
+    }
     emitHistory(host.name);
     const parts = [];
     if (skipped.length)
       parts.push("Pominięto: " + skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
-    if (failed.length)
-      parts.push("Nie wysłano do " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+    if (failed.length) {
+      const hasPartial = legs.some((leg) => leg.status === "wyslano-czesciowo");
+      parts.push((hasPartial ? "Niepełny wynik: " : "Nie wysłano do ") +
+        failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+    }
     // W26-5 1:1 dg sendMulticast L6183-6184: przy pełnym sukcesie parts=[]
     // -> setStatus("") czyści pasek (bez dopisku "Wysłano do: ..."; potwier-
     // dzenie = linia mcStatus wpisu "✓ wysłano: A, B" w historii, dg

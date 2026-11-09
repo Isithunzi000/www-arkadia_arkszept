@@ -6,6 +6,15 @@ const OPTS = { timeout: 20000 };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
 const payloadOf = (command) => command.slice(command.lastIndexOf(" ") + 1);
 
+async function waitFor(condition, label) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    if (condition()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.ok(condition(), label);
+}
+
 function makeLogic(charName) {
   const storage = new Map();
   const sent = [];
@@ -46,12 +55,18 @@ async function pairOne(A, peer, other, genitive) {
   const offer = payloadOf(A.sent[A.sent.length - 1]);
   assert.equal(A.logic.onLine("Szepczesz do " + A.logic.getContact(peer).dative + ": " + offer).action, "mask");
   other.logic.onLine("Adal szepcze do ciebie: " + offer);
-  await tick();
+  await waitFor(
+    () => other.logic.getContact("Adal").machine.incoming !== null,
+    "oferta parowania musi byc gotowa przed akceptacja"
+  );
   await other.logic.accept("Adal");
   const accept = payloadOf(other.sent[other.sent.length - 1]);
   assert.equal(other.logic.onLine("Szepczesz do " + other.logic.getContact("Adal").dative + ": " + accept).action, "mask");
   A.logic.onLine(genitive + " szepcze do ciebie: " + accept);
-  await tick();
+  await waitFor(
+    () => A.logic.getContact(peer).machine.session.active,
+    "sesja nadawcy musi byc aktywna przed testowana wysylka"
+  );
 }
 
 async function setupTwo() {
@@ -239,4 +254,124 @@ test("4.3: blad gry na drugiej linii zachowuje czesciowy wynik i konczy transpor
   assert.ok(echoCorrelationClosed(A, timerStart));
   const status = A.events.filter((event) => event.name === "status").at(-1).payload.text;
   assert.match(status, /^Wysłano częściowo: 1 z \d+ linii\./);
+});
+
+test("4.4: odrzucona linia multicastu daje niepowodzenie nogi bez cofania pozostalych", OPTS, async () => {
+  const { A } = await setupThree();
+  await A.logic.setDisappearing("Boria", 30);
+  const text = "m".repeat(3000);
+  const commands = { Boria: 0, Celia: 0 };
+  A.onSend = (command) => {
+    const recipient = command.startsWith("szepnij borii ") ? "Boria" : "Celia";
+    commands[recipient] += 1;
+    if (recipient === "Boria" && commands.Boria === 2) {
+      throw new Error("kontrolowane odrzucenie drugiej linii multicastu");
+    }
+  };
+  const result = await A.logic.sendMulticast("Boria", text, ["Boria", "Celia"]);
+  assert.equal(result.ok, false, "czesciowa noga nie moze zakonczyc calej operacji sukcesem");
+  assert.deepEqual(result.failed.map((leg) => leg.name), ["Boria"]);
+  assert.match(result.failed[0].reason, /^wysłano częściowo: 1 z \d+ linii$/);
+  const totalLines = Number(result.failed[0].reason.match(/ z (\d+) linii$/)[1]);
+  assert.deepEqual(commands, { Boria: 2, Celia: totalLines }, "pierwsza noga staje na bledzie, druga przechodzi calkowicie");
+  const entry = outEntry(A, "Boria", text);
+  assert.equal(entry.status, "wyslano-czesciowo");
+  assert.deepEqual(entry.recipients.map((leg) => leg.status), ["wyslano-czesciowo", "wyslano"]);
+  assert.equal(entry.expiresAt, undefined, "czesciowy multicast nie rozpoczyna TTL nadawcy");
+  const status = A.events.filter((event) => event.name === "status").at(-1).payload.text;
+  assert.match(status, /^Niepełny wynik: Boria/);
+});
+
+test("4.4: blad gry zachowuje czesciowy wynik nogi i nie zatrzymuje kolejnej", OPTS, async () => {
+  const { A } = await setupThree();
+  await A.logic.setDisappearing("Boria", 30);
+  const text = "n".repeat(3000);
+  const observed = {};
+  const commands = { Boria: 0, Celia: 0 };
+  A.onSend = (command) => {
+    const recipient = command.startsWith("szepnij borii ") ? "Boria" : "Celia";
+    commands[recipient] += 1;
+    if (recipient === "Boria" && commands.Boria === 2) {
+      observed.error = A.logic.onLine("Szepnij komu co?").action;
+      observed.status = outEntry(A, "Boria", text)?.recipients?.[0]?.status;
+    }
+  };
+  const result = await A.logic.sendMulticast("Boria", text, ["Boria", "Celia"]);
+  assert.equal(result.ok, false);
+  assert.equal(observed.error, "mask");
+  assert.equal(observed.status, "wyslano-czesciowo");
+  assert.deepEqual(result.failed.map((leg) => leg.name), ["Boria"]);
+  assert.match(result.failed[0].reason, /^wysłano częściowo: 1 z \d+ linii$/);
+  const totalLines = Number(result.failed[0].reason.match(/ z (\d+) linii$/)[1]);
+  assert.deepEqual(commands, { Boria: 2, Celia: totalLines }, "blad gry konczy biezaca noge, ale nie caly multicast");
+  const entry = outEntry(A, "Boria", text);
+  assert.equal(entry.status, "wyslano-czesciowo");
+  assert.deepEqual(entry.recipients.map((leg) => leg.status), ["wyslano-czesciowo", "wyslano"]);
+  assert.equal(entry.expiresAt, undefined);
+});
+
+test("4.4: jawna noga multicastu rozpoznaje blad gry i zachowuje niezaleznosc kolejnej", OPTS, async () => {
+  const { A } = await setupThree();
+  A.logic.setEncryptOut("Boria", false);
+  const observed = {};
+  let commands = 0;
+  A.onSend = () => {
+    commands += 1;
+    if (commands === 1) observed.error = A.logic.onLine("Szepnij komu co?").action;
+  };
+  const result = await A.logic.sendMulticast("Boria", "jawna noga i szyfrowana", ["Boria", "Celia"]);
+  assert.equal(result.ok, false);
+  assert.equal(observed.error, "mask", "blad gry musi byc skorelowany z jawna noga");
+  assert.equal(commands, 2, "po bledzie jawnej nogi druga odbiorczyni jest obsluzona raz");
+  assert.deepEqual(result.failed.map((leg) => leg.name), ["Boria"]);
+  const entry = outEntry(A, "Boria", "jawna noga i szyfrowana");
+  assert.equal(entry.status, "wyslano-czesciowo");
+  assert.deepEqual(entry.recipients.map((leg) => leg.status), ["nie-wyslano", "wyslano"]);
+  assert.equal(entry.recipients[0].plain, undefined, "nieudana noga nie jest oznaczana jako wyslany jawny tekst");
+});
+
+test("4.4: TTL multicastu startuje dopiero po pelnym sukcesie wszystkich nog", OPTS, async () => {
+  const { A } = await setupThree();
+  await A.logic.setDisappearing("Boria", 30);
+  const observed = [];
+  A.onSend = () => {
+    const entry = outEntry(A, "Boria", "grupa z TTL");
+    observed.push({ status: entry?.status, expiresAt: entry?.expiresAt });
+  };
+  const before = Date.now();
+  const result = await A.logic.sendMulticast("Boria", "grupa z TTL", ["Boria", "Celia"]);
+  assert.equal(result.ok, true);
+  assert.deepEqual(observed, [
+    { status: "pending", expiresAt: undefined },
+    { status: "pending", expiresAt: undefined },
+  ]);
+  const entry = outEntry(A, "Boria", "grupa z TTL");
+  assert.equal(entry.status, "wyslano");
+  assert.ok(entry.expiresAt >= before + 30000, "TTL liczy sie od zakonczenia transportu");
+});
+
+test("4.4: pozny blad wczesniejszej nogi domyka wynik calego multicastu", OPTS, async () => {
+  const { A } = await setupThree();
+  let releaseSecondSeal;
+  let secondSealStarted = false;
+  const secondSeal = new Promise((resolve) => { releaseSecondSeal = resolve; });
+  const session = A.logic.getContact("Celia").machine.session;
+  const originalSeal = session.seal;
+  session.seal = async function (inner) {
+    secondSealStarted = true;
+    await secondSeal;
+    return originalSeal.call(this, inner);
+  };
+  const pending = A.logic.sendMulticast("Boria", "pozny blad pierwszej nogi", ["Boria", "Celia"]);
+  await waitFor(() => secondSealStarted, "druga noga musi czekac na szyfrowanie");
+  const entry = outEntry(A, "Boria", "pozny blad pierwszej nogi");
+  assert.deepEqual(entry.recipients.map((leg) => leg.status), ["wyslano", "pending"]);
+  assert.equal(A.logic.onLine("Szepnij komu co?").action, "mask");
+  assert.equal(entry.recipients[0].status, "nie-wyslano");
+  releaseSecondSeal();
+  const result = await pending;
+  assert.equal(result.ok, false, "koncowy wynik nie moze ignorowac zmienionego statusu nogi");
+  assert.deepEqual(result.failed.map((leg) => leg.name), ["Boria"]);
+  assert.deepEqual(entry.recipients.map((leg) => leg.status), ["nie-wyslano", "wyslano"]);
+  assert.equal(entry.status, "wyslano-czesciowo");
 });
