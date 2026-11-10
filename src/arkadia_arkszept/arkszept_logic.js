@@ -1253,6 +1253,7 @@ export function createArkszeptLogic(deps) {
   // onLine: surowa linia (po strip ANSI, z shim-a) -> werdykt dla shim-a.
   // Shim pyta o KAZDA linie; logika odpowiada pass/mask/replace.
   function onLine(rawLine) {
+    if (!lifecycleActive) return { action: "pass" };
     syncCharacterContext();
     let line = rawLine;
     let m;
@@ -2208,17 +2209,19 @@ export function createArkszeptLogic(deps) {
   }
 
   function voiceAbort() {
-    const wasStarting = abortPendingVoice();
+    if (!vosRecording && !vosPreview && !vosStarting && !vosStopping && !vosProcessingFile) return;
+    const wasStarting = !!vosStarting;
     const wasActive = !!vosRecording || !!vosStopping;
     const wasRecording = wasActive || wasStarting;
-    if (wasActive) {
-      if (!wasStarting) vosGeneration += 1;
-      if (vosRecording) D.clearTimeoutFn(vosRecording.timer);
-      vosRecording = null;
-      vosStopping = null;
-      if (!wasStarting) void abortVosAudio();
-    }
-    if (vosPreview) vosPreview = null;
+    if (wasStarting) abortPendingVoice();
+    else vosGeneration += 1;
+    vosStarting = null;
+    vosStopping = null;
+    if (vosRecording) D.clearTimeoutFn(vosRecording.timer);
+    vosRecording = null;
+    if (wasActive && !wasStarting) void abortVosAudio();
+    vosPreview = null;
+    vosProcessingFile = false;
     if (wasRecording) setStatus("Nagrywanie przerwane", "info");
   }
 
@@ -2756,6 +2759,8 @@ export function createArkszeptLogic(deps) {
   async function voiceProcessFile(hostName, targetNames, bytes, name) {
     const c = contacts.get(hostName);
     if (!c) return { ok: false, reason: "Brak kontaktu" };
+    const operation = captureCharacterOperation(c);
+    if (!operation) return { ok: false, reason: "przerwane" };
     if (vosPreview || vosRecording) return { ok: false, reason: "Zajęte" };
     if (!c.encryptOut) {
       setStatus("Wiadomości głosowe wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
@@ -2765,11 +2770,16 @@ export function createArkszeptLogic(deps) {
       setStatus("Głos niedostępny — brak adaptera audio", "error");
       return { ok: false, reason: "brak adaptera audio" };
     }
+    // Nowa operacja pliku uniewaznia poprzednia. Destroy i voiceAbort
+    // podnosza te sama generacje, wiec pozny decode/encode jest bierny.
+    const generation = ++vosGeneration;
+    const current = () => generation === vosGeneration && characterOperationCurrent(operation);
     // fala 1.5.10 (port dg 4.0.21): stan przetwarzania od razu po picku —
     // dekod/trim/enkod trwaja sekundy, UI do tej pory milczalo
     vosProcessingFile = true;
     emitProcessing();
     await paintYield(); // placeholder musi zdążyć się namalować przed dekodem
+    if (!current()) return { ok: false, reason: "przerwane" };
     // fala 1.5.9 (dg 4.0.19): dekoder zwraca PCM w oryginalnej probkowaniu
     // — pelne pasmo dla toru Opus; resample 8 k (FIR) dopiero na sciezce
     // Codec2 (pickCodec w voicePlan)
@@ -2777,11 +2787,13 @@ export function createArkszeptLogic(deps) {
     try {
       decoded = await vosAudio().decodeAudioFile(bytes);
     } catch {
+      if (!current()) return { ok: false, reason: "przerwane" };
       vosProcessingFile = false;
       emitProcessing();
       setStatus("Format nieobsługiwany — nie da się zdekodować pliku audio", "error");
       return { ok: false, reason: "format nieobsługiwany" };
     }
+    if (!current()) return { ok: false, reason: "przerwane" };
     const trimmed = trimSilence(decoded.pcm, decoded.sampleRate);
     if (trimmed.durationMs < 1) {
       vosProcessingFile = false;
@@ -2811,9 +2823,11 @@ export function createArkszeptLogic(deps) {
       try {
         webm = await vosAudio().encodeOpusWebm(capped.pcm, decoded.sampleRate, dietPlan.bitrateBps);
       } catch {
+        if (!current()) return { ok: false, reason: "przerwane" };
         webm = null; // drabinka spadnie na Codec2
       }
     }
+    if (!current()) return { ok: false, reason: "przerwane" };
     vosProcessingFile = false;
     vosPreview = {
       pcm: capped.pcm,
@@ -2885,6 +2899,8 @@ export function createArkszeptLogic(deps) {
   async function imageProcessFile(hostName, bytes, name, opts) {
     const c = contacts.get(hostName);
     if (!c) return { ok: false, reason: "Brak kontaktu" };
+    const operation = captureCharacterOperation(c);
+    if (!operation) return { ok: false, reason: "przerwane" };
     // K2 (dg L6369/6644): podglad IoS wzajemnie rozlaczny z VoS —
     // nagrywanie/podglad glosowy przerywamy bez pytania
     if (vosRecording || vosPreview) voiceAbort();
@@ -2920,7 +2936,9 @@ export function createArkszeptLogic(deps) {
     }
     iosSyncMirror();
     emitProcessing();
+    const current = () => iosSt.generation === gen && characterOperationCurrent(operation);
     await paintYield(); // placeholder musi zdążyć się namalować przed dekodem
+    if (!current()) return { ok: false, reason: "przerwane" };
     let decoded;
     if (rescale && iosPreview) {
       // re-enkod juz zdekodowanego zrodla; stary podglad zostaje w lesie
@@ -2931,6 +2949,7 @@ export function createArkszeptLogic(deps) {
       try {
         decoded = await iosAdapter().decodeImage(bytes);
       } catch (err) {
+        if (!current()) return { ok: false, reason: "przerwane" };
         iosSt.fail(gen);
         iosSyncMirror();
         emitProcessing();
@@ -2939,6 +2958,7 @@ export function createArkszeptLogic(deps) {
         return { ok: false, reason: "format nieobsługiwany" };
       }
     }
+    if (!current()) return { ok: false, reason: "przerwane" };
     // I5: format na drucie wg caps bit2 peera (1 -> AVIF, 0 -> WebP)
     const format = (c.machine.peerCaps & 4) !== 0 ? IMAGE_FORMAT_AVIF : IMAGE_FORMAT_WEBP;
     // A3 (1a): skala szarości wg persistu per postać; drabinka .gray/.color
@@ -2952,6 +2972,7 @@ export function createArkszeptLogic(deps) {
     if (format === IMAGE_FORMAT_AVIF && !rescale) {
       try {
         const quick = await iosAdapter().encodeImage(decoded, 480, 30, IMAGE_FORMAT_WEBP, gray);
+        if (!current()) return { ok: false, reason: "przerwane" };
         const qScale = Math.min(1, 480 / Math.max(decoded.width, decoded.height));
         iosSt.publishProvisional(gen, {
           decoded: decoded,
@@ -2970,6 +2991,7 @@ export function createArkszeptLogic(deps) {
         iosSyncMirror();
         emitProcessing(); // prowizorka widoczna od razu
       } catch {
+        if (!current()) return { ok: false, reason: "przerwane" };
         // prowizorka best-effort — brak nie blokuje właściwej drabinki
       }
     }
@@ -2988,8 +3010,10 @@ export function createArkszeptLogic(deps) {
       for (const [maxDim, quality] of presets) {
         // oddech między rungami: stan widoczny, wątek nie zamrożony
         await paintYield();
+        if (!current()) return { ok: false, reason: "przerwane" };
         const t0 = Date.now();
         const encoded = await iosAdapter().encodeImage(decoded, maxDim, quality, format, gray);
+        if (!current()) return { ok: false, reason: "przerwane" };
         const dt = Date.now() - t0;
         speed.avg = (speed.avg * speed.n + dt) / (speed.n + 1);
         speed.n += 1;
@@ -3000,6 +3024,7 @@ export function createArkszeptLogic(deps) {
         }
       }
     } catch (err) {
+      if (!current()) return { ok: false, reason: "przerwane" };
       iosSt.fail(gen);
       iosSyncMirror();
       emitProcessing();
@@ -3007,6 +3032,7 @@ export function createArkszeptLogic(deps) {
       setStatus("Błąd kompresji obrazu", "error");
       return { ok: false, reason: "błąd kompresji" };
     }
+    if (!current()) return { ok: false, reason: "przerwane" };
     if (!chosen) {
       iosSt.fail(gen);
       iosSyncMirror();
@@ -3045,6 +3071,7 @@ export function createArkszeptLogic(deps) {
     iosSyncMirror();
     emitProcessing(); // fala 1.5.10: koniec stanu -> pelny podglad
     const graySaved = rescale ? await saveIosGray(gray) : true;
+    if (!current()) return { ok: false, reason: "przerwane" };
     if (!graySaved) {
       setStatus("Podgląd obrazu jest gotowy, ale nie zapisano ustawienia skali szarości", "error");
     } else {
@@ -3414,6 +3441,7 @@ export function createArkszeptLogic(deps) {
   }
 
   function sweepExpired() {
+    if (!lifecycleActive) return;
     const t = now();
     for (const c of contacts.values()) {
       const hasTimed = c.history.some((e) => e.expiresAt !== undefined && e.expiresAt !== null);
@@ -3558,6 +3586,7 @@ export function createArkszeptLogic(deps) {
   // Alias /arkszept: logika tylko zjada komendę; otwarcie panelu robi
   // warstwa UI (arkszept_main.js, W3) — tak samo jak klik w UI Dargotha.
   function onCommand(cmd) {
+    if (!lifecycleActive) return false;
     syncCharacterContext();
     if (!ALIAS_REGEX.test(cmd)) return false;
     return true;
@@ -3586,6 +3615,7 @@ export function createArkszeptLogic(deps) {
   }
 
   function syncCharacterContext() {
+    if (!lifecycleActive) return false;
     const change = characterContext.refresh();
     if (!change.changed) return false;
     resetCharacterRuntime();

@@ -168,7 +168,7 @@ Stan www z analizy i zamkniętego etapu 0 na bazie `e11591b`. Skróty: POTW. = p
 | 6.6 | klikalne elementy bez klawiatury | POTW. wyczerpująco (W; etap 0 pkt 17) | D | [x] ten commit; RED: 4 zamierzone awarie i 5 zielonych kontrol bazy; GREEN: nowe 9/9, testy panelu 196/196, pelne 1064 zdane, 0 bledow, 1 pominiety, paczka 8/8; build OK |
 | 6.7 | braki ARIA i statusów | POTW. braki (W) | D | [x] ten commit; RED: 9 zamierzonych awarii; GREEN: nowe 9/9, testy panelu 205/205, pelne 1073 zdane, 0 bledow, 1 pominiety, kontrole paczki 9/9; build OK |
 | 6.8 | końcowe białe znaki przy telepatii | POTW. (W; etap 0 pkt 18) | C | [x] ten commit; RED: 6 zamierzonych awarii i 2 zielone kontrole bazy; GREEN: nowe 8/8, testy ukierunkowane 89/89, pelne 1016 zdanych, 0 bledow, 1 pominiety, paczka 8/8; build OK |
-| 7.1 | niepełny `destroy()` | POTW. strukturalnie (X) | D | [ ] |
+| 7.1 | niepełny `destroy()` | POTW. strukturalnie (X) | D | [x] ten commit; RED: 8 zamierzonych awarii i 2 zielone kontrole bazy; GREEN: nowe 10/10, powiazane 337/337, pelne 1083 zdane, 0 bledow, 1 pominiety, kontrole buildu i paczki 14/14; build OK |
 | 7.2 | nieograniczone ostatnie emoji | POTW. (X; etap 0 pkt 19) | D | [ ] |
 | 7.3 | Codec2 700C — kod i dokumentacja | POTW. rozjazd dokumentacji (X) | G | [ ] |
 | 7.4 | README starego UI | POTW. (X; etap 0 pkt 20) | G | [ ] |

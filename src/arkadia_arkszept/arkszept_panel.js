@@ -65,6 +65,7 @@ export function createArkszeptPanel(opts) {
   const panelBuildDate = (opts && opts.buildDate) || null;
 
   let isOpen = false;
+  let destroyed = false;
   let activeName = null;
   let busy = false;
   let draftContactName = null;
@@ -141,18 +142,28 @@ export function createArkszeptPanel(opts) {
   let imeCompositionActive = false;
   let imeCompositionEndPending = false;
   let imeCompositionGeneration = 0;
+  let imeCompositionTimer = null;
+
+  function clearImeCompositionTimer() {
+    if (imeCompositionTimer === null) return;
+    doc.defaultView.clearTimeout(imeCompositionTimer);
+    imeCompositionTimer = null;
+  }
 
   function onImeCompositionStart() {
+    clearImeCompositionTimer();
     imeCompositionActive = true;
     imeCompositionEndPending = false;
     imeCompositionGeneration += 1;
   }
 
   function onImeCompositionEnd() {
+    clearImeCompositionTimer();
     imeCompositionActive = false;
     imeCompositionEndPending = true;
     const generation = ++imeCompositionGeneration;
-    doc.defaultView.setTimeout(() => {
+    imeCompositionTimer = doc.defaultView.setTimeout(() => {
+      imeCompositionTimer = null;
       if (generation === imeCompositionGeneration) imeCompositionEndPending = false;
     }, 0);
   }
@@ -4149,12 +4160,14 @@ export function createArkszeptPanel(opts) {
   // cooldownu; interval zyje tylko gdy cos pokazuje
   let voiceTick = null;
   function ensureVoiceTick() {
+    if (destroyed) return;
     const win = doc.defaultView;
     if (!win) return;
     const st = logic.voiceState();
     const active = st.recording || logic.voiceCooldownLeft() > 0 || logic.imageCooldownLeft() > 0;
     if (active && !voiceTick) {
       voiceTick = win.setInterval(() => {
+        if (destroyed) return;
         if (logic.voiceState().recording) {
           const s = Math.floor((Date.now() - recStartedAt) / 1000);
           recTime.textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
@@ -5064,7 +5077,7 @@ export function createArkszeptPanel(opts) {
 
   // --- zdarzenia z logiki (deps.onEvent -> main.js -> tu) ---
   function handleEvent(name, payload) {
-    if (!isOpen) return;
+    if (destroyed || !isOpen) return;
     if (name === "contacts") {
       renderList(); renderMicGate(); renderImgGate(); renderEmptyState();
       // W17: chipy nagłówka i menu nośnika reagują na zmiany listy
@@ -5143,7 +5156,7 @@ export function createArkszeptPanel(opts) {
   }
 
   function open() {
-    if (isOpen) return;
+    if (destroyed || isOpen) return;
     isOpen = true;
     host.style.display = "";
     applyOpenLanding();
@@ -5155,6 +5168,7 @@ export function createArkszeptPanel(opts) {
     renderBackBadge();
   }
   function close() {
+    if (destroyed) return;
     // Pending start jest abortem; aktywne nagranie kończy do podglądu.
     // Podglądy VoS/IoS i praca użytkownika zostają na reopen.
     if (logic.voiceState().recording || logic.voicePending()) {
@@ -5215,30 +5229,68 @@ export function createArkszeptPanel(opts) {
   grip.addEventListener("pointerup", () => { if (gdrag) { gdrag = null; saveWinGeom(); } });
   wrap.appendChild(grip);
 
+  function onWinResize() {
+    clampWindowToViewport();
+    applyLayout(parseInt(wrap.style.width, 10) || WIN_DEFAULT_W);
+    if (emojiPanel) anchorEmoji(emojiPanel);
+  }
   if (doc.defaultView) {
-    doc.defaultView.addEventListener("resize", () => {
-      clampWindowToViewport();
-      applyLayout(parseInt(wrap.style.width, 10) || WIN_DEFAULT_W);
-      if (emojiPanel) anchorEmoji(emojiPanel);
-    });
+    doc.defaultView.addEventListener("resize", onWinResize);
   }
 
   // W28 1:1 dg L7953-7965: ResizeObserver mierzy hosta i przełącza
   // layout wg progu 640 px; bez RO (jsdom/stara przeglądarka) zostaje
   // domyślny two-pane, jak dg. Instalacja na końcu budowy — callback
   // mocka RO w testach odpala się synchronicznie przy observe().
+  let paneRo = null;
   if (doc.defaultView && typeof doc.defaultView.ResizeObserver !== "undefined") {
-    const paneRo = new doc.defaultView.ResizeObserver(() => {
+    paneRo = new doc.defaultView.ResizeObserver(() => {
+      if (destroyed) return;
       const r = host.getBoundingClientRect();
       applyLayout(Math.round(r.width));
     });
     paneRo.observe(host);
   }
 
+  function destroy() {
+    if (destroyed) return;
+    destroyed = true;
+    isOpen = false;
+    if (doc.removeEventListener) {
+      doc.removeEventListener("pointerdown", onDocPointerDown, true);
+      doc.removeEventListener("click", onDocClick, true);
+      doc.removeEventListener("keydown", onDocKeydown, true);
+      doc.removeEventListener("keyup", onDocKeyup, true);
+    }
+    root.removeEventListener("compositionstart", onImeCompositionStart);
+    root.removeEventListener("compositionend", onImeCompositionEnd);
+    if (doc.defaultView) {
+      doc.defaultView.removeEventListener("blur", onWinBlur);
+      doc.defaultView.removeEventListener("resize", onWinResize);
+    }
+    if (paneRo) {
+      paneRo.disconnect();
+      paneRo = null;
+    }
+    if (voiceTick !== null && doc.defaultView) {
+      doc.defaultView.clearInterval(voiceTick);
+      voiceTick = null;
+    }
+    clearImeCompositionTimer();
+    closeTransientLayers();
+    revokePvUrl();
+    bindCapturing = false;
+    drag = null;
+    gdrag = null;
+    imgLast = null;
+    host.remove();
+  }
+
   return {
     open: open,
     close: close,
-    toggle: function () { if (isOpen) close(); else open(); },
+    destroy: destroy,
+    toggle: function () { if (destroyed) return; if (isOpen) close(); else open(); },
     isOpen: function () { return isOpen; },
     handleEvent: handleEvent,
     selectContact: selectContact,

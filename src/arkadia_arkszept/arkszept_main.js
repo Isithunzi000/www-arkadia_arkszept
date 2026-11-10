@@ -130,36 +130,72 @@ try {
 } catch (e) { /* ignore */ }
 
 // Werdyktownik linii + brama komend: shim pytaja o kazda linie/komende.
-window.__arkszept_on_line__ = (line) => logic.onLine(line);
-window.__arkszept_on_command__ = (cmd) => {
+let mainDestroyed = false;
+let mainDestroyPromise = null;
+function onLine(line) {
+  return logic.onLine(line);
+}
+function onCommand(cmd) {
+  if (mainDestroyed) return false;
   // /arkszept = otwarcie/zamknięcie panelu (akcja UI, logika zjada alias)
   if (/^\/arkszept$/i.test(cmd)) {
     panel.toggle();
     return true;
   }
   return logic.onCommand(cmd);
-};
+}
+window.__arkszept_on_line__ = onLine;
+window.__arkszept_on_command__ = onCommand;
 
 // Odtworzenie zbuforowanych ramek comm (shim czekal na ten handler).
 const shim = window.__arkszept_shim || null;
 if (shim && typeof shim.setLineHandler === "function") {
-  shim.setLineHandler(window.__arkszept_on_line__);
+  shim.setLineHandler(onLine);
 }
 
 function onCharacterStorage(event) {
-  if (event.key === null || event.key === "currentCharacter") logic.syncCharacterContext();
+  if (!mainDestroyed && (event.key === null || event.key === "currentCharacter")) {
+    logic.syncCharacterContext();
+  }
 }
 window.addEventListener("storage", onCharacterStorage);
 
 // cykliczny sweep TTL (F9): co 1 s jak w index.ts; unref, zeby w testach
 // jsdom nie trzymal petli zdarzen node (w przegladarce bez znaczenia)
 const sweepTimer = window.setInterval(() => {
+  if (mainDestroyed) return;
   try {
     logic.syncCharacterContext();
     logic.sweepExpired();
   } catch (e) { /* ignore */ }
 }, 1000);
 if (sweepTimer && typeof sweepTimer.unref === "function") sweepTimer.unref();
+
+async function closeAdapter(adapter) {
+  try {
+    if (adapter && typeof adapter.close === "function") await adapter.close();
+  } catch (e) { /* zasob jest juz odczepiony albo zamkniety */ }
+}
+
+function destroy() {
+  if (mainDestroyPromise) return mainDestroyPromise;
+  if (mainDestroyed) return Promise.resolve();
+  mainDestroyed = true;
+  mainDestroyPromise = (async () => {
+    hostWindow.removeEventListener("pagehide", onPageHide);
+    hostWindow.removeEventListener("storage", onCharacterStorage);
+    hostWindow.clearInterval(sweepTimer);
+    if (shim && typeof shim.setLineHandler === "function") {
+      try { shim.setLineHandler(null); } catch (e) { /* ignore */ }
+    }
+    if (hostWindow.__arkszept_on_line__ === onLine) delete hostWindow.__arkszept_on_line__;
+    if (hostWindow.__arkszept_on_command__ === onCommand) delete hostWindow.__arkszept_on_command__;
+    try { panel.destroy(); } catch (e) { /* ignore */ }
+    try { logic.destroy(); } catch (e) { /* ignore */ }
+    await Promise.all([closeAdapter(vosAdapter), closeAdapter(iosAdapter)]);
+  })();
+  return mainDestroyPromise;
+}
 
 window.__arkszept_core = {
   wire: Wire,
@@ -170,18 +206,12 @@ window.__arkszept_core = {
   vosAdapter: vosAdapter,
   iosAdapter: iosAdapter,
   shim: () => window.__arkszept_shim || null,
+  destroy: destroy,
 };
 
-// F-4b (audyt W8): teardown audio przy opuszczeniu strony — zamyka
-// konteksty i odcinki mikrofonu, ktore inaczej wisialy do konca sesji.
-// Referencja strony jest przechwytywana przy starcie, bo zdarzenie moze
-// zostac obsluzone po odczepieniu globala (rowniez w srodowisku testowym).
+// Jeden wspolny teardown obejmuje UI, logike, handlery i oba adaptery.
 const hostWindow = window;
-hostWindow.addEventListener("pagehide", () => {
-  hostWindow.removeEventListener("storage", onCharacterStorage);
-  hostWindow.clearInterval(sweepTimer);
-  try { logic.destroy(); } catch (e) { /* ignore */ }
-  try {
-    if (vosAdapter && typeof vosAdapter.close === "function") void vosAdapter.close();
-  } catch (e) { /* ignore */ }
-});
+function onPageHide() {
+  void destroy();
+}
+hostWindow.addEventListener("pagehide", onPageHide);
