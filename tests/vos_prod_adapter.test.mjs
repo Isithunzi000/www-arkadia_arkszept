@@ -348,13 +348,18 @@ async function setupProd(optsA = {}, optsB = {}) {
   const offer = payloadOf(A.sent[A.sent.length - 1]);
   A.logic.onLine("Szepczesz do Boria: " + offer);
   B.logic.onLine("Adal szepcze do ciebie: " + offer);
-  await tick();
+  await waitFor(
+    () => B.logic.getContact("Adal").history.some((e) => e.text === "Oferta parowania od Adal"),
+    "oferta parowania zostala przetworzona przez B");
   useKit(kitB);
   await B.logic.accept("Adal");
   const acc = payloadOf(B.sent[B.sent.length - 1]);
   B.logic.onLine("Szepczesz do Adal: " + acc);
   A.logic.onLine("Boria szepcze do ciebie: " + acc);
-  await tick();
+  await waitFor(
+    () => A.logic.getContact("Boria").machine.state === "sparowany" &&
+      B.logic.getContact("Adal").machine.state === "sparowany",
+    "obie strony maja aktywna sesje");
   return { A, B };
 }
 
@@ -467,6 +472,42 @@ test("przegladarka ignoruje sampleRate 8000 -> stop() resampluje do 8k", async (
   assert.equal(p.sampleRate, 8000);
   // 49152 probek @48k -> ~8192 @8k; bez resamplingu drut dostalby 6x za dlugo
   assert.ok(Math.abs(p.length - 8192) / 8192 < 0.1, `dlugosc ~8192 po resamplingu, jest ${p.length}`);
+});
+
+test("5.6: mikrofon 48 kHz tlumi alias 2 kHz z tonu 6 kHz o co najmniej 65 procent", async () => {
+  const kit = makeKit({ honorRate: false });
+  useKit(kit);
+  const adapter = createWebVosAdapter();
+  await adapter.start();
+  await waitFor(
+    () => kit.contexts.some((c) => c.processorNode && c.processorNode.processor),
+    "start() podpial procesor przed pomiarem aliasu");
+  const tone = kit.sine(48000, 0.8, 6000, 48000);
+  for (let offset = 0; offset < tone.length; offset += 4096) {
+    kit.pump(tone.subarray(offset, Math.min(offset + 4096, tone.length)));
+  }
+  const result = await adapter.stop();
+  assert.equal(result.sampleRate, 8000);
+  assert.equal(result.pcm.length, 8000);
+
+  const source = floatToInt16([tone]);
+  const decimated = new Int16Array(8000);
+  for (let i = 0; i < decimated.length; i++) decimated[i] = source[i * 6];
+  const amplitude2k = (pcm) => {
+    let re = 0;
+    let im = 0;
+    for (let i = 0; i < pcm.length; i++) {
+      const phase = (2 * Math.PI * 2000 * i) / 8000;
+      re += (pcm[i] / 32768) * Math.cos(phase);
+      im -= (pcm[i] / 32768) * Math.sin(phase);
+    }
+    return (2 * Math.hypot(re, im)) / pcm.length;
+  };
+  const before = amplitude2k(decimated);
+  const after = amplitude2k(result.pcm);
+  const reduction = 1 - after / before;
+  assert.ok(before > 0.79, `kontrola tonu przed filtrem: ${before}`);
+  assert.ok(reduction >= 0.65, `redukcja aliasu ${(reduction * 100).toFixed(2)}% < 65%`);
 });
 
 test("firefox: ctx 8k honorowany, ale connect MediaStreamSource rzuca NotSupportedError -> fallback na natywny rate + resample w stop()", async () => {

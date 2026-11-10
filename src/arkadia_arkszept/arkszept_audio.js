@@ -8,7 +8,7 @@ import createArkszeptCodec2 from "./arkszept_codec2.js";
 import createArkszeptOpus from "./arkszept_opus.js";
 import { CODEC2_WASM_B64, OPUS_WASM_B64 } from "./vos_wasm.js";
 import { muxOpusWebM, demuxOpusWebM } from "./webm.js";
-import { downmixToMono, resampleTo48k } from "./vos.js";
+import { downmixToMono, resampleTo48k, resampleTo8k } from "./vos.js";
 import { ARKSZEPT_AUDIO_WORKLET_SOURCE } from "./arkszept_audio_worklet.js";
 
 // binaria WASM z base64 bundle'a (strictny b64 — dane sa nasze)
@@ -135,22 +135,19 @@ export function createWebVosAdapter(options = {}) {
       f32.set(chunk, offset);
       offset += chunk.length;
     }
-    const pcm = new Int16Array(total);
-    for (let i = 0; i < total; i++) {
-      const value = Math.max(-1, Math.min(1, f32[i]));
-      pcm[i] = Math.round(value * 32767);
+    // Natywny rate mikrofonu przechodzi przez filtr antyaliasingowy przed
+    // konwersja do 8 kHz; prosta decymacja odbija wyzsze tony do pasma mowy.
+    const pcm = sr === 8000 ? new Int16Array(total) : resampleTo8k(f32, sr);
+    if (sr === 8000) {
+      for (let i = 0; i < total; i++) {
+        const value = Math.max(-1, Math.min(1, f32[i]));
+        pcm[i] = Math.round(value * 32767);
+      }
     }
     const webm = s.webmChunks.length > 0
       ? new Uint8Array(await new Blob(s.webmChunks, { type: "audio/webm" }).arrayBuffer())
       : null;
     ensureActive(s);
-    if (sr !== 8000) {
-      const ratio = sr / 8000;
-      const length = Math.floor(pcm.length / ratio);
-      const downsampled = new Int16Array(length);
-      for (let i = 0; i < length; i++) downsampled[i] = pcm[Math.floor(i * ratio)];
-      return { pcm: downsampled, sampleRate: 8000, webm };
-    }
     return { pcm, sampleRate: 8000, webm };
   }
 
