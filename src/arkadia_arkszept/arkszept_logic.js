@@ -2102,6 +2102,7 @@ export function createArkszeptLogic(deps) {
   // nie placi za rungi 1024, które i tak przekroczą budżet czasu UI.
   const iosSpeed = { 0: { avg: 0, n: 0 }, 3: { avg: 0, n: 0 } };
   let vosProcessingFile = false; // dekod/trim/enkod pliku audio w toku
+  let vosSendPending = null; // jedna wysylka danego zrodlowego podgladu
 
   let vosRecording = null; // { mode: "solo"|"multi", timer }
   let vosStarting = null; // { aborted, abortPromise } — gate przed await audio.start()
@@ -2413,8 +2414,8 @@ export function createArkszeptLogic(deps) {
   // probkowaniu (pelne pasmo dla Opusa); sciezka Codec2 dostaje tu
   // dopiero resample 8 k z FIR antyaliasingu. Nagrywanie z mikrofonu:
   // probkowanie juz 8000 -> passthrough.
-  function vosPreviewPcm8k() {
-    const p = vosPreview;
+  function vosPreviewPcm8k(preview = vosPreview) {
+    const p = preview;
     if (!p) return new Int16Array(0);
     if (p.sampleRate === 8000) return p.pcm;
     const f32 = new Float32Array(p.pcm.length);
@@ -2550,6 +2551,7 @@ export function createArkszeptLogic(deps) {
         durationMs: Math.min(trimmed.durationMs, recCapMs),
         diet: dietFromWebm(res.webm),
         caption: "",
+        revision: 0,
       };
       setStatus("");
       return { ok: true };
@@ -2570,7 +2572,10 @@ export function createArkszeptLogic(deps) {
   }
 
   function setVoiceCaption(caption) {
-    if (vosPreview) vosPreview.caption = caption;
+    if (vosPreview) {
+      vosPreview.caption = caption;
+      vosPreview.revision += 1;
+    }
   }
 
   function voicePreview() {
@@ -2580,21 +2585,27 @@ export function createArkszeptLogic(deps) {
   // warianty kodeka dla bieżącego podglądu (rp vosPreviewPlan L6106):
   // caption wchodzi do budżetu, więc przeliczane przy każdej edycji;
   // budżet = tier z liczby odbiorców, VoS po telepatii capowany do 2 linii
-  function voicePlan(hostName, targetNames) {
+  function voicePlan(hostName, targetNames, preview = vosPreview) {
     const pre = voiceTargets(targetNames);
-    const capLen = new TextEncoder().encode(vosPreview ? vosPreview.caption : "").length;
+    const capLen = new TextEncoder().encode(preview ? preview.caption : "").length;
     const n = pre.targets.length;
     const soloTele = n === 1 && bearerOf(pre.targets[0]) === "telepatia";
     const budgetLines =
       n === 0 ? 1 : soloTele ? Math.min(voiceTierLines(n), TELEPATHY_MAX_LINES) : voiceTierLines(n);
     const plan = planMulticastVariants({
-      durationMs: vosPreview ? vosPreview.durationMs : 0,
+      durationMs: preview ? preview.durationMs : 0,
       captionLen: capLen,
-      dietBytes: vosPreview && vosPreview.diet ? vosPreview.diet.length : null,
+      dietBytes: preview && preview.diet ? preview.diet.length : null,
       recipients: pre.targets.map((t) => ({ name: t.name, caps: t.machine.peerCaps })),
       budgetBytes: voiceBudgetBytes(budgetLines),
     });
-    return { variants: plan.variants, skipped: [...pre.skipped, ...plan.skipped], targets: pre.targets.map((t) => t.name), lines: budgetLines };
+    return {
+      variants: plan.variants,
+      skipped: [...pre.skipped, ...plan.skipped],
+      targets: pre.targets.map((t) => t.name),
+      recipientContacts: pre.targets,
+      lines: budgetLines,
+    };
   }
 
   // odsłuch ZDEKODOWANEGO bitstreamu (rp vosPreviewPlay L6137) — słyszysz
@@ -2628,130 +2639,196 @@ export function createArkszeptLogic(deps) {
     const host = contacts.get(hostName);
     if (!host) return { ok: false, skipped: [], failed: [{ name: String(hostName), reason: "brak hosta" }] };
     if (!vosPreview) return { ok: false, skipped: [], failed: [], reason: "brak podglądu" };
-    const plan = voicePlan(hostName, targetNames);
-    if (plan.targets.length === 0) {
-      setStatus("Zaznacz co najmniej jednego odbiorcę wiadomości głosowej", "error");
-      return { ok: false, skipped: plan.skipped, failed: [] };
+    const sourcePreview = vosPreview;
+    if (vosSendPending === sourcePreview) {
+      return { ok: false, skipped: [], failed: [], reason: "wysyłka w toku" };
     }
-    const capBytes = new TextEncoder().encode(vosPreview.caption);
-    const caption = vosPreview.caption;
-    const durationMs = vosPreview.durationMs;
-    // V5 (spec 16.3, v1.8): cap czasu multicastu — deterministyczna odmowa
-    // PRZED jakąkolwiek ramką; cooldown V6 NIE startuje (nie było wysyłki)
-    if (plan.targets.length >= 2 && durationMs > VOICE_HARD_STOP_MS) {
-      setStatus("Nagranie ponad 10 s może iść tylko do jednego odbiorcy", "error");
-      return { ok: false, skipped: plan.skipped, failed: [] };
-    }
-    if (plan.variants.length === 0) {
-      setStatus(
-        "Wszyscy odbiorcy pominięci: " +
-          plan.skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "),
-        "error"
-      );
-      return { ok: false, skipped: plan.skipped, failed: [] };
-    }
-
-    // enkodowanie per wariant (co najwyżej dwa — decyzja 26)
-    const bitsByCodec = new Map();
+    vosSendPending = sourcePreview;
     try {
-      await paintYield(); // busy przycisku zdąży się namalować przed enkodem
+      const operation = captureCharacterOperation(host);
+      if (!operation) return { ok: false, skipped: [], failed: [], reason: "przerwane" };
+      // Klikniecie zamraza tresc, wersje podpisu, odbiorcow, nosniki i sesje.
+      // Pozniejsza zmiana nie moze podmienic danych tej samej akcji.
+      const snapshot = {
+        source: sourcePreview,
+        revision: sourcePreview.revision,
+        preview: {
+          ...sourcePreview,
+          pcm: new Int16Array(sourcePreview.pcm),
+          diet: sourcePreview.diet ? new Uint8Array(sourcePreview.diet) : null,
+        },
+      };
+      const plan = voicePlan(hostName, targetNames, snapshot.preview);
+      const aborted = () => ({ ok: false, skipped: plan.skipped, failed: [], reason: "przerwane" });
+      const recipients = new Map();
+      for (const target of plan.recipientContacts) {
+        recipients.set(target.name, {
+          contact: target,
+          session: target.machine.session,
+          bearer: bearerOf(target),
+        });
+      }
+      const snapshotCurrent = () => {
+        if (!characterOperationCurrent(operation) || vosPreview !== snapshot.source ||
+            snapshot.source.revision !== snapshot.revision) return false;
+        for (const [name, recipient] of recipients) {
+          if (contacts.get(name) !== recipient.contact || recipient.contact.machine.session !== recipient.session) return false;
+        }
+        return true;
+      };
+      if (plan.targets.length === 0) {
+        setStatus("Zaznacz co najmniej jednego odbiorcę wiadomości głosowej", "error");
+        return { ok: false, skipped: plan.skipped, failed: [] };
+      }
+      const capBytes = new TextEncoder().encode(snapshot.preview.caption);
+      const caption = snapshot.preview.caption;
+      const durationMs = snapshot.preview.durationMs;
+      // V5 (spec 16.3, v1.8): cap czasu multicastu — deterministyczna odmowa
+      // PRZED jakąkolwiek ramką; cooldown V6 NIE startuje (nie było wysyłki)
+      if (plan.targets.length >= 2 && durationMs > VOICE_HARD_STOP_MS) {
+        setStatus("Nagranie ponad 10 s może iść tylko do jednego odbiorcy", "error");
+        return { ok: false, skipped: plan.skipped, failed: [] };
+      }
+      if (plan.variants.length === 0) {
+        setStatus(
+          "Wszyscy odbiorcy pominięci: " +
+            plan.skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "),
+          "error"
+        );
+        return { ok: false, skipped: plan.skipped, failed: [] };
+      }
+
+      // enkodowanie per wariant (co najwyżej dwa — decyzja 26)
+      const bitsByCodec = new Map();
+      try {
+        await paintYield(); // busy przycisku zdąży się namalować przed enkodem
+        if (!snapshotCurrent()) return aborted();
+        for (const v of plan.variants) {
+          if (!snapshotCurrent()) return aborted();
+          if (v.codecId === 6) {
+            if (snapshot.preview.diet) bitsByCodec.set(6, snapshot.preview.diet);
+          } else {
+            const bits = await vosAudio().encodeCodec2(vosPreviewPcm8k(snapshot.preview), v.codecId);
+            if (!snapshotCurrent()) return aborted();
+            bitsByCodec.set(v.codecId, bits);
+          }
+        }
+      } catch {
+        if (!snapshotCurrent()) return aborted();
+        setStatus("Błąd przetwarzania nagrania", "error");
+        return { ok: false, skipped: plan.skipped, failed: [] };
+      }
+
+      if (!snapshotCurrent()) return aborted();
+      // jeden dymek w aktywnej rozmowie; nogi szeregowo (jak U3)
+      const legsAll = [];
       for (const v of plan.variants) {
-        if (v.codecId === 6) {
-          if (vosPreview.diet) bitsByCodec.set(6, vosPreview.diet);
-        } else {
-          bitsByCodec.set(v.codecId, await vosAudio().encodeCodec2(vosPreviewPcm8k(), v.codecId));
+        for (const name of v.names) {
+          const recipient = recipients.get(name);
+          if (recipient) {
+            legsAll.push({
+              rc: recipient.contact,
+              leg: { name: name, status: "pending" },
+              codecId: v.codecId,
+              bearer: recipient.bearer,
+            });
+          }
         }
       }
-    } catch {
-      setStatus("Błąd przetwarzania nagrania", "error");
-      return { ok: false, skipped: plan.skipped, failed: [] };
-    }
+      // F-6: odbiorca mógł zniknąć ze stanu w trakcie enkodowania — bez guarda
+      // TypeError na pierwszym elemencie pustej listy (port rp L6209)
+      if (legsAll.length === 0) {
+        setStatus("Odbiorcy niedostępni — wiadomość głosowa nie wysłana", "error");
+        return { ok: false, skipped: plan.skipped, failed: [] };
+      }
+      const firstBits = bitsByCodec.get(legsAll[0].codecId);
+      const entry = {
+        ts: now(),
+        dir: "out",
+        text: voiceLabelText(durationMs, caption),
+        status: "pending",
+        voice: { codecId: legsAll[0].codecId, durationMs: durationMs, caption: capBytes, bitstream: firstBits },
+        bearer: legsAll.length === 1 ? legsAll[0].bearer : "szept",
+      };
+      if (legsAll.length > 1) entry.recipients = legsAll.map((l) => l.leg);
+      if (!snapshotCurrent()) return aborted();
+      appendHistory(host, entry);
+      host.unseenCount = 0;
+      const vosSrc = snapshot.preview.sourceName ? "file" : "mic"; // V6: źródło do .src
+      vosPreview = null;
 
-    // jeden dymek w aktywnej rozmowie; nogi szeregowo (jak U3)
-    const legsAll = [];
-    for (const v of plan.variants) {
-      for (const name of v.names) {
-        const rc = contacts.get(name);
-        if (rc) legsAll.push({ rc: rc, leg: { name: name, status: "pending" }, codecId: v.codecId });
+      const failed = [];
+      let vosCdStarted = false;
+      let vosCooldownSaveFailed = false;
+      for (const { rc, leg, codecId, bearer } of legsAll) {
+        if (!characterOperationCurrent(operation)) return aborted();
+        const recipient = recipients.get(leg.name);
+        if (!recipient || contacts.get(leg.name) !== rc || rc.machine.session !== recipient.session) {
+          leg.status = "nie-wyslano";
+          leg.reason = "zmieniono odbiorcę lub sesję";
+          mcAggregate(entry);
+          failed.push({ name: leg.name, reason: leg.reason });
+          continue;
+        }
+        const bits = bitsByCodec.get(codecId);
+        if (!bits) {
+          leg.status = "nie-wyslano";
+          leg.reason = "brak bitstreamu";
+          mcAggregate(entry);
+          failed.push({ name: leg.name, reason: leg.reason });
+          continue;
+        }
+        if (!gateForms(rc, bearer === "telepatia" && legsAll.length === 1 ? "telepatia" : "szept", "wysyłka wiadomości głosowej")) {
+          leg.status = "nie-wyslano";
+          leg.reason = "zła forma";
+          mcAggregate(entry);
+          failed.push({ name: leg.name, reason: leg.reason });
+          continue;
+        }
+        // v1.8: budżet per noga — tier z liczby odbiorców, noga telepatii
+        // capowana do 2 linii (pkt 19); plan liczył to samo, guard na wypadek
+        // rozjazdu (budget throw = noga failed, nie wywala wysyłki)
+        const teleLeg = legsAll.length === 1 && bearer === "telepatia";
+        const legLines = teleLeg
+          ? Math.min(voiceTierLines(legsAll.length), TELEPATHY_MAX_LINES)
+          : voiceTierLines(legsAll.length);
+        let inner;
+        try {
+          inner = buildVoiceInner(codecId, durationMs, capBytes, bits, voiceBudgetBytes(legLines));
+        } catch {
+          leg.status = "nie-wyslano";
+          leg.reason = "nagranie nie mieści się w limicie linii";
+          mcAggregate(entry);
+          failed.push({ name: leg.name, reason: leg.reason });
+          continue;
+        }
+        await sendMulticastLeg(host, rc, entry, leg, inner, legsAll.length === 1 ? bearer : "szept");
+        if (!characterOperationCurrent(operation)) return aborted();
+        if (leg.status === "nie-wyslano") failed.push({ name: leg.name, reason: leg.reason || "nie wysłano" });
+        // V6: cooldown globalny 120 s — start PO pierwszej udanej nodze
+        if (leg.status !== "nie-wyslano" && !vosCdStarted) {
+          vosCdStarted = true;
+          const cooldownSaved = await vosCooldownStart(vosSrc);
+          if (!characterOperationCurrent(operation)) return aborted();
+          if (!cooldownSaved) vosCooldownSaveFailed = true;
+        }
       }
+      if (!characterOperationCurrent(operation)) return aborted();
+      if (entry.recipients) mcAggregate(entry);
+      else entry.status = legsAll[0].leg.status;
+      emitHistory(host.name);
+      const parts = [];
+      if (plan.skipped.length)
+        parts.push("Pominięto: " + plan.skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+      if (failed.length)
+        parts.push("Nie wysłano do " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+      if (vosCooldownSaveFailed)
+        parts.push("Nie zapisano blokady czasowej wiadomości głosowej — przed kolejną wysyłką odczekaj 120 sekund");
+      setStatus(parts.join(" · "), parts.length ? "error" : "info");
+      return { ok: failed.length === 0, skipped: plan.skipped, failed };
+    } finally {
+      if (vosSendPending === sourcePreview) vosSendPending = null;
     }
-    // F-6: odbiorca mógł zniknąć ze stanu w trakcie enkodowania — bez guarda
-    // TypeError na pierwszym elemencie pustej listy (port rp L6209)
-    if (legsAll.length === 0) {
-      setStatus("Odbiorcy niedostępni — wiadomość głosowa nie wysłana", "error");
-      return { ok: false, skipped: plan.skipped, failed: [] };
-    }
-    const firstBits = bitsByCodec.get(legsAll[0].codecId);
-    const entry = {
-      ts: now(),
-      dir: "out",
-      text: voiceLabelText(durationMs, caption),
-      status: "pending",
-      voice: { codecId: legsAll[0].codecId, durationMs: durationMs, caption: capBytes, bitstream: firstBits },
-      bearer: legsAll.length === 1 ? bearerOf(legsAll[0].rc) : "szept",
-    };
-    if (legsAll.length > 1) entry.recipients = legsAll.map((l) => l.leg);
-    appendHistory(host, entry);
-    host.unseenCount = 0;
-    const vosSrc = vosPreview.sourceName ? "file" : "mic"; // V6: źródło do .src
-    vosPreview = null;
-
-    const failed = [];
-    let vosCdStarted = false;
-    let vosCooldownSaveFailed = false;
-    for (const { rc, leg, codecId } of legsAll) {
-      const bits = bitsByCodec.get(codecId);
-      if (!bits) {
-        leg.status = "nie-wyslano";
-        leg.reason = "brak bitstreamu";
-        mcAggregate(entry);
-        failed.push({ name: leg.name, reason: leg.reason });
-        continue;
-      }
-      if (!gateForms(rc, bearerOf(rc) === "telepatia" && legsAll.length === 1 ? "telepatia" : "szept", "wysyłka wiadomości głosowej")) {
-        leg.status = "nie-wyslano";
-        leg.reason = "zła forma";
-        mcAggregate(entry);
-        failed.push({ name: leg.name, reason: leg.reason });
-        continue;
-      }
-      // v1.8: budżet per noga — tier z liczby odbiorców, noga telepatii
-      // capowana do 2 linii (pkt 19); plan liczył to samo, guard na wypadek
-      // rozjazdu (budget throw = noga failed, nie wywala wysyłki)
-      const teleLeg = legsAll.length === 1 && bearerOf(rc) === "telepatia";
-      const legLines = teleLeg
-        ? Math.min(voiceTierLines(legsAll.length), TELEPATHY_MAX_LINES)
-        : voiceTierLines(legsAll.length);
-      let inner;
-      try {
-        inner = buildVoiceInner(codecId, durationMs, capBytes, bits, voiceBudgetBytes(legLines));
-      } catch {
-        leg.status = "nie-wyslano";
-        leg.reason = "nagranie nie mieści się w limicie linii";
-        mcAggregate(entry);
-        failed.push({ name: leg.name, reason: leg.reason });
-        continue;
-      }
-      await sendMulticastLeg(host, rc, entry, leg, inner, legsAll.length === 1 ? undefined : "szept");
-      if (leg.status === "nie-wyslano") failed.push({ name: leg.name, reason: leg.reason || "nie wysłano" });
-      // V6: cooldown globalny 120 s — start PO pierwszej udanej nodze
-      if (leg.status !== "nie-wyslano" && !vosCdStarted) {
-        vosCdStarted = true;
-        if (!(await vosCooldownStart(vosSrc))) vosCooldownSaveFailed = true;
-      }
-    }
-    if (entry.recipients) mcAggregate(entry);
-    else entry.status = legsAll[0].leg.status;
-    emitHistory(host.name);
-    const parts = [];
-    if (plan.skipped.length)
-      parts.push("Pominięto: " + plan.skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
-    if (failed.length)
-      parts.push("Nie wysłano do " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
-    if (vosCooldownSaveFailed)
-      parts.push("Nie zapisano blokady czasowej wiadomości głosowej — przed kolejną wysyłką odczekaj 120 sekund");
-    setStatus(parts.join(" · "), parts.length ? "error" : "info");
-    return { ok: failed.length === 0, skipped: plan.skipped, failed };
   }
 
   // U4c: głosówka z pliku (spec 16.6 pkt 1b) — wejście bajty, potem TEN SAM
@@ -2835,6 +2912,7 @@ export function createArkszeptLogic(deps) {
       durationMs: durationMs,
       diet: dietFromWebm(webm),
       caption: "",
+      revision: 0,
       sourceName: "z pliku: " + name,
       cut: capped.cut,
       cutToMs: vosCapMs,
