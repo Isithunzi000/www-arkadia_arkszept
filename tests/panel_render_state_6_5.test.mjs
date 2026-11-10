@@ -267,6 +267,24 @@ test("6.5: nowy podgląd nie dziedziczy fokusu starego — kontrola bazy", async
   assert.notEqual(fixture.root.activeElement, current, "inny obiekt podglądu nie przejmuje fokusu");
 });
 
+test("5.5: odlaczone pole podpisu nie zmienia nowszego podgladu", async () => {
+  const fixture = await makePanel();
+  const oldPreview = voicePreview("stary");
+  fixture.setVoicePreview(oldPreview);
+  fixture.panel.handleEvent("processing");
+  const oldInput = fixture.root.querySelector(".vos-caption");
+  const newPreview = voicePreview("nowy");
+  fixture.setVoicePreview(newPreview);
+  fixture.panel.handleEvent("processing");
+  oldInput.value = "stare zdarzenie";
+  oldInput.dispatchEvent(new fixture.dom.window.Event("input", { bubbles: true, composed: true }));
+  assert.equal(oldPreview.caption, "stary");
+  assert.equal(oldPreview.revision, 0);
+  assert.equal(newPreview.caption, "nowy");
+  assert.equal(newPreview.revision, 0);
+  assert.equal(fixture.root.querySelector(".vos-caption").value, "nowy");
+});
+
 test("6.5: rerender poza dołem zachowuje przewijanie — kontrola bazy", async () => {
   const fixture = await makePanel();
   const hist = fixture.root.querySelector(".hist");

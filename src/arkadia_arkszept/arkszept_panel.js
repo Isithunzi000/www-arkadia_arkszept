@@ -3430,7 +3430,10 @@ export function createArkszeptPanel(opts) {
       capCount.classList.toggle("over", bytes > 100);
     };
     updateCap();
+    const captionOwner = preview;
     capInput.addEventListener("input", () => {
+      // Odlaczone pole nalezy do starego podgladu i nie moze zmienic nowszego szkicu.
+      if (logic.voicePreview() !== captionOwner) return;
       logic.setVoiceCaption(capInput.value);
       updateCap();
       renderHistory(); // przeliczenie wariantow (caption je budzet)
