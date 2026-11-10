@@ -28,7 +28,7 @@ import {
 } from "./ios_state.js";
 // W18: kuratorski zestaw pickera (sekcje + polskie nazwy) — 1:1 z dg,
 // ktory importuje ten sam plik (dg L64); www mialo lokalna krotka liste
-import { EMOJI_SECTIONS } from "./emoji.js";
+import { EMOJI_ALL, EMOJI_SECTIONS } from "./emoji.js";
 import { createLocalStorageAdapter } from "./storage.js";
 
 function avatarColor(name) {
@@ -2203,14 +2203,27 @@ export function createArkszeptPanel(opts) {
   // listy — sekcje kuratorskie + pelne polskie nazwy do wyszukiwarki
   const EMOJI_RECENT_KEY = "arkszept.emoji_recent";
   const EMOJI_RECENT_MAX = 16;
+  const EMOJI_RECENT_KNOWN = new Set(EMOJI_ALL.map((item) => item.ch));
+  function normalizeEmojiRecent(value) {
+    if (!Array.isArray(value)) return [];
+    const seen = new Set();
+    const result = [];
+    for (const item of value) {
+      if (typeof item !== "string" || !EMOJI_RECENT_KNOWN.has(item) || seen.has(item)) continue;
+      seen.add(item);
+      result.push(item);
+      if (result.length === EMOJI_RECENT_MAX) break;
+    }
+    return result;
+  }
   function emojiRecent() {
     try {
-      const r = JSON.parse(localStorage.getItem(EMOJI_RECENT_KEY) || "[]");
-      return Array.isArray(r) ? r.filter((x) => typeof x === "string") : [];
+      const raw = localStorage.getItem(EMOJI_RECENT_KEY);
+      return normalizeEmojiRecent(raw ? JSON.parse(raw) : []);
     } catch (err) { return []; }
   }
   function emojiRemember(ch) {
-    const r = [ch, ...emojiRecent().filter((x) => x !== ch)].slice(0, EMOJI_RECENT_MAX);
+    const r = normalizeEmojiRecent([ch, ...emojiRecent()]);
     return panelStorage.set(EMOJI_RECENT_KEY, JSON.stringify(r));
   }
   function closeEmoji() {
