@@ -60,7 +60,9 @@ import {
   planMulticastVariants,
   resampleTo8k,
   trimSilence,
+  voiceBitstreamComplete,
   voiceDietCapMs,
+  voiceMinimumSamples,
   voiceTierLines,
 } from "./vos.js";
 import { demuxOpusWebM, muxOpusWebM, packOpusDiet, unpackOpusDiet } from "./webm.js";
@@ -2365,6 +2367,8 @@ export function createArkszeptLogic(deps) {
     await vosAudio().playWebm(muxOpusWebM(d.packets));
   }
 
+  const VOICE_SHORT_OR_INCOMPLETE = "Nagranie jest za krótkie lub niekompletne — spróbuj ponownie";
+
   function voiceCooldownLeft() {
     return cooldownRemaining(now(), storageGet(VOS_COOLDOWN_KEY));
   }
@@ -2549,11 +2553,16 @@ export function createArkszeptLogic(deps) {
       // mono Int16; wspolny cap przycina go przed kazdym kodekiem.
       const capped = cutVoiceCap(trimmed.pcm, res.sampleRate, "solo", recCapMs);
       const cappedDurationMs = Math.floor(capped.pcm.length * 1000 / res.sampleRate);
+      const micDiet = dietFromWebm(res.webm);
+      if (capped.pcm.length < voiceMinimumSamples(res.sampleRate) || (res.webm !== null && !micDiet)) {
+        setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
+        return { ok: false, reason: "za krótkie lub niekompletne" };
+      }
       vosPreview = {
         pcm: capped.pcm,
         sampleRate: res.sampleRate, // nagrywanie zawsze 8000 (adapter)
         durationMs: cappedDurationMs,
-        diet: dietFromWebm(res.webm),
+        diet: micDiet,
         caption: "",
         revision: 0,
       };
@@ -2709,11 +2718,24 @@ export function createArkszeptLogic(deps) {
         if (!snapshotCurrent()) return aborted();
         for (const v of plan.variants) {
           if (!snapshotCurrent()) return aborted();
+          if (snapshot.preview.pcm.length < voiceMinimumSamples(snapshot.preview.sampleRate, v.codecId)) {
+            setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
+            return { ok: false, skipped: plan.skipped, failed: [], reason: "za krótkie lub niekompletne" };
+          }
           if (v.codecId === 6) {
-            if (snapshot.preview.diet) bitsByCodec.set(6, snapshot.preview.diet);
+            const diet = snapshot.preview.diet;
+            if (!voiceBitstreamComplete(6, diet)) {
+              setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
+              return { ok: false, skipped: plan.skipped, failed: [], reason: "za krótkie lub niekompletne" };
+            }
+            bitsByCodec.set(6, diet);
           } else {
             const bits = await vosAudio().encodeCodec2(vosPreviewPcm8k(snapshot.preview), v.codecId);
             if (!snapshotCurrent()) return aborted();
+            if (!voiceBitstreamComplete(v.codecId, bits)) {
+              setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
+              return { ok: false, skipped: plan.skipped, failed: [], reason: "za krótkie lub niekompletne" };
+            }
             bitsByCodec.set(v.codecId, bits);
           }
         }
@@ -2891,6 +2913,12 @@ export function createArkszeptLogic(deps) {
     const dietPlan = dietN > 0 ? vosDietPlan(dietN, voiceBudgetBytes(vosDietLines(dietN, fileTargets))) : null;
     const vosCapMs = dietPlan ? dietPlan.capMs : vosMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
     const capped = cutVoiceCap(trimmed.pcm, decoded.sampleRate, vosMode, vosCapMs);
+    if (capped.pcm.length < voiceMinimumSamples(decoded.sampleRate)) {
+      vosProcessingFile = false;
+      emitProcessing();
+      setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
+      return { ok: false, reason: "za krótkie lub niekompletne" };
+    }
     const durationMs = Math.min(
       Math.round((capped.pcm.length / decoded.sampleRate) * 1000),
       vosCapMs
@@ -2900,12 +2928,22 @@ export function createArkszeptLogic(deps) {
     // pliki od Opusa i pchal je w Codec2 — glowna przyczyna fatalnej
     // jakosci); awaria enkodera = diet null i drabinka spada na Codec2
     let webm = null;
+    let encodedDiet = null;
     if (dietPlan) {
       try {
         webm = await vosAudio().encodeOpusWebm(capped.pcm, decoded.sampleRate, dietPlan.bitrateBps);
+        encodedDiet = dietFromWebm(webm);
+        if (!encodedDiet) {
+          if (!current()) return { ok: false, reason: "przerwane" };
+          vosProcessingFile = false;
+          emitProcessing();
+          setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
+          return { ok: false, reason: "za krótkie lub niekompletne" };
+        }
       } catch {
         if (!current()) return { ok: false, reason: "przerwane" };
         webm = null; // drabinka spadnie na Codec2
+        encodedDiet = null;
       }
     }
     if (!current()) return { ok: false, reason: "przerwane" };
@@ -2914,7 +2952,7 @@ export function createArkszeptLogic(deps) {
       pcm: capped.pcm,
       sampleRate: decoded.sampleRate,
       durationMs: durationMs,
-      diet: dietFromWebm(webm),
+      diet: encodedDiet,
       caption: "",
       revision: 0,
       sourceName: "z pliku: " + name,

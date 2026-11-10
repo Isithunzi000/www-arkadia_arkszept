@@ -206,6 +206,81 @@ test("5.3: opozniony stop multi przycina rzeczywisty PCM do 6,32 s", async () =>
   assert.equal(preview.durationMs, 6320);
 });
 
+test("5.4: mikrofon odrzuca PCM krotszy niz jedna ramka", async () => {
+  const audio = makeFakeAudio({ durationMs: 10 });
+  const { A } = await setupThree({ audio });
+  await A.logic.startVoice("Boria", ["Boria"]);
+  const result = await A.logic.finishVoice();
+  assert.equal(result.ok, false);
+  assert.equal(A.logic.voicePreview(), null);
+  assert.match(lastStatus(A.statuses), /za krótkie lub niekompletne/);
+});
+
+test("5.4: mikrofon odrzuca WebM bez kompletnej diety", async () => {
+  const audio = makeFakeAudio();
+  const stop = audio.stop.bind(audio);
+  audio.stop = async () => ({ ...await stop(), webm: new Uint8Array([1, 2, 3]) });
+  const { A } = await setupThree({ audio });
+  await A.logic.startVoice("Boria", ["Boria"]);
+  const result = await A.logic.finishVoice();
+  assert.equal(result.ok, false);
+  assert.equal(A.logic.voicePreview(), null);
+  assert.match(lastStatus(A.statuses), /za krótkie lub niekompletne/);
+});
+
+test("5.4: plik odrzuca PCM krotszy niz jedna ramka", async () => {
+  const { A } = await setupThree();
+  const result = await A.logic.voiceProcessFile(
+    "Boria", ["Boria"], new TextEncoder().encode("FAKEAUD:10"), "krotki.aud"
+  );
+  assert.equal(result.ok, false);
+  assert.equal(A.logic.voicePreview(), null);
+  assert.match(lastStatus(A.statuses), /za krótkie lub niekompletne/);
+});
+
+test("5.4: plik odrzuca zakodowany WebM bez kompletnej diety", async () => {
+  const audio = makeFakeAudio();
+  audio.encodeOpusWebm = async () => new Uint8Array([1, 2, 3]);
+  const { A } = await setupThree({ audio });
+  const result = await A.logic.voiceProcessFile(
+    "Boria", ["Boria"], new TextEncoder().encode("FAKEAUD:1500"), "niekompletny.aud"
+  );
+  assert.equal(result.ok, false);
+  assert.equal(A.logic.voicePreview(), null);
+  assert.match(lastStatus(A.statuses), /za krótkie lub niekompletne/);
+});
+
+async function sendEncodedBits(bits) {
+  const audio = makeFakeAudio();
+  audio.encodeCodec2 = async () => bits;
+  const { A } = await setupThree({ audio });
+  await A.logic.startVoice("Boria", ["Boria"]);
+  await A.logic.finishVoice();
+  const contact = A.logic.getContact("Boria");
+  const historyBefore = contact.history.length;
+  const sentBefore = A.sent.length;
+  const result = await A.logic.sendVoice("Boria", ["Boria"]);
+  return { A, contact, historyBefore, sentBefore, result };
+}
+
+test("5.4: pusty wynik enkodera nie tworzy wpisu ani ramki", async () => {
+  const { A, contact, historyBefore, sentBefore, result } = await sendEncodedBits(new Uint8Array(0));
+  assert.equal(result.ok, false);
+  assert.equal(contact.history.length, historyBefore);
+  assert.equal(A.sent.length, sentBefore);
+  assert.ok(A.logic.voicePreview());
+  assert.match(lastStatus(A.statuses), /za krótkie lub niekompletne/);
+});
+
+test("5.4: ulamkowa ramka enkodera nie tworzy wpisu ani ramki", async () => {
+  const { A, contact, historyBefore, sentBefore, result } = await sendEncodedBits(new Uint8Array(7));
+  assert.equal(result.ok, false);
+  assert.equal(contact.history.length, historyBefore);
+  assert.equal(A.sent.length, sentBefore);
+  assert.ok(A.logic.voicePreview());
+  assert.match(lastStatus(A.statuses), /za krótkie lub niekompletne/);
+});
+
 test("W5.1: Anuluj -> zero komend, status anulowano, brak wpisu", async () => {
   const { A } = await setupThree();
   await A.logic.startVoice("Boria", ["Boria"]);

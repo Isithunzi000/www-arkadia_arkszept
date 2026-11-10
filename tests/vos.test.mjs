@@ -57,6 +57,31 @@ describe("trim ciszy (16.6 pkt 2)", () => {
     });
 });
 
+describe("5.4: kompletnosc nagrania nadawczego", () => {
+    test("minimum PCM odpowiada jednej pelnej ramce kodeka", async () => {
+        const vos = await import("../src/arkadia_arkszept/vos.js");
+        assert.equal(typeof vos.voiceMinimumSamples, "function");
+        assert.equal(vos.voiceMinimumSamples(8000, 0), 160);
+        assert.equal(vos.voiceMinimumSamples(8000, 2), 320);
+        assert.equal(vos.voiceMinimumSamples(16000), 320);
+        assert.equal(vos.voiceMinimumSamples(0, 0), Number.POSITIVE_INFINITY);
+    });
+
+    test("bitstream odrzuca pustote, ulamkowa ramke i uszkodzona diete", async () => {
+        const vos = await import("../src/arkadia_arkszept/vos.js");
+        const { packOpusDiet } = await import("../src/arkadia_arkszept/webm.js");
+        assert.equal(typeof vos.voiceBitstreamComplete, "function");
+        assert.equal(vos.voiceBitstreamComplete(0, new Uint8Array(0)), false);
+        assert.equal(vos.voiceBitstreamComplete(0, new Uint8Array(8)), true);
+        assert.equal(vos.voiceBitstreamComplete(0, new Uint8Array(7)), false);
+        assert.equal(vos.voiceBitstreamComplete(1, new Uint8Array(6)), true);
+        assert.equal(vos.voiceBitstreamComplete(2, new Uint8Array(7)), true);
+        assert.equal(vos.voiceBitstreamComplete(3, new Uint8Array(4)), false);
+        assert.equal(vos.voiceBitstreamComplete(6, new Uint8Array([1, 2, 3])), false);
+        assert.equal(vos.voiceBitstreamComplete(6, packOpusDiet([new Uint8Array([1, 2, 3])])), true);
+    });
+});
+
 describe("drabinka auto-doboru kodeka (16.5)", () => {
     test("twardy stop 10 s i stale", () => {
         assert.equal(VOICE_HARD_STOP_MS, 10000);
