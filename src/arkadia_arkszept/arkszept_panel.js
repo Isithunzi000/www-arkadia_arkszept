@@ -655,6 +655,9 @@ export function createArkszeptPanel(opts) {
     /* W28 1:1 z dg: widoczność paneli w trybie 1-panel (dg
        arkszept-two-pane L2601-2602 + renderPaneVisibility L4729-4743) */
     .hidden { display: none !important; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0;
+      margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0);
+      white-space: nowrap; border: 0; }
     /* W28 1:1 z dg .arkszept-back-btn (L7685-7699): strzałka powrotna
        z badge'm nieprzeczytanych — widoczna tylko w 1-panel */
     .back-btn { position: relative; background: none; border: none;
@@ -964,6 +967,9 @@ export function createArkszeptPanel(opts) {
 
   const statusLine = doc.createElement("div");
   statusLine.className = "status";
+  statusLine.setAttribute("role", "status");
+  statusLine.setAttribute("aria-live", "polite");
+  statusLine.setAttribute("aria-atomic", "true");
   // W31 (D5): montaz w .bottom-row (dg bottomRow L7950-7953) — nizej
 
   // --- kontrolki per-contact (W4-krok 3, port rp 4.0.2): szyfruj /
@@ -1363,6 +1369,10 @@ export function createArkszeptPanel(opts) {
   function renderMenu() {
     menuList.textContent = "";
     menuList.style.display = menuOpen ? "" : "none";
+    menuList.setAttribute("role", pendingMenuConfirm ? "alertdialog" : "menu");
+    menuList.removeAttribute("aria-modal");
+    menuList.removeAttribute("aria-label");
+    menuList.removeAttribute("aria-describedby");
     menuBtn.setAttribute("aria-expanded", menuOpen ? "true" : "false");
     const c = activeContact();
     const encOn = c ? c.encryptOut !== false : true;
@@ -1372,6 +1382,7 @@ export function createArkszeptPanel(opts) {
       b.type = "button";
       b.className = "menu-item" + (cls ? " " + cls : "");
       b.setAttribute("data-action", action);
+      b.setAttribute("role", "menuitem");
       b.textContent = label;
       b.title = title;
       b.disabled = !!disabled;
@@ -1386,9 +1397,13 @@ export function createArkszeptPanel(opts) {
       // w tryb TYLKO-pytanie (early return) — "Na pewno? [Tak][Nie]",
       // reszta pozycji znika; 'Nie' wraca do pelnej listy bez akcji
       if (pendingMenuConfirm) {
+        menuList.setAttribute("aria-modal", "false");
+        menuList.setAttribute("aria-label", "Potwierdzenie akcji");
         const q = doc.createElement("span");
         q.className = "menu-q";
+        q.id = "arkszept-menu-confirm-description";
         q.textContent = "Na pewno?";
+        menuList.setAttribute("aria-describedby", q.id);
         menuList.appendChild(q);
         const yes = doc.createElement("button");
         yes.type = "button";
@@ -1534,9 +1549,12 @@ export function createArkszeptPanel(opts) {
     bar.className = "form-guard";
     bar.setAttribute("role", "alertdialog");
     bar.setAttribute("aria-label", "Niezapisane zmiany");
+    bar.setAttribute("aria-modal", "false");
     const text = doc.createElement("span");
     text.className = "form-guard-text";
+    text.id = "arkszept-inline-guard-description";
     text.textContent = "Masz niezapisane zmiany.";
+    bar.setAttribute("aria-describedby", text.id);
     const save = doc.createElement("button");
     save.type = "button";
     save.className = "form-guard-save";
@@ -1705,11 +1723,22 @@ export function createArkszeptPanel(opts) {
   function validateFormFields(fields, errEl) {
     const missing = [];
     const invalid = [];
+    if (!errEl.id) errEl.id = "arkszept-contact-form-error";
+    errEl.setAttribute("role", "alert");
+    errEl.setAttribute("aria-atomic", "true");
     for (const f of fields) {
-      if (f.value === "") missing.push(f.label);
-      else if (!logic.NAME_RE.test(f.value)) invalid.push(f.label);
+      if (f.input) f.input.setAttribute("aria-describedby", errEl.id);
+      const isMissing = f.value === "";
+      const isInvalid = !isMissing && !logic.NAME_RE.test(f.value);
+      if (f.input) f.input.setAttribute("aria-invalid", isMissing || isInvalid ? "true" : "false");
+      if (isMissing) missing.push(f.label);
+      else if (isInvalid) invalid.push(f.label);
     }
-    if (missing.length === 0 && invalid.length === 0) return true;
+    if (missing.length === 0 && invalid.length === 0) {
+      errEl.textContent = "";
+      errEl.style.display = "none";
+      return true;
+    }
     const parts = [];
     if (missing.length > 0) parts.push("Uzupełnij: " + missing.join(", "));
     for (const l of invalid) parts.push(l + ": tylko litery, bez polskich znaków i spacji (a–z)");
@@ -1721,14 +1750,14 @@ export function createArkszeptPanel(opts) {
   // W16 1:1 z dargoth confirmAddContact (L5588-5606): wszystkie trzy formy
   // wymagane; duplikat (bez wzgledu na wielkosc liter) = zamkniecie formy,
   // przełączenie na istniejący kontakt + notka info — bez nadpisania form.
-  async function confirmAddContact(rawName, rawGenitive, rawDative, errEl) {
+  async function confirmAddContact(rawName, rawGenitive, rawDative, errEl, nameInput, genitiveInput, dativeInput) {
     const name = rawName.trim();
     const genitive = rawGenitive.trim();
     const dative = rawDative.trim();
     const ok = validateFormFields([
-      { label: "Imię", value: name },
-      { label: "Dopełniacz", value: genitive },
-      { label: "Celownik", value: dative },
+      { label: "Imię", value: name, input: nameInput },
+      { label: "Dopełniacz", value: genitive, input: genitiveInput },
+      { label: "Celownik", value: dative, input: dativeInput },
     ], errEl);
     if (!ok) return false;
     const existing = logic.findContactCi(name);
@@ -1754,7 +1783,7 @@ export function createArkszeptPanel(opts) {
 
   function submitAddForm() {
     if (!addOpen || !addRefs) return;
-    void confirmAddContact(addRefs.n.value, addRefs.g.value, addRefs.d.value, addRefs.err);
+    void confirmAddContact(addRefs.n.value, addRefs.g.value, addRefs.d.value, addRefs.err, addRefs.n, addRefs.g, addRefs.d);
   }
 
   // W16 1:1 z dargoth buildAddInline (L5434-5477): trzy pola, Enter =
@@ -1796,6 +1825,8 @@ export function createArkszeptPanel(opts) {
       el.type = "text";
       el.className = "add-field";
       el.placeholder = placeholder;
+      el.setAttribute("aria-label", placeholder);
+      el.setAttribute("aria-describedby", "arkszept-contact-form-error");
       el.autocomplete = "off";
       inputs.appendChild(el);
       return el;
@@ -1826,6 +1857,9 @@ export function createArkszeptPanel(opts) {
     form.appendChild(row);
     const err = doc.createElement("div");
     err.className = "add-err";
+    err.id = "arkszept-contact-form-error";
+    err.setAttribute("role", "alert");
+    err.setAttribute("aria-atomic", "true");
     err.style.display = "none";
     form.appendChild(err);
     hist.appendChild(form);
@@ -1859,17 +1893,17 @@ export function createArkszeptPanel(opts) {
     if (!editOpen || !editRefs) return;
     const c = activeContact();
     if (!c) { closeEditForm(); return; }
-    void confirmEditContact(c, editRefs.g.value, editRefs.d.value, editRefs.err);
+    void confirmEditContact(c, editRefs.g.value, editRefs.d.value, editRefs.err, editRefs.g, editRefs.d);
   }
 
   // W16 1:1 z dargoth confirmEditContact (L5612-5627): tylko dopełniacz +
   // celownik (mianownik read-only), walidacja zbiorcza, notka sukcesu.
-  async function confirmEditContact(c, rawGenitive, rawDative, errEl) {
+  async function confirmEditContact(c, rawGenitive, rawDative, errEl, genitiveInput, dativeInput) {
     const genitive = rawGenitive.trim();
     const dative = rawDative.trim();
     const ok = validateFormFields([
-      { label: "Dopełniacz", value: genitive },
-      { label: "Celownik", value: dative },
+      { label: "Dopełniacz", value: genitive, input: genitiveInput },
+      { label: "Celownik", value: dative, input: dativeInput },
     ], errEl);
     if (!ok) return false;
     const res = await logic.editContact(c.name, genitive, dative);
@@ -1925,6 +1959,8 @@ export function createArkszeptPanel(opts) {
       el.type = "text";
       el.className = "edit-field";
       el.placeholder = placeholder;
+      el.setAttribute("aria-label", placeholder);
+      el.setAttribute("aria-describedby", "arkszept-contact-form-error");
       el.autocomplete = "off";
       el.setAttribute("data-field", field);
       el.value = value || "";
@@ -1952,6 +1988,9 @@ export function createArkszeptPanel(opts) {
     form.appendChild(row);
     const err = doc.createElement("div");
     err.className = "edit-err";
+    err.id = "arkszept-contact-form-error";
+    err.setAttribute("role", "alert");
+    err.setAttribute("aria-atomic", "true");
     err.style.display = "none";
     form.appendChild(err);
     hist.appendChild(form);
@@ -2204,11 +2243,19 @@ export function createArkszeptPanel(opts) {
     panel.className = "emoji-panel";
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "Wstaw emoji");
+    panel.setAttribute("aria-modal", "false");
+    const description = doc.createElement("div");
+    description.className = "sr-only";
+    description.id = "arkszept-emoji-description";
+    description.textContent = "Wyszukaj lub wybierz emoji do wstawienia do wiadomości.";
+    panel.setAttribute("aria-describedby", description.id);
+    panel.appendChild(description);
     emojiBtn.setAttribute("aria-expanded", "true");
     const search = doc.createElement("input");
     search.type = "text";
     search.className = "emoji-search";
     search.placeholder = "Szukaj emoji…";
+    search.setAttribute("aria-label", "Szukaj emoji");
     const recentBox = doc.createElement("div");
     recentBox.className = "emoji-recent";
     const grid = doc.createElement("div");
@@ -3276,11 +3323,15 @@ export function createArkszeptPanel(opts) {
     if (logic.vosProcessingFile && logic.vosProcessingFile()) {
       const view = doc.createElement("div");
       view.className = "vos-preview arkszept-vos-processing";
+      view.setAttribute("aria-busy", "true");
       const h = doc.createElement("h4");
       h.textContent = "Wiadomość głosowa — podgląd";
       view.appendChild(h);
       const note = doc.createElement("div");
       note.className = "vos-processing-note";
+      note.setAttribute("role", "status");
+      note.setAttribute("aria-live", "polite");
+      note.setAttribute("aria-atomic", "true");
       note.textContent = "Przetwarzanie pliku audio…";
       view.appendChild(note);
       hist.appendChild(view);
@@ -3890,11 +3941,15 @@ export function createArkszeptPanel(opts) {
         && !(logic.imagePreview && logic.imagePreview())) {
       const view = doc.createElement("div");
       view.className = "img-preview arkszept-ios-encoding";
+      view.setAttribute("aria-busy", "true");
       const h = doc.createElement("h4");
       h.textContent = "Obraz — podgląd";
       view.appendChild(h);
       const note = doc.createElement("div");
       note.className = "img-encoding-note";
+      note.setAttribute("role", "status");
+      note.setAttribute("aria-live", "polite");
+      note.setAttribute("aria-atomic", "true");
       note.textContent = IMG_NOTE_PROCESSING; // kontrakt B4 (po ludzku)
       view.appendChild(note);
       hist.appendChild(view);
@@ -3904,6 +3959,7 @@ export function createArkszeptPanel(opts) {
     if (!preview) { revokePvUrl(); return; }
     const view = doc.createElement("div");
     view.className = "img-preview";
+    view.setAttribute("aria-busy", String(!!(logic.iosEncoding && logic.iosEncoding())));
 
     const h = doc.createElement("h4");
     h.textContent = "Obraz — podgląd";
@@ -3928,6 +3984,9 @@ export function createArkszeptPanel(opts) {
     if (logic.iosEncoding && logic.iosEncoding()) {
       const note = doc.createElement("div");
       note.className = "img-encoding-note";
+      note.setAttribute("role", "status");
+      note.setAttribute("aria-live", "polite");
+      note.setAttribute("aria-atomic", "true");
       note.textContent = (logic.imageGrayRecalc && logic.imageGrayRecalc())
         ? IMG_NOTE_GRAY
         : IMG_NOTE_PROCESSING;
@@ -4055,6 +4114,12 @@ export function createArkszeptPanel(opts) {
     ov.setAttribute("aria-modal", "true");
     ov.setAttribute("aria-label", "Podgląd obrazu");
     ov.tabIndex = 0;
+    const description = doc.createElement("div");
+    description.className = "sr-only";
+    description.id = "arkszept-img-overlay-description";
+    description.textContent = "Kliknij podgląd lub naciśnij Escape, aby zamknąć.";
+    ov.setAttribute("aria-describedby", description.id);
+    ov.appendChild(description);
     const zimg = doc.createElement("img");
     zimg.className = "img-zoom-img";
     zimg.src = zoomUrl;
