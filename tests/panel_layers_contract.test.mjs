@@ -50,8 +50,7 @@ test("zoom: dialog ma ARIA, fokus początkowy, pułapkę Tab i przywracanie foku
   ui.win.URL.createObjectURL = () => "blob:zoom";
   ui.win.URL.revokeObjectURL = () => {};
   addImageEntry(ui);
-  const opener = $(ui.root, ".img-thumb");
-  opener.tabIndex = 0; // jsdom: <img> bez tabIndex nie przyjmuje fokusu
+  const opener = $(ui.root, ".img-open");
   opener.focus();
   click(ui.win, opener);
 
@@ -66,8 +65,7 @@ test("zoom: dialog ma ARIA, fokus początkowy, pułapkę Tab i przywracanie foku
   assert.equal(tab.defaultPrevented, true, "Tab nie wypuszcza fokusu z dialogu");
   assert.equal(ui.root.activeElement, overlay);
 
-  const returnTarget = $(ui.root, ".img-thumb");
-  returnTarget.tabIndex = 0;
+  const returnTarget = $(ui.root, ".img-open");
   returnTarget.getClientRects = () => [{ width: 10, height: 10 }];
   assert.equal(pointerdown(ui.win, ui.doc.querySelector("#outside")), true,
     "outside-click nie jest anulowany");
@@ -76,8 +74,7 @@ test("zoom: dialog ma ARIA, fokus początkowy, pułapkę Tab i przywracanie foku
 
   click(ui.win, returnTarget);
   assert.ok($(ui.root, ".img-zoom"));
-  const secondReturnTarget = $(ui.root, ".img-thumb");
-  secondReturnTarget.tabIndex = 0;
+  const secondReturnTarget = $(ui.root, ".img-open");
   secondReturnTarget.getClientRects = () => [{ width: 10, height: 10 }];
   escape(ui.win);
   assert.equal($(ui.root, ".img-zoom"), null);

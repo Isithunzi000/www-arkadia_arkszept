@@ -361,7 +361,7 @@ export function createArkszeptPanel(opts) {
       transform: translateX(-50%); display: inline-flex; align-items: center;
       gap: 0.4rem; background: var(--arkszept-accent); color: var(--arkszept-bg);
       border: 1px solid var(--arkszept-accent); border-radius: 999px;
-      padding: 0.3rem 0.8rem; font-size: 12px; cursor: pointer; }
+      padding: 0.3rem 0.8rem; font-family: inherit; font-size: 12px; cursor: pointer; }
 .newbelow-count { background: rgba(0,0,0,0.25); border-radius: 999px;
       padding: 0 0.45rem; font-size: 11px; }
     /* W31 (D5-B) 1:1 dg msg (L2773-2778): wpis = karta pelnej szerokosci */
@@ -588,6 +588,9 @@ export function createArkszeptPanel(opts) {
 .img-gray-row { display: flex; gap: 0.35rem; align-items: center;
       color: var(--arkszept-text); font-size: 12px; margin: 0; cursor: pointer; }
 .img-row { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.img-open { display: block; max-width: 100%; margin: 0; padding: 0;
+      border: 0; background: transparent; color: inherit; font: inherit;
+      text-align: left; cursor: zoom-in; }
 .img-thumb { max-width: 100%; max-height: 9rem; border-radius: 0.35rem;
       display: block; margin-top: 0.25rem; cursor: zoom-in; }
 .img-zoom { position: absolute; inset: 0; background: rgba(0,0,0,0.85);
@@ -598,7 +601,8 @@ export function createArkszeptPanel(opts) {
     /* W7.2/W31 (D5-B) 1:1 dg msg-timed (L2866-2870): przerywana ramka na
        CELEJ karcie (dg nie ma dymkow), radius 0.4rem=6px, hover accent;
        placeholder italic dim z ikona; odliczanie = span accent w META */
-    .row.msg-timed { border-style: dashed; border-radius: 6px; cursor: pointer; }
+    .row.msg-timed { width: 100%; border-style: dashed; border-radius: 6px;
+      color: inherit; font: inherit; text-align: left; cursor: pointer; }
     .row.msg-timed:hover { border-color: var(--arkszept-accent); }
     .msg-timed .bubble { display: flex; align-items: center; gap: 6px;
       color: var(--arkszept-text-dim); font-style: italic; padding: 2px 3px; }
@@ -942,7 +946,8 @@ export function createArkszeptPanel(opts) {
   histWrap.appendChild(hist);
   main.appendChild(histWrap);
 
-  const newBelow = doc.createElement("div");
+  const newBelow = doc.createElement("button");
+  newBelow.type = "button";
   newBelow.className = "newbelow";
   newBelow.style.display = "none";
   const newBelowChevron = doc.createElement("span");
@@ -2888,14 +2893,15 @@ export function createArkszeptPanel(opts) {
       // szerokosci (own=surface / in=surface-2 / info=transparent) — NIE
       // dymek lewo/prawo; info tez karta, z meta czasu (dg L3363) i
       // kolorem kind na tresci (dg c-* L3464-3471)
-      const row = doc.createElement("div");
+      const timedHidden = !!(e.ttlSec && e.dir === "in" && !e.revealed);
+      const row = doc.createElement(timedHidden ? "button" : "div");
+      if (timedHidden) row.type = "button";
       setRenderFocusKey(row, "history-message:" + historyEntryFocusKey(e));
       row.className = "row " + (e.dir === "out" ? "out" : e.dir === "in" ? "in" :
         "info" + (e.kind === "error" ? " error" : e.kind === "success" ? " success" : ""));
       // F9 (rp L3216): przychodząca znikająca przed odsłonięciem —
       // placeholder; treść ukryta, odliczanie startuje dopiero od
       // odczytania (AFK-safe), placeholder sam nigdy nie wygasa.
-      const timedHidden = !!(e.ttlSec && e.dir === "in" && !e.revealed);
       if (timedHidden) {
         row.classList.add("msg-timed");
         row.title = "Kliknij, aby odczytać";
@@ -3020,14 +3026,22 @@ export function createArkszeptPanel(opts) {
       // tresci (body.appendChild(img)); klik = zoom (klon URL, W9);
       // F9: miniatura znikajacej widoczna dopiero po odsłonięciu
       if (e.image && !timedHidden) {
+        const openButton = doc.createElement("button");
+        setRenderFocusKey(openButton, "history-image:" + historyEntryFocusKey(e));
+        openButton.type = "button";
+        openButton.className = "img-open";
+        openButton.title = "Powiększ obraz";
+        openButton.setAttribute("aria-label", "Powiększ obraz");
+        openButton.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          openZoom(e);
+        });
         const im = doc.createElement("img");
-        setRenderFocusKey(im, "history-image:" + historyEntryFocusKey(e));
         im.className = "img-thumb";
         im.src = logic.imageUrlFor(e);
         im.alt = String(e.text || "obraz");
-        // 1:1 dg iosOpenOverlay: brak title na miniaturze (P28)
-        im.addEventListener("click", () => openZoom(e));
-        bub.appendChild(im);
+        openButton.appendChild(im);
+        bub.appendChild(openButton);
       }
       // F10 (rp L3272-3315) / W31 (D5-B) 1:1 dg L3493-3541: inline
       // potwierdzenie kasowania ZAMIAST tresci (meta zostaje nad)
@@ -4026,12 +4040,12 @@ export function createArkszeptPanel(opts) {
     if (!win || !e.image) return;
     closeTransientLayers();
     const active = root.activeElement || doc.activeElement;
-    const thumbs = [...root.querySelectorAll(".img-thumb")];
+    const thumbs = [...root.querySelectorAll(".img-open")];
     const returnThumbIndex = thumbs.indexOf(active);
     zoomReturnFocus = active && typeof active.focus === "function" ? active : null;
     renderHistory(); // usuwa także inline pickery/potwierdzenia spod zoomu
     if (returnThumbIndex >= 0) {
-      zoomReturnFocus = root.querySelectorAll(".img-thumb")[returnThumbIndex] || null;
+      zoomReturnFocus = root.querySelectorAll(".img-open")[returnThumbIndex] || null;
     }
     const mime = e.image.format === 3 ? "image/avif" : "image/webp";
     zoomUrl = win.URL.createObjectURL(new win.Blob([e.image.bytes], { type: mime }));

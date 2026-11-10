@@ -13,6 +13,15 @@ import { createArkszeptPanel } from "../src/arkadia_arkszept/arkszept_panel.js";
 const tick = () => new Promise((r) => setTimeout(r, 20));
 const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
 
+async function waitFor(condition, message) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    if (condition()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail(message);
+}
+
 function makeFakeIos(opts = {}) {
   return {
     encodings: [],
@@ -97,7 +106,11 @@ async function setupPaired(optsA = {}, optsB = {}) {
   const acc = payloadOf(B.sent[B.sent.length - 1]);
   B.logic.onLine("Szepczesz do Adal: " + acc);
   A.logic.onLine("Boria szepcze do ciebie: " + acc);
-  await tick();
+  await waitFor(
+    () => A.logic.getContact("Boria").machine.session.active &&
+      B.logic.getContact("Adal").machine.session.active,
+    "obie strony muszą mieć aktywną sesję przed testem obrazu"
+  );
   panelA.open();
   panelB.open();
   panelA.selectContact("Boria");
@@ -228,12 +241,17 @@ test("W6.3: Wyślij -> drut -> dymek odbiorcy z miniaturą .img-thumb", async ()
   await tick();
   const sentBefore = ctx.A.sent.length;
   $$(rootA(ctx), ".img-preview .pbtn").find((b) => b.textContent === "Wyślij").click();
-  await tick();
-  await tick();
+  await waitFor(
+    () => ctx.A.sent.length === sentBefore + 1,
+    "ramka obrazu na drut; status: " + $(rootA(ctx), ".status").textContent
+  );
   assert.equal(ctx.A.sent.length, sentBefore + 1, "ramka obrazu na drut");
   // odbiorca: dymek z miniaturą
   ctx.B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(ctx.A.sent[ctx.A.sent.length - 1]));
-  await tick();
+  await waitFor(
+    () => ctx.B.logic.getContact("Adal").history.some((entry) => entry.image),
+    "obraz musi być w historii odbiorcy przed odświeżeniem panelu"
+  );
   ctx.panelB.handleEvent("history", { name: "Adal" });
   const thumb = $(ctx.panelB._root, ".img-thumb");
   assert.ok(thumb, "miniatura .img-thumb w dymku odbiorcy");
@@ -250,11 +268,17 @@ test("W6.3: Wyślij -> drut -> dymek odbiorcy z miniaturą .img-thumb", async ()
 test("W6.3: zoom overlay z KLONEM blob URL — klon żyje po revoke oryginału, Zamknij zwalnia klon", async () => {
   const ctx = await setupPaired();
   await driveImageInput(ctx, [1, 2, 3], "f.png", "image/png");
+  const sentBefore = ctx.A.sent.length;
   $$(rootA(ctx), ".img-preview .pbtn").find((b) => b.textContent === "Wyślij").click();
-  await tick();
-  await tick();
+  await waitFor(
+    () => ctx.A.sent.length === sentBefore + 1,
+    "ramka obrazu dla zoomu; status: " + $(rootA(ctx), ".status").textContent
+  );
   ctx.B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(ctx.A.sent[ctx.A.sent.length - 1]));
-  await tick();
+  await waitFor(
+    () => ctx.B.logic.getContact("Adal").history.some((entry) => entry.image),
+    "obraz dla zoomu musi być w historii odbiorcy"
+  );
   ctx.panelB.handleEvent("history", { name: "Adal" });
   const entry = ctx.B.logic.getContact("Adal").history.filter((e) => e.image).at(-1);
   const orig = ctx.B.logic.imageUrlFor(entry);
