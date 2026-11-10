@@ -65,12 +65,12 @@ test("lastSentRef i akcje zachowują msgId oraz controlOperationId", () => {
     assert.ok(body.includes("msgId: msgId"), `${name} bez msgId w sentRef`);
     assert.ok(body.includes("controlOperationId: controlOperationId"), `${name} bez identyfikatora operacji`);
   }
-  const body = fnBody("sendReaction");
-  assert.notEqual(body, "", "brak sendReaction");
-  assert.ok(body.includes('ctrl: "react"'), "sendReaction bez ctrl react");
-  assert.ok(body.includes("msgId: msgId"), "sendReaction bez msgId w sentRef");
-  assert.ok(body.includes("controlOperationId: controlOperationId"), "sendReaction bez identyfikatora operacji");
-  assert.ok(body.includes("lastSentAt = now()"), "sendReaction bez lastSentAt");
+  const body = fnBody("sendReactionQueued");
+  assert.notEqual(body, "", "brak sendReactionQueued");
+  assert.ok(body.includes('ctrl: "react"'), "sendReactionQueued bez ctrl react");
+  assert.ok(body.includes("msgId: msgId"), "sendReactionQueued bez msgId w sentRef");
+  assert.ok(body.includes("controlOperationId: controlOperationId"), "sendReactionQueued bez identyfikatora operacji");
+  assert.ok(body.includes("lastSentAt = now()"), "sendReactionQueued bez lastSentAt");
 });
 
 test("CTRL_ERROR_MSGS zawiera statusy dla resetu i reakcji", () => {

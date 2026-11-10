@@ -139,7 +139,7 @@ Stan www z analizy i zamkniętego etapu 0 na bazie `e11591b`. Skróty: POTW. = p
 | 4.5 | kolizje form kontaktów | POTW. (J) | C | [x] ten commit; RED: 1 awaria i 3 kontrole zielone; GREEN: nowe 4/4, testy ukierunkowane 26/26, pelne 985 zdane, 0 bledow, 1 pominiety, paczka 8/8; build OK |
 | 4.6 | `{ok:false}` ignorowane przez kontrolki | POTW. (K) | C | [x] ten commit; RED: 8 zamierzonych awarii; GREEN: nowe 8/8, testy ukierunkowane 33/33, pelne 992 zdane, 0 bledow, 1 pominiety, paczka 8/8; build OK |
 | 4.7 | WIPE bez rollbacku | POTW. (L) | C | [x] ten commit; RED: 4 zamierzone awarie i 3 zielone kontrole bazy; GREEN: nowe 7/7, testy ukierunkowane 22/22, pelne 999 zdane, 0 bledow, 1 pominiety, paczka 8/8; build OK |
-| 4.8 | REACTION bez rollbacku | POTW. (M) | C | [ ] |
+| 4.8 | REACTION bez rollbacku | POTW. (M) | C | [x] ten commit; RED: 8 zamierzonych awarii i 1 zielona kontrola bazy; GREEN: nowe 9/9, testy ukierunkowane 62/62, pelne 1008 zdanych, 0 bledow, 1 pominiety, paczka 8/8; build OK |
 | 4.9 | nieudane zapisy storage jako sukces | POTW. (N; etap 0 pkt 3) | A | [x] |
 | 4.10 | dynamiczny prefiks postaci | POTW. (O) | A | [x] ten commit; RED: 7 awarii; GREEN: testy ukierunkowane 42/42, pelne 875 zdane, 0 bledow, 1 pominiety; build OK |
 | 5.1 | stare przetwarzanie pliku audio | POTW. (etap 0 pkt 4) | E | [ ] |

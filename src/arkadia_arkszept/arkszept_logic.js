@@ -916,6 +916,7 @@ export function createArkszeptLogic(deps) {
     else if (idx >= 0) list[idx] = { emoji, from };
     else list.push({ emoji, from });
     entry.reactions = list;
+    if (from === "ja") entry.reactionVersion = (entry.reactionVersion ?? 0) + 1;
   }
 
   // C3: toggle reakcji na nodze multicastu (per odbiorca; agregat w
@@ -3294,25 +3295,59 @@ export function createArkszeptLogic(deps) {
     return (c.machine.peerCaps & 0x10) !== 0;
   }
 
-  // Wysyłka reakcji (W7.2) 1:1 rp sendReaction L7161: toggle lokalny
-  // od razu (optymistyczny), echo kontrolne cicho (kind "react" — jak
-  // DELETE); niepowodzenie = status, bez cofania toggle'u.
+  // Jedna kolejka na wpis ustala kolejnosc swiadomych klikniec. Slaba mapa
+  // nie trzyma historii przy zyciu, a kazdy wywolujacy dostaje wlasny wynik.
+  const reactionQueues = new WeakMap();
+
   async function sendReaction(name, entry, emojiId) {
     const c = typeof name === "string" ? contacts.get(name) : name;
     if (!c || entry.counter === undefined) return false;
-    // fala B: bramka jak dla każdej kontrolki (transport = bearerOf);
-    // bez niej brak wymaganej formy wypuszczał na drut niezłożoną komendę
+    // Bramka jak dla kazdej kontrolki: bez wymaganej formy nie ma transportu.
     if (!gateForms(c, bearerOf(c), "reakcja")) return false;
+    const previous = reactionQueues.get(entry) || Promise.resolve();
+    const current = previous.then(() => sendReactionQueued(c, entry, emojiId));
+    const settled = current.catch(() => {
+      setStatus("Błąd wysyłki reakcji", "error");
+      return false;
+    });
+    reactionQueues.set(entry, settled);
+    return settled;
+  }
+
+  // Cofa wylacznie wlasny slot z wersja tej operacji. Reakcje rozmowcy
+  // dodane podczas awaita zostaja, a usuniety wpis nie jest reanimowany.
+  function rollbackReactionLocal(c, entry, version, previousOwn) {
+    if (!c.history.includes(entry) || entry.reactionVersion !== version) return;
+    const list = (entry.reactions || []).filter((r) => r.from !== "ja");
+    if (previousOwn) list.push(previousOwn);
+    entry.reactions = list;
+  }
+
+  async function sendReactionQueued(c, entry, emojiId) {
+    if (!c.history.includes(entry) || entry.counter === undefined) return false;
+    const operation = captureCharacterOperation(c);
+    if (!operation) return false;
+    const previousOwn = (entry.reactions || []).find((r) => r.from === "ja") || null;
     toggleReactionLocal(entry, emojiId, "ja");
+    const version = entry.reactionVersion;
+    if (version === undefined) return false;
+    const rollback = () => {
+      rollbackReactionLocal(c, entry, version, previousOwn);
+      emitHistory(c.name);
+    };
     emitHistory(c.name);
     let sealed;
     try {
       sealed = await c.machine.session.seal(buildReactionInner(emojiId, entry.counter));
+      if (!characterOperationCurrent(operation)) return false;
     } catch {
+      if (!characterOperationCurrent(operation)) return false;
+      rollback();
       setStatus("Błąd szyfrowania", "error");
       return false;
     }
     if (!sealed.ok) {
+      rollback();
       setStatus(sealErrorMessage(sealed.reason), "error");
       return false;
     }
@@ -3322,12 +3357,18 @@ export function createArkszeptLogic(deps) {
     const sentRef = { contactName: c.name, ctrl: "react", msgId: msgId, controlOperationId: controlOperationId };
     lastSentRef = sentRef;
     const r = await sendFrameLines(c, sealed.frame, msgId, undefined, sentRef);
-    if (sentRef.failed) return false;
+    if (!characterOperationCurrent(operation)) return false;
+    if (sentRef.failed) {
+      rollback();
+      return false;
+    }
     if (!r.ok) {
+      rollback();
       controlEcho.discard(ctlKey(msgId), controlOperationId);
       setStatus("Błąd wysyłki reakcji: " + humanizeSealReason(r.reason), "error");
       return false;
     }
+    setStatus("Wysłano reakcję", "success");
     return true;
   }
 

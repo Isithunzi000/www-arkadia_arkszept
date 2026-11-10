@@ -16,6 +16,15 @@ import { createArkszeptPanel } from "../src/arkadia_arkszept/arkszept_panel.js";
 const tick = () => new Promise((r) => setTimeout(r, 20));
 const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
 
+async function waitFor(condition, message) {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    if (condition()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail(message);
+}
+
 function makeLogic(charName, opts = {}) {
   const storage = new Map();
   const sent = [];
@@ -55,12 +64,19 @@ async function makePaired() {
   const offer = payloadOf(A.sent[A.sent.length - 1]);
   A.logic.onLine("Szepczesz do " + A.logic.getContact("Boria").dative + ": " + offer);
   B.logic.onLine("Adal szepcze do ciebie: " + offer);
-  await tick();
+  await waitFor(
+    () => B.logic.getContact("Adal").machine.incoming !== null,
+    "oferta musi byc gotowa przed akceptacja"
+  );
   await B.logic.accept("Adal");
   const acc = payloadOf(B.sent[B.sent.length - 1]);
   B.logic.onLine("Szepczesz do " + B.logic.getContact("Adal").dative + ": " + acc);
   A.logic.onLine("Boria szepcze do ciebie: " + acc);
-  await tick();
+  await waitFor(
+    () => A.logic.getContact("Boria").machine.session.active &&
+      B.logic.getContact("Adal").machine.session.active,
+    "obie strony musza miec aktywna sesje"
+  );
   return { A, B };
 }
 
@@ -86,6 +102,12 @@ async function setupTimedIncoming() {
   await A.logic.setDisappearing("Boria", 30);
   await A.logic.sendText("Boria", "paragon tajny");
   await deliverLast(A, B);
+  await waitFor(
+    () => B.logic.getContact("Adal").history.some(
+      (e) => e.dir === "in" && e.text === "paragon tajny"
+    ),
+    "wiadomosc przychodzaca musi byc w historii przed zbudowaniem panelu"
+  );
   const ui = makePanel(B);
   ui.refresh();
   const entry = B.logic.getContact("Adal").history.filter((e) => e.dir === "in").pop();
@@ -174,6 +196,10 @@ test("W7.2/U7c+C3: reactionIncoming — reakcja od rozmówcy ląduje na wpisie, 
   assert.equal(typeof entryA.counter, "number", "counter na wpisie nadawcy (F10)");
   await A.logic.sendReaction("Boria", entryA, 3);
   await deliverLast(A, B);
+  await waitFor(
+    () => (entry.reactions || []).some((r) => r.emoji === 3 && r.from === "Adal"),
+    "reakcja rozmowcy musi zostac zastosowana przed odczytem historii"
+  );
   assert.deepEqual(entry.reactions, [{ emoji: 3, from: "Adal" }], "reactionIncoming toggle od Adala");
   ui.refresh();
   const row = $(ui.root, ".reactions");

@@ -558,3 +558,174 @@ test("4.7: WIPE ma osobny opis czesciowego transportu bez automatycznego ponowie
   assert.ok(body.includes('"Wysłano częściowo żądanie wyczyszczenia: " + sent.sentLines + " z " + sent.totalLines'));
   assert.ok(body.includes("linii. Historia i media pozostały bez zmian; pozostałych linii nie ponowiono."));
 });
+
+
+async function setupReactionEntry(A, text = "wiadomosc z reakcja") {
+  const result = await A.logic.sendText("Boria", text);
+  assert.equal(result.ok, true);
+  const contact = A.logic.getContact("Boria");
+  const entry = outEntry(A, "Boria", text);
+  assert.ok(entry);
+  assert.equal(A.logic.canReact("Boria", entry), true);
+  return { contact, entry };
+}
+
+function reactionStatusEvents(fixture) {
+  return fixture.events.filter((event) => event.name === "status");
+}
+
+test("4.8: pelny transport zachowuje wlasna reakcje i publikuje sukces bez echa", OPTS, async () => {
+  const { A } = await setupTwo();
+  const { entry } = await setupReactionEntry(A, "reakcja wyslana");
+  const statusCount = reactionStatusEvents(A).length;
+  const sentBefore = A.sent.length;
+  const result = await A.logic.sendReaction("Boria", entry, 2);
+  assert.equal(result, true);
+  assert.equal(A.sent.length, sentBefore + 1);
+  assert.deepEqual(entry.reactions, [{ emoji: 2, from: "ja" }]);
+  assert.equal(entry.reactionVersion, 1);
+  assert.equal(reactionStatusEvents(A).length, statusCount + 1);
+  assert.equal(reactionStatusEvents(A).at(-1).payload.text, "Wysłano reakcję");
+});
+
+test("4.8: awaria zapisu podczas seal REACTION przywraca poprzednia reakcje", OPTS, async () => {
+  const { A } = await setupTwo();
+  const { entry } = await setupReactionEntry(A, "reakcja przed awaria zapisu");
+  assert.equal(await A.logic.sendReaction("Boria", entry, 0), true);
+  const sentBefore = A.sent.length;
+  A.failStorage = true;
+  const result = await A.logic.sendReaction("Boria", entry, 1);
+  assert.equal(result, false);
+  assert.equal(A.sent.length, sentBefore, "blad zapisu musi zatrzymac transport");
+  assert.deepEqual(entry.reactions, [{ emoji: 0, from: "ja" }]);
+  assert.equal(reactionStatusEvents(A).at(-1).payload.text,
+    "Błąd szyfrowania: nie udało się zapisać stanu sesji — spróbuj ponownie");
+});
+
+test("4.8: odrzucony transport REACTION cofa toggle i zamyka korelacje bez ponowienia", OPTS, async () => {
+  const { A } = await setupTwo();
+  const { entry } = await setupReactionEntry(A, "reakcja z odrzuconym transportem");
+  const timerStart = A.timers.length;
+  const sentBefore = A.sent.length;
+  A.onSend = () => { throw new Error("kontrolowane odrzucenie REACTION"); };
+  const result = await A.logic.sendReaction("Boria", entry, 2);
+  assert.equal(result, false);
+  assert.equal(A.sent.length, sentBefore + 1, "jedna proba i zero automatycznych ponowien");
+  assert.deepEqual(entry.reactions, []);
+  assert.match(reactionStatusEvents(A).at(-1).payload.text, /^Błąd wysyłki reakcji:/);
+  assert.ok(echoCorrelationClosed(A, timerStart));
+});
+
+test("4.8: rozpoznany blad gry REACTION cofa toggle bez sukcesu", OPTS, async () => {
+  const { A } = await setupTwo();
+  const { entry } = await setupReactionEntry(A, "reakcja z bledem gry");
+  const timerStart = A.timers.length;
+  const observed = {};
+  A.onSend = () => {
+    observed.error = A.logic.onLine("Szepnij komu co?").action;
+  };
+  const result = await A.logic.sendReaction("Boria", entry, 3);
+  assert.equal(result, false);
+  assert.equal(observed.error, "mask");
+  assert.deepEqual(entry.reactions, []);
+  assert.ok(echoCorrelationClosed(A, timerStart));
+  assert.notEqual(reactionStatusEvents(A).at(-1).payload.text, "Wysłano reakcję");
+});
+
+test("4.8: rollback REACTION zachowuje reakcje rozmowcy dodana podczas transportu", OPTS, async () => {
+  const { A } = await setupTwo();
+  const { entry } = await setupReactionEntry(A, "reakcje rownolegle z odbiorem");
+  assert.equal(await A.logic.sendReaction("Boria", entry, 0), true);
+  A.onSend = () => {
+    entry.reactions.push({ emoji: 4, from: "Boria" });
+    throw new Error("kontrolowane odrzucenie drugiej REACTION");
+  };
+  const result = await A.logic.sendReaction("Boria", entry, 1);
+  assert.equal(result, false);
+  assert.deepEqual(entry.reactions, [
+    { emoji: 4, from: "Boria" },
+    { emoji: 0, from: "ja" },
+  ], "rollback cofa wylacznie wlasny slot tej operacji");
+});
+
+test("4.8: kolejka REACTION zachowuje kolejnosc klikniec i izoluje starszy rollback", OPTS, async () => {
+  const { A } = await setupTwo();
+  const { contact, entry } = await setupReactionEntry(A, "kolejka dwoch reakcji");
+  const session = contact.machine.session;
+  const originalSeal = session.seal.bind(session);
+  let releaseFirstSeal;
+  const firstSeal = new Promise((resolve) => { releaseFirstSeal = resolve; });
+  let seals = 0;
+  session.seal = async (inner) => {
+    seals += 1;
+    if (seals === 1) await firstSeal;
+    return originalSeal(inner);
+  };
+  let sends = 0;
+  A.onSend = () => {
+    sends += 1;
+    if (sends === 1) throw new Error("kontrolowane odrzucenie pierwszej REACTION");
+  };
+  const first = A.logic.sendReaction("Boria", entry, 1);
+  await waitFor(() => seals === 1, "pierwsza reakcja musi rozpoczac seal");
+  const second = A.logic.sendReaction("Boria", entry, 2);
+  await tick();
+  const duringFirst = { seals, reactions: (entry.reactions || []).map((r) => ({ ...r })) };
+  releaseFirstSeal();
+  const results = await Promise.all([first, second]);
+  assert.deepEqual(duringFirst, {
+    seals: 1,
+    reactions: [{ emoji: 1, from: "ja" }],
+  }, "druga reakcja nie moze wyprzedzic ani nadpisac pierwszej");
+  assert.deepEqual(results, [false, true]);
+  assert.equal(sends, 2);
+  assert.deepEqual(entry.reactions, [{ emoji: 2, from: "ja" }],
+    "starszy blad nie moze cofnac nowszej reakcji");
+  assert.equal(entry.reactionVersion, 2);
+});
+
+test("4.8: zmiana postaci podczas seal REACTION blokuje transport i status", OPTS, async () => {
+  const { A } = await setupTwo();
+  const { contact, entry } = await setupReactionEntry(A, "reakcja przy zmianie postaci seal");
+  const session = contact.machine.session;
+  const originalSeal = session.seal.bind(session);
+  session.seal = async (inner) => {
+    const sealed = await originalSeal(inner);
+    A.charName = "celia";
+    return sealed;
+  };
+  const sentBefore = A.sent.length;
+  const statusCount = reactionStatusEvents(A).length;
+  const result = await A.logic.sendReaction("Boria", entry, 2);
+  assert.equal(result, false);
+  assert.equal(A.sent.length, sentBefore);
+  assert.equal(reactionStatusEvents(A).length, statusCount);
+  assert.deepEqual(entry.reactions, [{ emoji: 2, from: "ja" }],
+    "stara operacja nie wykonuje poznego rollbacku po zmianie kontekstu");
+});
+
+test("4.8: zmiana postaci podczas transportu REACTION blokuje pozny sukces", OPTS, async () => {
+  const { A } = await setupTwo();
+  const { entry } = await setupReactionEntry(A, "reakcja przy zmianie postaci transport");
+  let statusCount = 0;
+  A.onSend = () => {
+    A.charName = "celia";
+    statusCount = reactionStatusEvents(A).length;
+  };
+  const result = await A.logic.sendReaction("Boria", entry, 2);
+  assert.equal(result, false);
+  assert.equal(reactionStatusEvents(A).length, statusCount);
+  assert.deepEqual(entry.reactions, [{ emoji: 2, from: "ja" }]);
+});
+
+test("4.8: usuniety wpis nie wraca do historii po nieudanej REACTION", OPTS, async () => {
+  const { A } = await setupTwo();
+  const { contact, entry } = await setupReactionEntry(A, "reakcja na usuwanym wpisie");
+  A.onSend = () => {
+    assert.equal(A.logic.deleteLocal("Boria", entry), true);
+    throw new Error("kontrolowane odrzucenie REACTION po usunieciu");
+  };
+  const result = await A.logic.sendReaction("Boria", entry, 2);
+  assert.equal(result, false);
+  assert.equal(contact.history.includes(entry), false);
+});
