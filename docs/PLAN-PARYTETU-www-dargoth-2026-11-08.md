@@ -163,7 +163,7 @@ Stan www z analizy i zamkniętego etapu 0 na bazie `e11591b`. Skróty: POTW. = p
 | 6.1 | Enter podczas IME | POTW. (W) | D | [x] ten commit; RED: 10 zamierzonych awarii i 1 zielona kontrola bazy; GREEN: nowe 11/11, pelne 1027 zdanych, 0 bledow, 1 pominiety, paczka 8/8; build OK |
 | 6.2 | brak `stopPropagation()` binda | POTW. (W) | D | [x] ten commit; RED: 2 zamierzone awarie i 1 zielona kontrola bazy; GREEN: nowe 3/3, pelne 1030 zdanych, 0 bledow, 1 pominiety, paczka 8/8; build OK |
 | 6.3 | Tab/Enter/Space/modyfikatory w bindzie | POTW. (W) | D | [x] ten commit; RED: 13 zamierzonych awarii i 1 zielona kontrola bazy; GREEN: nowe 14/14, powiazane 28/28, pelne 1044 zdane, 0 bledow, 1 pominiety, paczka 8/8; build OK |
-| 6.4 | Escape bez stanów przetwarzania | POTW. (W; etap 0 pkt 15) | D | [ ] |
+| 6.4 | Escape bez stanów przetwarzania | POTW. (W; etap 0 pkt 15) | D | [x] ten commit; RED: 2 zamierzone awarie i 1 zielona kontrola bazy; GREEN: nowe 3/3, powiazane 36/36, pelne 1047 zdanych, 0 bledow, 1 pominiety, paczka 8/8; build OK |
 | 6.5 | rerender i fokus | POTW. (W; etap 0 pkt 16) | D | [ ] |
 | 6.6 | klikalne elementy bez klawiatury | POTW. wyczerpująco (W; etap 0 pkt 17) | D | [ ] |
 | 6.7 | braki ARIA i statusów | POTW. braki (W) | D | [ ] |

@@ -4110,6 +4110,18 @@ export function createArkszeptPanel(opts) {
         removeFormGuard();
         ev.preventDefault(); ev.stopPropagation(); return;
       }
+      if (logic.iosEncoding && logic.iosEncoding()) {
+        logic.imageAbort();
+        renderAll();
+        setStatus("Przetwarzanie obrazu przerwane", "info");
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
+      if (logic.vosProcessingFile && logic.vosProcessingFile()) {
+        logic.voiceAbort();
+        renderAll();
+        setStatus("Przetwarzanie pliku audio przerwane", "info");
+        ev.preventDefault(); ev.stopPropagation(); return;
+      }
       if (logic.imagePreview && logic.imagePreview()) {
         logic.imageAbort();
         renderAll();
