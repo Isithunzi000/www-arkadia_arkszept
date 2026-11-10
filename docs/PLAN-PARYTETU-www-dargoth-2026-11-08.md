@@ -161,7 +161,7 @@ Stan www z analizy i zamkniętego etapu 0 na bazie `e11591b`. Skróty: POTW. = p
 | 5.17 | nieobsłużone `arrayBuffer()` | POTW. (etap 0 pkt 13) | F | [ ] |
 | 5.18 | niepełne revoke Blob URL | POTW. (etap 0 pkt 14) | F | [ ] |
 | 6.1 | Enter podczas IME | POTW. (W) | D | [x] ten commit; RED: 10 zamierzonych awarii i 1 zielona kontrola bazy; GREEN: nowe 11/11, pelne 1027 zdanych, 0 bledow, 1 pominiety, paczka 8/8; build OK |
-| 6.2 | brak `stopPropagation()` binda | POTW. (W) | D | [ ] |
+| 6.2 | brak `stopPropagation()` binda | POTW. (W) | D | [x] ten commit; RED: 2 zamierzone awarie i 1 zielona kontrola bazy; GREEN: nowe 3/3, pelne 1030 zdanych, 0 bledow, 1 pominiety, paczka 8/8; build OK |
 | 6.3 | Tab/Enter/Space/modyfikatory w bindzie | POTW. (W) | D | [ ] |
 | 6.4 | Escape bez stanów przetwarzania | POTW. (W; etap 0 pkt 15) | D | [ ] |
 | 6.5 | rerender i fokus | POTW. (W; etap 0 pkt 16) | D | [ ] |

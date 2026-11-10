@@ -4167,7 +4167,8 @@ export function createArkszeptPanel(opts) {
     if (ev.code !== bind.code || ev.ctrlKey !== bind.ctrl || ev.altKey !== bind.alt || ev.shiftKey !== bind.shift) return;
     // klawisz bez modyfikatora w polu tekstowym = pisanie, nie bind
     const plain = !bind.ctrl && !bind.alt && !bind.shift;
-    const t = ev.target;
+    const path = typeof ev.composedPath === "function" ? ev.composedPath() : [];
+    const t = path.length > 0 ? path[0] : ev.target;
     if (plain && t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT")) return;
     // Modalne warstwy przejmują klawiaturę. Menu i emoji są niemodalne,
     // więc bind pozostaje przy nich dostępny. Keyup PTT ma osobną ścieżkę.
@@ -4179,6 +4180,7 @@ export function createArkszeptPanel(opts) {
       delConfirmEntry
     ) return;
     ev.preventDefault();
+    ev.stopPropagation();
     const c = activeContact();
     if (!c) return;
     // W25-D5 1:1 dg voiceBindStart L2196-2198: bramka disabled — status
