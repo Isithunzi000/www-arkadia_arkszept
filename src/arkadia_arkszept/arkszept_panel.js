@@ -2383,13 +2383,208 @@ export function createArkszeptPanel(opts) {
     return activeName ? logic.getContact(activeName) : null;
   }
 
+  // Logiczny stan renderu: stabilne klucze kontrolek, wartości pól, karetka
+  // i natywne zaznaczenie. Kontekst widoku chroni przed przeniesieniem stanu
+  // do innego kontaktu, formularza albo nowszego podglądu.
+  const renderObjectIds = new WeakMap();
+  let renderObjectSequence = 0;
+
+  function stableRenderObjectId(value) {
+    const existing = renderObjectIds.get(value);
+    if (existing !== undefined) return existing;
+    const id = ++renderObjectSequence;
+    renderObjectIds.set(value, id);
+    return id;
+  }
+
+  function historyEntryFocusKey(e) {
+    return "entry-" + stableRenderObjectId(e);
+  }
+
+  function historyRenderContext() {
+    const owner = activeName || "";
+    if (settingsOpen) return owner + ":settings";
+    if (helpOpen) return owner + ":help";
+    if (addOpen) return owner + ":inline:add";
+    if (editOpen) return owner + ":inline:edit";
+    const voice = logic.voicePreview && logic.voicePreview();
+    if (activeName !== null && voice) return owner + ":vos:" + stableRenderObjectId(voice);
+    if (activeName !== null && logic.vosProcessingFile && logic.vosProcessingFile()) {
+      return owner + ":vos-processing";
+    }
+    const image = logic.imagePreview && logic.imagePreview();
+    if (activeName !== null && image) return owner + ":ios:" + stableRenderObjectId(image);
+    if (activeName !== null && logic.iosEncoding && logic.iosEncoding()) {
+      return owner + ":ios-processing";
+    }
+    if (ttlOpen) return owner + ":ttl";
+    if (sasOpen) return owner + ":sas";
+    return owner + ":history";
+  }
+
+  function setRenderFocusKey(el, key) {
+    el.setAttribute("data-arkszept-focus", key);
+  }
+
+  function ensureRenderFocusKeys(hostElement) {
+    const signature = (el) => [
+      el.tagName,
+      typeof el.className === "string" ? el.className : "",
+      el.getAttribute("aria-label") || el.getAttribute("title") || "",
+    ].join("|");
+    const elements = Array.from(hostElement.querySelectorAll("*"));
+    for (const el of elements) {
+      if (el.getAttribute("data-arkszept-focus")) continue;
+      const focusable = ["BUTTON", "INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.hasAttribute("tabindex");
+      if (!focusable) continue;
+      const segments = [];
+      let current = el;
+      let entryPrefix = "";
+      while (current && current !== hostElement) {
+        const existing = current.getAttribute("data-arkszept-focus") || "";
+        if (existing.startsWith("history-message:")) entryPrefix = existing + "/";
+        const parent = current.parentNode;
+        if (!parent) break;
+        const sig = signature(current);
+        const siblings = Array.from(parent.children).filter((sibling) => signature(sibling) === sig);
+        const index = Math.max(0, siblings.indexOf(current));
+        segments.unshift(sig + "[" + index + "]");
+        current = parent;
+      }
+      if (segments.length > 0) setRenderFocusKey(el, "auto:" + entryPrefix + segments.join("/"));
+    }
+  }
+
+  function renderTextOffset(rootNode, node, offset) {
+    const visit = (current) => {
+      if (current === node) {
+        if (current.nodeType === 3) return offset;
+        let total = 0;
+        for (let i = 0; i < Math.min(offset, current.childNodes.length); i += 1) {
+          total += (current.childNodes[i].textContent || "").length;
+        }
+        return total;
+      }
+      if (current.nodeType === 3) return null;
+      let base = 0;
+      for (const child of Array.from(current.childNodes)) {
+        const relative = visit(child);
+        if (relative !== null) return base + relative;
+        base += (child.textContent || "").length;
+      }
+      return null;
+    };
+    return rootNode.contains(node) ? visit(rootNode) : null;
+  }
+
+  function renderTextPoint(rootNode, offset) {
+    let remaining = Math.max(0, offset);
+    let last = null;
+    const visit = (current) => {
+      if (current.nodeType === 3) {
+        const length = (current.textContent || "").length;
+        last = { node: current, offset: length };
+        if (remaining <= length) return { node: current, offset: remaining };
+        remaining -= length;
+        return null;
+      }
+      for (const child of Array.from(current.childNodes)) {
+        const point = visit(child);
+        if (point) return point;
+      }
+      return null;
+    };
+    return visit(rootNode) || last;
+  }
+
+  function captureRenderState(hostElement, context) {
+    if (hostElement.getAttribute("data-arkszept-render-context") !== context) return null;
+    ensureRenderFocusKeys(hostElement);
+    const controls = Array.from(hostElement.querySelectorAll("[data-arkszept-focus]"));
+    const fields = [];
+    for (const el of controls) {
+      const textField = el.tagName === "TEXTAREA" || (
+        el.tagName === "INPUT" && !["button", "checkbox", "radio", "hidden"].includes(el.type)
+      );
+      if (textField) fields.push({ key: el.getAttribute("data-arkszept-focus"), value: el.value });
+    }
+    // Shadow DOM retargetuje document.activeElement do hosta panelu.
+    const active = root.activeElement || doc.activeElement;
+    const focus = active && hostElement.contains(active) ? {
+      key: active.getAttribute("data-arkszept-focus"),
+      start: typeof active.selectionStart === "number" ? active.selectionStart : null,
+      end: typeof active.selectionEnd === "number" ? active.selectionEnd : null,
+      direction: active.selectionDirection || null,
+    } : null;
+    let textSelection = null;
+    const selection = doc.getSelection();
+    if (selection && selection.rangeCount > 0 && selection.anchorNode && selection.focusNode &&
+        hostElement.contains(selection.anchorNode) && hostElement.contains(selection.focusNode)) {
+      const anchor = renderTextOffset(hostElement, selection.anchorNode, selection.anchorOffset);
+      const focusOffset = renderTextOffset(hostElement, selection.focusNode, selection.focusOffset);
+      if (anchor !== null && focusOffset !== null) textSelection = { anchor, focus: focusOffset };
+    }
+    return { context, fields, focus, textSelection };
+  }
+
+  function restoreRenderState(hostElement, snapshot) {
+    if (!snapshot || snapshot.context !== hostElement.getAttribute("data-arkszept-render-context")) return;
+    ensureRenderFocusKeys(hostElement);
+    const controls = Array.from(hostElement.querySelectorAll("[data-arkszept-focus]"));
+    const byKey = new Map();
+    for (const el of controls) {
+      const key = el.getAttribute("data-arkszept-focus");
+      if (key && !byKey.has(key)) byKey.set(key, el);
+    }
+    for (const field of snapshot.fields) {
+      const target = field.key ? byKey.get(field.key) : undefined;
+      if (target && target.value !== field.value) target.value = field.value;
+    }
+    if (snapshot.focus && snapshot.focus.key) {
+      const target = byKey.get(snapshot.focus.key);
+      if (target && !target.disabled) {
+        try {
+          target.focus({ preventScroll: true });
+        } catch {
+          target.focus();
+        }
+        if (snapshot.focus.start !== null && snapshot.focus.end !== null) {
+          try {
+            target.setSelectionRange(snapshot.focus.start, snapshot.focus.end, snapshot.focus.direction || "none");
+          } catch {
+            // Nie każdy typ input obsługuje zaznaczenie; sam fokus zostaje.
+          }
+        }
+      }
+    }
+    if (snapshot.textSelection) {
+      const anchor = renderTextPoint(hostElement, snapshot.textSelection.anchor);
+      const focus = renderTextPoint(hostElement, snapshot.textSelection.focus);
+      const selection = doc.getSelection();
+      if (anchor && focus && selection) {
+        if (typeof selection.setBaseAndExtent === "function") {
+          selection.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset);
+        } else {
+          const range = doc.createRange();
+          range.setStart(anchor.node, anchor.offset);
+          range.setEnd(focus.node, focus.offset);
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+      }
+    }
+  }
+
   // --- lista kontaktow ---
   function renderList() {
+    const renderState = captureRenderState(clist, "contact-list");
     clist.replaceChildren();
+    clist.setAttribute("data-arkszept-render-context", "contact-list");
     const q = listSearch.trim().toLowerCase();
     for (const c of sortedContacts()) {
       if (q && !c.name.toLowerCase().includes(q)) continue;
       const row = doc.createElement("div");
+      setRenderFocusKey(row, "contact-row:" + c.name);
       row.className = "crow" + (c.name === activeName ? " on" : "");
       row.setAttribute("role", "option");
       row.setAttribute("data-name", c.name);
@@ -2496,6 +2691,7 @@ export function createArkszeptPanel(opts) {
       row.addEventListener("click", () => selectContact(c.name));
       clist.appendChild(row);
     }
+    restoreRenderState(clist, renderState);
   }
 
   // --- historia ---
@@ -2518,6 +2714,7 @@ export function createArkszeptPanel(opts) {
     sum.textContent = parts.join("  ·  ");
     head.appendChild(sum);
     const toggle = doc.createElement("button");
+    setRenderFocusKey(toggle, "history-mc-toggle:" + historyEntryFocusKey(e));
     toggle.type = "button";
     toggle.className = "mc-toggle";
     toggle.textContent = e.mcExpanded ? "zwiń" : "rozwiń";
@@ -2582,7 +2779,11 @@ export function createArkszeptPanel(opts) {
     // pochodza z histSaved*).
     histSavedScroll = prevScroll;
     histSavedAtBottom = stickToBottom;
+    const renderContext = historyRenderContext();
+    const renderState = captureRenderState(hist, renderContext);
     hist.replaceChildren();
+    hist.setAttribute("data-arkszept-render-context", renderContext);
+    try {
     const c = activeContact();
     // W31 (D4) 1:1 dg renderHistory L3287-3290: widok Ustawien przed
     // Pomoca/TTL/SAS — render w strefie historii, czytany od gory
@@ -2688,6 +2889,7 @@ export function createArkszeptPanel(opts) {
       // dymek lewo/prawo; info tez karta, z meta czasu (dg L3363) i
       // kolorem kind na tresci (dg c-* L3464-3471)
       const row = doc.createElement("div");
+      setRenderFocusKey(row, "history-message:" + historyEntryFocusKey(e));
       row.className = "row " + (e.dir === "out" ? "out" : e.dir === "in" ? "in" :
         "info" + (e.kind === "error" ? " error" : e.kind === "success" ? " success" : ""));
       // F9 (rp L3216): przychodząca znikająca przed odsłonięciem —
@@ -2771,6 +2973,7 @@ export function createArkszeptPanel(opts) {
       // counterami per noga (C2)
       if (e.dir === "out" && !e.plain && (e.counter !== undefined || e.recipients !== undefined)) {
         const del = doc.createElement("button");
+        setRenderFocusKey(del, "history-delete:" + historyEntryFocusKey(e));
         del.type = "button";
         del.className = "msg-del";
         del.textContent = "×";
@@ -2788,6 +2991,7 @@ export function createArkszeptPanel(opts) {
       // deklaracji timedHidden — placeholder nie ma reakcji
       if (logic.canReact(c.name, e) && !timedHidden) {
         const rb = doc.createElement("button");
+        setRenderFocusKey(rb, "history-react:" + historyEntryFocusKey(e));
         rb.type = "button";
         rb.className = "react-btn";
         rb.textContent = "☺";
@@ -2817,6 +3021,7 @@ export function createArkszeptPanel(opts) {
       // F9: miniatura znikajacej widoczna dopiero po odsłonięciu
       if (e.image && !timedHidden) {
         const im = doc.createElement("img");
+        setRenderFocusKey(im, "history-image:" + historyEntryFocusKey(e));
         im.className = "img-thumb";
         im.src = logic.imageUrlFor(e);
         im.alt = String(e.text || "obraz");
@@ -2926,6 +3131,7 @@ export function createArkszeptPanel(opts) {
       // W31 (D5-B) 1:1 dg L3558-3565: replay w karcie, PO pickerze reakcji
       if (e.voice && !timedHidden) {
         const rep = doc.createElement("button");
+        setRenderFocusKey(rep, "history-replay:" + historyEntryFocusKey(e));
         rep.type = "button";
         rep.className = "vos-replay";
         rep.textContent = "Odtwórz ponownie";
@@ -2953,6 +3159,9 @@ export function createArkszeptPanel(opts) {
     // W28-B2: stan normalnego renderu do decyzji stick po powrocie z modala
     histSavedScroll = hist.scrollTop;
     histSavedAtBottom = atBottomFn(hist);
+    } finally {
+      restoreRenderState(hist, renderState);
+    }
   }
 
   // --- W18 B2: pill "nowe poniżej" (port dg L3617-3761 + L8032-8036) ---
@@ -3119,6 +3328,7 @@ export function createArkszeptPanel(opts) {
     capLabel.textContent = "Podpis (opcjonalny):";
     capRow.appendChild(capLabel);
     const capInput = doc.createElement("input");
+    setRenderFocusKey(capInput, "vos-caption");
     capInput.type = "text";
     capInput.className = "vos-caption";
     capInput.value = preview.caption;
@@ -3715,6 +3925,7 @@ export function createArkszeptPanel(opts) {
     const grayRow = doc.createElement("label");
     grayRow.className = "img-gray-row";
     const gray = doc.createElement("input");
+    setRenderFocusKey(gray, "ios-gray");
     gray.type = "checkbox";
     gray.className = "img-gray";
     gray.checked = logic.iosGray();
@@ -3748,6 +3959,7 @@ export function createArkszeptPanel(opts) {
     capLabel.textContent = "Podpis (opcjonalny):";
     capRow.appendChild(capLabel);
     const capInput = doc.createElement("input");
+    setRenderFocusKey(capInput, "ios-caption");
     capInput.type = "text";
     capInput.className = "img-caption";
     capInput.value = preview.caption;
