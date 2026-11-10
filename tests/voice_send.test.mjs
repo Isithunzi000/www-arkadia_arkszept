@@ -11,6 +11,14 @@ import { muxOpusWebM } from "../src/arkadia_arkszept/webm.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
 
+async function waitFor(condition, label) {
+  for (let i = 0; i < 100; i++) {
+    if (condition()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.fail("przekroczono kontrolowane oczekiwanie: " + label);
+}
+
 // fake deps.audio: start/stop jak harness makeFakeVos, webm realne z muxa
 // (demux 1:1), encodeCodec2 o realnych rozmiarach ramek C2 (20 ms/8 B itd.)
 function makeFakeAudio(opts = {}) {
@@ -178,6 +186,26 @@ test("W5.1: twardy stop per tier diety (solo 8,72 s / duo 6,32 s) z auto-podglad
   assert.ok(A.logic.voicePreview());
 });
 
+test("5.3: opozniony stop solo przycina rzeczywisty PCM do 8,72 s", async () => {
+  const audio = makeFakeAudio({ durationMs: 12000 });
+  const { A } = await setupThree({ audio });
+  await A.logic.startVoice("Boria", ["Boria"]);
+  assert.equal((await A.logic.finishVoice()).ok, true);
+  const preview = A.logic.voicePreview();
+  assert.equal(preview.pcm.length, 8720 * 8);
+  assert.equal(preview.durationMs, 8720);
+});
+
+test("5.3: opozniony stop multi przycina rzeczywisty PCM do 6,32 s", async () => {
+  const audio = makeFakeAudio({ durationMs: 10000 });
+  const { A } = await setupThree({ audio });
+  await A.logic.startVoice("Boria", ["Boria", "Celia"]);
+  assert.equal((await A.logic.finishVoice()).ok, true);
+  const preview = A.logic.voicePreview();
+  assert.equal(preview.pcm.length, 6320 * 8);
+  assert.equal(preview.durationMs, 6320);
+});
+
 test("W5.1: Anuluj -> zero komend, status anulowano, brak wpisu", async () => {
   const { A } = await setupThree();
   await A.logic.startVoice("Boria", ["Boria"]);
@@ -198,7 +226,7 @@ test("W5.1: E2E solo — wpis z voice{codecId,durationMs,caption,bitstream}, pee
   A.logic.setVoiceCaption("atakujemy");
   const sentBefore = A.sent.length;
   const p = A.logic.sendVoice("Boria", ["Boria"]);
-  await tick();
+  const res = await p;
   assert.equal(A.sent.length, sentBefore + 1, "jedna ramka szeptem");
   assert.match(A.sent[A.sent.length - 1], /^szepnij borii /i);
   const wire = payloadOf(A.sent[A.sent.length - 1]);
@@ -214,12 +242,11 @@ test("W5.1: E2E solo — wpis z voice{codecId,durationMs,caption,bitstream}, pee
   assert.equal(entry.bearer, "szept");
   // drut: B rozbija ramkę na pełny wpis głosowy (W5.2: prawdziwe voice)
   B.logic.onLine("Adal szepcze do ciebie: " + wire);
-  await tick();
+  await waitFor(() => B.logic.getContact("Adal").history.at(-1)?.voice, "odebrany podglad solo");
   const bEntry = B.logic.getContact("Adal").history.at(-1);
   assert.equal(bEntry.voice.codecId, 0);
   assert.equal(bEntry.voice.caption, "atakujemy");
   assert.match(bEntry.text, /wiadomość głosowa \(1,5 s\) — atakujemy/);
-  const res = await p;
   // Echo jest wyłącznie techniczne i nie zmienia wyniku.
   A.logic.onLine("Szepczesz do " + A.logic.getContact("Boria").dative + ": " + wire);
   assert.equal(res.ok, true);
@@ -232,8 +259,7 @@ test("W5.1: multicast 2 odbiorcow — nogi szeregowe, agregat, jeden dymek z rec
   await A.logic.finishVoice();
   const sentBefore = A.sent.length;
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
-  await tick();
-  await tick();
+  const res = await p;
   assert.equal(A.sent.length, sentBefore + 2, "obie nogi przekazane transportowi bez oczekiwania na echo");
   assert.match(A.sent[A.sent.length - 2], /^szepnij borii /i);
   assert.match(A.sent[A.sent.length - 1], /^szepnij celii /i);
@@ -242,14 +268,13 @@ test("W5.1: multicast 2 odbiorcow — nogi szeregowe, agregat, jeden dymek z rec
   assert.equal(entry.bearer, "szept");
   assert.equal(entry.status, "wyslano");
   assert.deepEqual(entry.recipients.map((leg) => leg.status), ["wyslano", "wyslano"]);
-  const res = await p;
   assert.equal(res.ok, true);
   assert.equal(A.logic.getContact("Boria").history.at(-1).status, "wyslano");
   // B i C faktycznie dostają głosówkę
   B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(A.sent[A.sent.length - 2]));
   C.logic.onLine("Adal szepcze do ciebie: " + payloadOf(A.sent[A.sent.length - 1]));
-  await tick();
-  await tick();
+  await waitFor(() => B.logic.getContact("Adal").history.at(-1)?.voice &&
+    C.logic.getContact("Adal").history.at(-1)?.voice, "odebrane podglady multicast");
   assert.equal(B.logic.getContact("Adal").history.at(-1).voice.codecId, 0);
   assert.equal(C.logic.getContact("Adal").history.at(-1).voice.codecId, 0);
 });
@@ -267,12 +292,10 @@ test("W5.1: rozjazd kodekow — bit5=1 dostaje Opus-diet (6), bit5=0 dostaje Cod
   assert.deepEqual(byCodec[0], ["Celia"]);
   const sentBefore = A.sent.length;
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
-  await tick();
-  await tick();
+  const res = await p;
   assert.equal(A.sent.length, sentBefore + 2, "obie nogi: Boria (diet), potem Celia (Codec2)");
   assert.match(A.sent[A.sent.length - 2], /^szepnij borii /i);
   assert.match(A.sent[A.sent.length - 1], /^szepnij celii /i);
-  const res = await p;
   assert.equal(res.ok, true);
   const entry = A.logic.getContact("Boria").history.at(-1);
   assert.equal(entry.voice.codecId, 6, "dymek własny nosi pierwszy wariant (diet)");
@@ -287,7 +310,6 @@ test("W5.1: peer bez caps bit0 pomijany z powodem (spec 16.4)", async () => {
   await A.logic.finishVoice();
   const sentBefore = A.sent.length;
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
-  await tick();
   const res = await p;
   assert.equal(res.ok, true);
   assert.deepEqual(res.skipped.map((s) => [s.name, s.reason]), [["Celia", "starsza wersja — brak głosu (VoS)"]]);
@@ -311,9 +333,8 @@ test("W5.1: cap diety solo 8,72 s — wysyłka multi dozwolona po capie, cooldow
   assert.equal(A.logic.voicePreview().durationMs, 8720, "etykieta capu solo 8,72 s");
   const sentBefore = A.sent.length;
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
-  await tick();
-  assert.ok(A.sent.length > sentBefore, "ramki lecą — brak odmowy");
   const res = await p;
+  assert.ok(A.sent.length > sentBefore, "ramki lecą — brak odmowy");
   assert.equal(res.ok, true);
   assert.ok(A.logic.voiceCooldownLeft() > 0, "cooldown po wysyłce");
 });
@@ -323,12 +344,10 @@ test("W5.1: cooldown 120 s po PIERWSZEJ udanej nodze, .src='mic' w LS (V6)", asy
   await A.logic.startVoice("Boria", ["Boria", "Celia"]);
   await A.logic.finishVoice();
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
-  await tick();
-  await tick();
+  await p;
   // Cooldown startuje po pierwszej nodze przekazanej transportowi, bez echa.
   assert.ok(A.logic.voiceCooldownLeft() > 0, "cooldown liczony od pierwszej udanej nogi");
   assert.equal(A.storage.get("arkszept.v3.vos.cooldown.src"), "mic");
-  await p;
   assert.equal(A.logic.getContact("Boria").history.at(-1).status, "wyslano");
 });
 
@@ -338,8 +357,6 @@ test("W5.1: noga z brakiem form — leg failed 'zla forma', cooldown i tak start
   await A.logic.startVoice("Boria", ["Boria", "Celia"]);
   await A.logic.finishVoice();
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
-  await tick();
-  await tick();
   const res = await p;
   assert.equal(res.ok, false);
   assert.deepEqual(res.failed.map((f) => [f.name, f.reason]), [["Celia", "zła forma"]]);
@@ -363,8 +380,6 @@ test("W5.1: tor plikowy — FAKEAUD dekoduje, cap duo diety tnie do 6,32 s z not
   assert.equal(preview.sourceName, "z pliku: nagranie.aud");
   assert.equal(preview.diet, null, "encodeOpusWebm fake rzuca -> drabinka Codec2");
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
-  await tick();
-  await tick();
   const res = await p;
   assert.equal(res.ok, true);
   assert.equal(A.storage.get("arkszept.v3.vos.cooldown.src"), "file");
@@ -388,16 +403,15 @@ test("W5.1: solo telepatia — noga capowana do 2 linii budzetu, ramka leci pomy
   assert.equal(plan.lines, 2, "solo tele: min(tier 6, tele cap 2)");
   const sentBefore = A.sent.length;
   const p = A.logic.sendVoice("Boria", ["Boria"]);
-  await tick();
+  const res = await p;
   assert.equal(A.sent.length, sentBefore + 1, "ramka w 1 linii (budżet 2) = 1 komenda");
   assert.match(A.sent[A.sent.length - 1], /^pomysl do borii /i);
   const entry = A.logic.getContact("Boria").history.at(-1);
   assert.equal(entry.bearer, "telepatia");
   B.logic.setBearer("Adal", "telepatia");
   B.logic.onLine("W twoim umysle rozbrzmiewa glos Adal: " + payloadOf(A.sent[A.sent.length - 1]));
-  await tick();
+  await waitFor(() => B.logic.getContact("Adal").history.at(-1)?.voice, "odebrany podglad telepatii");
   assert.equal(B.logic.getContact("Adal").history.at(-1).voice.codecId, 0);
-  const res = await p;
   assert.equal(res.ok, true);
   assert.equal(A.logic.getContact("Boria").history.at(-1).status, "wyslano");
 });
