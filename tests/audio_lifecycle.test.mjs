@@ -9,8 +9,8 @@ async function withEnv(opts, fn) {
   try { return await fn(kit); } finally { kit.restore(); }
 }
 
-function adapter() {
-  return createWebVosAdapter({ flushTimeoutMs: 20 });
+function adapter(options = {}) {
+  return createWebVosAdapter({ flushTimeoutMs: 20, recorderTimeoutMs: 20, ...options });
 }
 
 function within(promise, ms = 80) {
@@ -90,6 +90,46 @@ test("adapter: timeout ACK przerywa stop, zwalnia zasoby i nie zwraca ucietych d
     await a.start();
     kit.pump(new Array(128).fill(0.5));
     await assert.rejects(a.stop(), /timeout/i);
+    assert.equal(kit.contexts[0].closed, true);
+    assert.equal(kit.tracks[0].stopped, true);
+  });
+});
+
+test("5.7: brak onstop konczy stop timeoutem i zwalnia zasoby", async () => {
+  await withEnv({ mediaRecorder: true, noRecorderStop: true }, async (kit) => {
+    const a = adapter();
+    await a.start();
+    kit.pump(new Array(128).fill(0.5));
+    const error = await within(a.stop()).then(() => null, (reason) => reason);
+    await a.close();
+    assert.match(String(error), /MediaRecorder onstop timeout/);
+    assert.equal(kit.contexts[0].closed, true);
+    assert.equal(kit.tracks[0].stopped, true);
+  });
+});
+
+test("5.7: onerror rekordera konczy stop i zwalnia zasoby", async () => {
+  await withEnv({ mediaRecorder: true, recorderError: true }, async (kit) => {
+    const a = adapter();
+    await a.start();
+    kit.pump(new Array(128).fill(0.5));
+    const error = await within(a.stop()).then(() => null, (reason) => reason);
+    await a.close();
+    assert.match(String(error), /syntetyczny blad rekordera/);
+    assert.equal(kit.contexts[0].closed, true);
+    assert.equal(kit.tracks[0].stopped, true);
+  });
+});
+
+test("5.7: close podczas oczekiwania na onstop natychmiast konczy stop", async () => {
+  await withEnv({ mediaRecorder: true, noRecorderStop: true }, async (kit) => {
+    const a = adapter();
+    await a.start();
+    const stopping = a.stop();
+    const closed = a.close();
+    const error = await within(stopping).then(() => null, (reason) => reason);
+    await closed;
+    assert.match(String(error), /zamkn|przerw/i);
     assert.equal(kit.contexts[0].closed, true);
     assert.equal(kit.tracks[0].stopped, true);
   });

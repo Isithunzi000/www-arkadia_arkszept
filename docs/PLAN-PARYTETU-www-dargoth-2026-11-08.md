@@ -148,7 +148,7 @@ Stan www z analizy i zamkniętego etapu 0 na bazie `e11591b`. Skróty: POTW. = p
 | 5.4 | pusty bitstream krótkiego dźwięku | POTW. braki w `vos.js` (V) | E | [x] ten commit; RED: 8 zamierzonych awarii i 40 zielonych kontroli; GREEN: dwa pliki 48/48, powiazane 156/156, pelne 1103 zdane, 0 bledow, 1 pominiety, kontrole buildu i paczki 14/14; build OK |
 | 5.5 | utrata fokusu podpisu VoS | POTW. (etap 0 pkt 7) | E | [x] ten commit; RED: 1 zamierzona awaria i 8 zielonych kontroli bazy; GREEN: plik kontroli 9/9, powiazane 257/257, pelne 1104 zdane, 0 bledow, 1 pominiety, kontrole buildu i paczki 14/14; build OK |
 | 5.6 | aliasing mikrofonu | POTW. (etap 0 pkt 8) | E | [x] ten commit; RED: 1 zamierzona awaria (0,00% redukcji) i 8 zielonych kontroli po utrwaleniu synchronizacji parowania; GREEN: plik adaptera 9/9, powiazane 149/149, pelne 1105 zdanych, 0 bledow, 1 pominiety, kontrole buildu i paczki 14/14; build OK |
-| 5.7 | brak timeoutu `onstop` | POTW. brak `recorderTimeoutMs` (V) | E | [ ] |
+| 5.7 | brak timeoutu `onstop` | POTW. brak `recorderTimeoutMs` (V) | E | [x] ten commit; RED: 3 zamierzone awarie i 12 zielonych kontroli bazy; GREEN: plik cyklu zycia 15/15, odtwarzanie po utrwaleniu fixture 10/10, powiazane 152/152, pelne 1108 zdanych, 0 bledow, 1 pominiety, kontrole buildu i paczki 14/14; build OK |
 | 5.8 | zasoby WASM, równoległa inicjalizacja | POTW. brak `moduleSlot` (V) | E | [ ] |
 | 5.9 | błędny estymator IoS | POTW. (V) | F | [ ] |
 | 5.10 | limity podglądu i rekompresji | POTW. (V) | F | [ ] |

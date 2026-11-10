@@ -125,12 +125,17 @@ async function setupPair(optsA = {}, optsB = {}) {
   const offer = payloadOf(A.sent[A.sent.length - 1]);
   A.logic.onLine("Szepczesz do Boria: " + offer);
   B.logic.onLine("Adal szepcze do ciebie: " + offer);
-  await tick();
+  await waitFor(
+    () => B.logic.getContact("Adal").history.some((e) => e.text === "Oferta parowania od Adal"),
+    "oferta parowania zostala przetworzona przez B");
   await B.logic.accept("Adal");
   const acc = payloadOf(B.sent[B.sent.length - 1]);
   B.logic.onLine("Szepczesz do Adal: " + acc);
   A.logic.onLine("Boria szepcze do ciebie: " + acc);
-  await tick();
+  await waitFor(
+    () => A.logic.getContact("Boria").machine.state === "sparowany" &&
+      B.logic.getContact("Adal").machine.state === "sparowany",
+    "obie strony maja aktywna sesje");
   return { A, B, audioA, audioB };
 }
 

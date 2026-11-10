@@ -124,6 +124,13 @@ export function makeAudioEnv(opts = {}) {
     start() { this.state = "recording"; }
     stop() {
       this.state = "inactive";
+      if (opts.recorderError) {
+        queueMicrotask(() => {
+          if (this.onerror) this.onerror({ error: new Error("syntetyczny blad rekordera") });
+        });
+        return;
+      }
+      if (opts.noRecorderStop) return;
       queueMicrotask(() => { if (this.onstop) this.onstop(); });
     }
   }
