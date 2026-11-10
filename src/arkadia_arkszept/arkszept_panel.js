@@ -3891,6 +3891,21 @@ export function createArkszeptPanel(opts) {
     return parts.join("+");
   }
 
+  // Jedna polityka dla zapisu i późniejszej aktywacji binda. Klawisze
+  // zarezerwowane oraz modyfikatory systemowe pozostają własnością UI i hosta.
+  function voiceBindPolicyError(ev) {
+    if (["Tab", "Enter", "NumpadEnter", "Space"].includes(ev.code)) {
+      return "Nie zapisano bindu — Tab, Enter i Space są zarezerwowane dla interfejsu";
+    }
+    const altGraph = ev.key === "AltGraph" || (
+      typeof ev.getModifierState === "function" && ev.getModifierState("AltGraph")
+    );
+    if (ev.metaKey || altGraph) {
+      return "Nie zapisano bindu — Meta i AltGraph są zarezerwowane dla systemu i pisania";
+    }
+    return null;
+  }
+
   function openSettings() {
     if (guardDirtyForm(() => openSettings())) return;
     closeTransientLayers();
@@ -4140,13 +4155,20 @@ export function createArkszeptPanel(opts) {
       }
     }
     if (bindCapturing) {
-      ev.preventDefault();
-      ev.stopPropagation();
       if (ev.code === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
         bindCapturing = false;
         renderHistory(); // W31 (D4): ustawienia zyja w strefie historii
         return;
       }
+      const policyError = voiceBindPolicyError(ev);
+      if (policyError) {
+        setStatus(policyError, "error");
+        return;
+      }
+      ev.preventDefault();
+      ev.stopPropagation();
       if (["ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight"].includes(ev.code)) return;
       const nextBind = { code: ev.code, ctrl: ev.ctrlKey, alt: ev.altKey, shift: ev.shiftKey };
       bindCapturing = false;
@@ -4162,6 +4184,7 @@ export function createArkszeptPanel(opts) {
       })();
       return;
     }
+    if (voiceBindPolicyError(ev)) return;
     const bind = logic.getVoiceBind();
     if (!bind) return;
     if (ev.code !== bind.code || ev.ctrlKey !== bind.ctrl || ev.altKey !== bind.alt || ev.shiftKey !== bind.shift) return;
