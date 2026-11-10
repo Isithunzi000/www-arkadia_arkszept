@@ -565,3 +565,46 @@ test("D2: aria-labels — mic, menu, lista kontaktow (dg L7571/L7725/L7647)", as
   assert.equal($(root, ".menu-btn").getAttribute("aria-label"), "Menu akcji", "menu 1:1 dg L7725");
   assert.equal($(root, ".clist").getAttribute("aria-label"), "Lista kontaktów", "lista 1:1 dg L7647");
 });
+
+
+test("6.8: licznik i blokada telepatii uzywaja kanonizowanej tresci", async () => {
+  const { A } = await makePair();
+  A.logic.setBearer("Boria", "telepatia");
+  const dom = makeDom();
+  const panel = createArkszeptPanel({ logic: A.logic, doc: dom.window.document });
+  panel.open();
+  panel.selectContact("Boria");
+  const ta = $(panel._root, ".composer textarea");
+  const send = $(panel._root, ".send-btn");
+  // 4644 B = 2 linie; surowe koncowe biale znaki przekraczaja prog do 3.
+  ta.value = "a".repeat(4644) + " \t\n";
+  ta.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  await tick();
+  const counter = $(panel._root, ".lines-counter");
+  assert.equal(counter.textContent, "linie: 2/2");
+  assert.equal(counter.classList.contains("danger"), false);
+  assert.equal(send.disabled, false, "koncowe biale znaki nie moga blokowac wysylki");
+});
+
+test("6.8: panel przekazuje kanonizowana tresc do komendy i historii", async () => {
+  const dom = makeDom();
+  const { logic, sent } = makeLogic("adal");
+  await logic.addContact("Boria", "borii", "borii");
+  logic.setEncryptOut("Boria", false);
+  const panel = createArkszeptPanel({ logic, doc: dom.window.document });
+  panel.open();
+  panel.selectContact("Boria");
+  const ta = $(panel._root, ".composer textarea");
+  const raw = "  panelowy  tekst \t\n";
+  const expected = "  panelowy  tekst";
+  ta.value = raw;
+  ta.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  $(panel._root, ".send-btn").dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await tick();
+  await tick();
+  assert.equal(sent[sent.length - 1], "szepnij borii " + expected);
+  assert.equal(ta.value, "");
+  const entry = logic.getContact("Boria").history.find((item) => item.dir === "out");
+  assert.ok(entry);
+  assert.equal(entry.text, expected);
+});

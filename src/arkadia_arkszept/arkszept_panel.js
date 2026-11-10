@@ -17,7 +17,7 @@
 const AVATAR_COLORS = ["#d99a4e", "#6fbf73", "#9aa0ab", "#e6e8ec"];
 
 import { CODEC_LABELS } from "./vos.js";
-import { REACTION_EMOJIS, sasFromFp8 } from "./wire.js";
+import { REACTION_EMOJIS, normalizeComposerText, sasFromFp8 } from "./wire.js";
 // fala B4: etykieta podglądu i notki kontraktowe — jedno źródło brzmień
 // w obu klientach (ios_state.js, lustro 1:1 dg)
 import {
@@ -2256,7 +2256,7 @@ export function createArkszeptPanel(opts) {
     }
     // W25-D1 1:1 dg L4837: "linie: " + estimateMsgLines(bajty, TTL)
     // (dg liczy bajty i tryb timed — nie surowe znaki nowej linii)
-    const bytes = new TextEncoder().encode(textarea.value).length;
+    const bytes = new TextEncoder().encode(normalizeComposerText(textarea.value)).length;
     const n = logic.estimateMsgLines(bytes, logic.ttlSec(c.name) !== null);
     linesCounter.textContent = "linie: " + n + "/2";
     // W29 1:1 dg L4853-4856: tooltip licznika (telepatia)
@@ -3345,7 +3345,7 @@ export function createArkszeptPanel(opts) {
     const canSend = !!c && !busy && (paired || !encOn);
     let overCap = false;
     if (c && canSend && c.bearer === "telepatia") {
-      const bytes = new TextEncoder().encode(textarea.value).length;
+      const bytes = new TextEncoder().encode(normalizeComposerText(textarea.value)).length;
       overCap = logic.estimateMsgLines(bytes, logic.ttlSec(c.name) !== null) > 2;
     }
     sendBtn.disabled = !canSend || overCap;
@@ -4512,7 +4512,7 @@ export function createArkszeptPanel(opts) {
 
   async function sendNow() {
     const c = activeContact();
-    const text = textarea.value.replace(/\s+$/, "");
+    const text = normalizeComposerText(textarea.value);
     if (!c || !text) return;
     const draft = captureDraftOperation(c.name);
     if (!claimDraft(draft)) return;

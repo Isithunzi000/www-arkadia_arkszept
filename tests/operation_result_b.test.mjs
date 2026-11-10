@@ -729,3 +729,80 @@ test("4.8: usuniety wpis nie wraca do historii po nieudanej REACTION", OPTS, asy
   assert.equal(result, false);
   assert.equal(contact.history.includes(entry), false);
 });
+
+
+test("6.8: bezposrednia jawna wysylka kanonizuje szept i telepatie", OPTS, async () => {
+  const { A } = await setupTwo();
+  A.logic.setEncryptOut("Boria", false);
+  const raw = "  jawny  tekst \t\n";
+  const expected = "  jawny  tekst";
+  const sentBefore = A.sent.length;
+
+  const whisper = await A.logic.sendText("Boria", raw);
+  assert.equal(whisper.ok, true);
+  assert.equal(A.sent[sentBefore], "szepnij borii " + expected);
+  assert.ok(outEntry(A, "Boria", expected), "historia przechowuje te sama kanonizowana tresc");
+  assert.equal(outEntry(A, "Boria", raw), undefined);
+
+  A.logic.setBearer("Boria", "telepatia");
+  const telepathy = await A.logic.sendText("Boria", raw);
+  assert.equal(telepathy.ok, true);
+  assert.equal(A.sent[sentBefore + 1], "pomysl do borii " + expected);
+});
+
+test("6.8: bezposrednia szyfrowana wysylka kanonizuje historie i plaintext ramki", OPTS, async () => {
+  const { A, B } = await setupTwo();
+  const raw = "  tajny  tekst \t\n";
+  const expected = "  tajny  tekst";
+  const result = await A.logic.sendText("Boria", raw);
+  assert.equal(result.ok, true);
+  const own = outEntry(A, "Boria", expected);
+  assert.ok(own, "wpis nadawcy zawiera kanonizowana tresc");
+  assert.equal(outEntry(A, "Boria", raw), undefined);
+
+  const frame = payloadOf(A.sent[A.sent.length - 1]);
+  assert.equal(B.logic.onLine("Adal szepcze do ciebie: " + frame).action, "mask");
+  await waitFor(
+    () => B.logic.getContact("Adal").history.some((entry) => entry.dir === "in"),
+    "odbiorca musi zlozyc wiadomosc przed kontrola plaintextu"
+  );
+  const received = B.logic.getContact("Adal").history.find((entry) => entry.dir === "in");
+  assert.equal(received.text, expected);
+});
+
+test("6.8: pusta tresc po kanonizacji nie tworzy komendy ani wpisu", OPTS, async () => {
+  const { A } = await setupTwo();
+  A.logic.setEncryptOut("Boria", false);
+  const sentBefore = A.sent.length;
+  const historyBefore = A.logic.getContact("Boria").history.length;
+  const result = await A.logic.sendText("Boria", " \t\r\n");
+  assert.equal(result.ok, false);
+  assert.equal(A.sent.length, sentBefore);
+  assert.equal(A.logic.getContact("Boria").history.length, historyBefore);
+});
+
+test("6.8: jawna noga multicastu i wpis grupowy uzywaja kanonizowanej tresci", OPTS, async () => {
+  const { A, B } = await setupThree();
+  A.logic.setEncryptOut("Celia", false);
+  const raw = "  grupowy  tekst \t\n";
+  const expected = "  grupowy  tekst";
+  const sentBefore = A.sent.length;
+  const result = await A.logic.sendMulticast("Boria", raw, ["Boria", "Celia"]);
+  assert.equal(result.ok, true);
+
+  const plainCommand = A.sent.slice(sentBefore).find((command) => command.startsWith("szepnij celii "));
+  assert.equal(plainCommand, "szepnij celii " + expected);
+  const own = outEntry(A, "Boria", expected);
+  assert.ok(own, "agregat multicastu przechowuje kanonizowana tresc");
+  assert.equal(outEntry(A, "Boria", raw), undefined);
+
+  const encryptedCommand = A.sent[sentBefore];
+  const frame = payloadOf(encryptedCommand);
+  assert.equal(B.logic.onLine("Adal szepcze do ciebie: " + frame).action, "mask");
+  await waitFor(
+    () => B.logic.getContact("Adal").history.some((entry) => entry.dir === "in"),
+    "szyfrowana noga multicastu musi byc zlozona przed kontrola"
+  );
+  const received = B.logic.getContact("Adal").history.find((entry) => entry.dir === "in");
+  assert.equal(received.text, expected);
+});

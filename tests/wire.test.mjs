@@ -356,3 +356,53 @@ test("A7: EntropyPool2.draw rotuje pule (kolejny draw sklada z nowej)", async ()
     assert.notDeepEqual([...pool.pool], [...before],
         "kolejny draw sklada dalej - pula nadal rotuje");
 });
+
+
+// --- 6.8: kanonizacja swiadomie wpisywanego tekstu -------------------------
+test("6.8: normalizeComposerText usuwa wylacznie koncowe biale znaki", async () => {
+    const { normalizeComposerText } = await import("../src/arkadia_arkszept/wire.js");
+    const raw = " \tAla\n  ma   kota \t\r\n";
+    const expected = " \tAla\n  ma   kota";
+    assert.equal(normalizeComposerText(raw), expected);
+    assert.equal(normalizeComposerText(expected), expected, "kanonizacja jest idempotentna");
+    assert.equal(normalizeComposerText(" \t\r\n"), "");
+    assert.equal(normalizeComposerText("  poczatek  i  srodek  "), "  poczatek  i  srodek");
+});
+
+test("6.8: surowe serializery oraz payloady ramek i mediow pozostaja nietkniete", async () => {
+    const {
+        whisperCommand,
+        telepathyCommand,
+        buildTextTimedInner,
+        buildVoiceInner,
+        parseVoiceInner,
+        buildImageInner,
+        parseImageInner,
+    } = await import("../src/arkadia_arkszept/wire.js");
+    assert.equal(whisperCommand("borii", "x \n"), "szepnij borii x \n");
+    assert.equal(telepathyCommand("borii", " x\n"), "pomysl do borii  x\n");
+
+    const rawText = "  ramka  tekst \t\n";
+    const timed = buildTextTimedInner(30, rawText);
+    assert.equal(new TextDecoder().decode(timed.slice(5)), rawText);
+
+    const caption = new TextEncoder().encode(" opis \n");
+    const voiceBytes = new Uint8Array([1, 2, 3]);
+    const voice = parseVoiceInner(buildVoiceInner(0, 100, caption, voiceBytes));
+    assert.ok(voice);
+    assert.deepEqual([...voice.caption], [...caption]);
+    assert.deepEqual([...voice.bitstream], [...voiceBytes]);
+
+    const imageBytes = new Uint8Array([255, 0, 32, 10]);
+    const image = parseImageInner(buildImageInner({
+        format: 0,
+        width: 1,
+        height: 1,
+        ttlSec: null,
+        caption,
+        bytes: imageBytes,
+    }));
+    assert.ok(image);
+    assert.deepEqual([...image.caption], [...caption]);
+    assert.deepEqual([...image.bytes], [...imageBytes]);
+});

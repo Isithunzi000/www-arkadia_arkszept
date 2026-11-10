@@ -167,7 +167,7 @@ Stan www z analizy i zamkniętego etapu 0 na bazie `e11591b`. Skróty: POTW. = p
 | 6.5 | rerender i fokus | POTW. (W; etap 0 pkt 16) | D | [ ] |
 | 6.6 | klikalne elementy bez klawiatury | POTW. wyczerpująco (W; etap 0 pkt 17) | D | [ ] |
 | 6.7 | braki ARIA i statusów | POTW. braki (W) | D | [ ] |
-| 6.8 | końcowe białe znaki przy telepatii | POTW. (W; etap 0 pkt 18) | C | [ ] |
+| 6.8 | końcowe białe znaki przy telepatii | POTW. (W; etap 0 pkt 18) | C | [x] ten commit; RED: 6 zamierzonych awarii i 2 zielone kontrole bazy; GREEN: nowe 8/8, testy ukierunkowane 89/89, pelne 1016 zdanych, 0 bledow, 1 pominiety, paczka 8/8; build OK |
 | 7.1 | niepełny `destroy()` | POTW. strukturalnie (X) | D | [ ] |
 | 7.2 | nieograniczone ostatnie emoji | POTW. (X; etap 0 pkt 19) | D | [ ] |
 | 7.3 | Codec2 700C — kod i dokumentacja | POTW. rozjazd dokumentacji (X) | G | [ ] |

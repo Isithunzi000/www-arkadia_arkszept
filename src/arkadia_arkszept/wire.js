@@ -459,6 +459,17 @@ export class TtlSet {
 }
 
 /**
+ * Kanonizacja swiadomie wpisywanego tekstu kompozera. Usuwa wylacznie
+ * koncowe biale znaki; poczatek i wnetrze pozostaja bajtowo nietkniete.
+ * Surowe serializery komend oraz buildery ramek nie stosuja tej funkcji.
+ * @param {string} value tresc kompozera
+ * @returns {string}
+ */
+export function normalizeComposerText(value) {
+    return String(value).replace(/\s+$/, "");
+}
+
+/**
  * Komenda szeptu klienta gry ("szepnij <celownik> <tresc>", pomoc gry:
  * szepnij <komu> - celownik, np. "szepnij andrzejowi"). Uzywana zarowno
  * dla szyfrogramu (payload z markerem) jak i dla jawnego szeptu

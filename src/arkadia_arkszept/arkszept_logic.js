@@ -38,6 +38,7 @@ import {
   estimateMsgLines,
   matchHeader2,
   msgIdFromCounter,
+  normalizeComposerText,
   noticeEcho,
   noticeIncoming,
   noticeTelepathy,
@@ -1290,7 +1291,9 @@ export function createArkszeptLogic(deps) {
   }
 
   function bearerCommandFor(bearer, c, payload) {
-    return bearer === "telepatia" ? telepathyCommand(c.genitive, payload) : whisperCommand(c.dative, payload);
+    const body = normalizeComposerText(payload);
+    if (body.trim() === "") throw new Error("pusty payload nosnika");
+    return bearer === "telepatia" ? telepathyCommand(c.genitive, body) : whisperCommand(c.dative, body);
   }
 
   function missingForms(c, bearer) {
@@ -1397,6 +1400,8 @@ export function createArkszeptLogic(deps) {
   async function sendText(name, m) {
     const c = typeof name === "string" ? contacts.get(name) : name;
     if (!c) return { ok: false, reason: "Brak kontaktu" };
+    m = normalizeComposerText(m);
+    if (m.trim() === "") return { ok: false, reason: "Pusta wiadomość" };
     if (!gateForms(c, bearerOf(c), "wysyłka wiadomości")) return { ok: false, reason: "Brak form" };
     if (!c.encryptOut) {
       // Jawna wiadomosc nie wymaga parowania, ale obowiazuje ja ten sam
@@ -1975,6 +1980,8 @@ export function createArkszeptLogic(deps) {
   async function sendMulticast(hostName, m, targetNames) {
     const host = contacts.get(hostName);
     if (!host) return { ok: false, skipped: [], failed: [{ name: String(hostName), reason: "brak hosta" }] };
+    m = normalizeComposerText(m);
+    if (m.trim() === "") return { ok: false, skipped: [], failed: [], reason: "Pusta wiadomość" };
     const skipped = [];
     const targets = [];
     for (const n of targetNames || []) {
