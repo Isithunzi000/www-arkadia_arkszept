@@ -136,6 +136,34 @@ export function createArkszeptPanel(opts) {
   host.style.display = "none";
   const root = host.attachShadow({ mode: "open" });
 
+  // Wspólny stan IME dla kompozera, formularzy, listy i bindów. Flaga po
+  // compositionend obejmuje tylko zdarzenie z tej samej sekwencji.
+  let imeCompositionActive = false;
+  let imeCompositionEndPending = false;
+  let imeCompositionGeneration = 0;
+
+  function onImeCompositionStart() {
+    imeCompositionActive = true;
+    imeCompositionEndPending = false;
+    imeCompositionGeneration += 1;
+  }
+
+  function onImeCompositionEnd() {
+    imeCompositionActive = false;
+    imeCompositionEndPending = true;
+    const generation = ++imeCompositionGeneration;
+    doc.defaultView.setTimeout(() => {
+      if (generation === imeCompositionGeneration) imeCompositionEndPending = false;
+    }, 0);
+  }
+
+  function isImeKeyboardEvent(ev) {
+    return ev.isComposing || ev.keyCode === 229 || imeCompositionActive || imeCompositionEndPending;
+  }
+
+  root.addEventListener("compositionstart", onImeCompositionStart);
+  root.addEventListener("compositionend", onImeCompositionEnd);
+
   const style = doc.createElement("style");
   style.textContent = `
     :host { all: initial; }
@@ -774,6 +802,7 @@ export function createArkszeptPanel(opts) {
   // W25-D2 1:1 dg L7647
   clist.setAttribute("aria-label", "Lista kontaktów");
   clist.addEventListener("keydown", (ev) => {
+    if (isImeKeyboardEvent(ev)) return;
     // interaktywne elementy wiersza (mute-toggle) obsluguja klawisz
     // same; nawigacja dziala z fokusem na wierszu lub na liscie
     const t = ev.target;
@@ -1797,6 +1826,7 @@ export function createArkszeptPanel(opts) {
     hist.appendChild(form);
     addRefs = {n: n, g: g, d: d, err: err};
     const onKey = (ev) => {
+      if (isImeKeyboardEvent(ev)) return;
       if (ev.key === "Enter") {
         ev.preventDefault();
         ev.stopPropagation();
@@ -1922,6 +1952,7 @@ export function createArkszeptPanel(opts) {
     hist.appendChild(form);
     editRefs = {g: g, d: d, err: err};
     const onKey = (ev) => {
+      if (isImeKeyboardEvent(ev)) return;
       if (ev.key === "Enter") {
         ev.preventDefault();
         ev.stopPropagation();
@@ -2294,7 +2325,7 @@ export function createArkszeptPanel(opts) {
   // i oknem; capture bindow glosowych (wyzej, na dokumencie) bez zmian.
   host.addEventListener("keydown", (ev) => {
     // fala W15 (S4, kompozer 04/05): Esc zamyka TYLKO warstwe pickera emoji
-    if (ev.key === "Escape" && emojiPanel) {
+    if (!isImeKeyboardEvent(ev) && ev.key === "Escape" && emojiPanel) {
       closeEmoji();
       ev.preventDefault();
     }
@@ -4007,6 +4038,7 @@ export function createArkszeptPanel(opts) {
   // capture; dziala tylko przy otwartym panelu)
   function onDocKeydown(ev) {
     if (!isOpen) return;
+    if (isImeKeyboardEvent(ev)) return;
     // Update overlay (99999) jest ponad panelem (99990): jego Escape/Tab
     // nie mogą uruchamiać bindów, guardów ani zamykania warstw pod spodem.
     if (doc.getElementById("arkadia-arkszept-update")) return;
@@ -4206,6 +4238,7 @@ export function createArkszeptPanel(opts) {
   // 1i (B5c): PTT konczy sie na keyupie KAZDEGO skladnika kombinacji
   function onDocKeyup(ev) {
     if (!isOpen) return;
+    if (isImeKeyboardEvent(ev)) return;
     if (!logic.voicePtt()) return;
     const bind = logic.getVoiceBind();
     if (!bind) return;
@@ -4543,6 +4576,7 @@ export function createArkszeptPanel(opts) {
 
   sendBtn.addEventListener("click", () => { void sendNow(); });
   textarea.addEventListener("keydown", (ev) => {
+    if (isImeKeyboardEvent(ev)) return;
     // W26-5 1:1 dg L8046-8059: Ctrl+Enter zawsze wysyła; Shift+Enter zawsze
     // nowa linia; sam Enter wysyła tylko gdy logic.enterSends() (def. true)
     if (ev.key !== "Enter") return;
