@@ -38,9 +38,31 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy_retry_2.outputs.page_url || steps.deploy_retry_1.outputs.page_url || steps.deploy.outputs.page_url }}
     steps:
+      # deploy-pages narzuca maksimum 600000 ms. Trzy warunkowe proby
+      # zachowuja laczny limit 30 minut bez zglaszania bledu po pierwszej.
       - id: deploy
+        continue-on-error: true
         uses: actions/deploy-pages@v4
         with:
-          timeout: "1800000"
+          timeout: "600000"
+
+      - id: deploy_retry_1
+        if: steps.deploy.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+        with:
+          timeout: "600000"
+
+      - id: deploy_retry_2
+        if: steps.deploy.outcome == 'failure' && steps.deploy_retry_1.outcome != 'success'
+        uses: actions/deploy-pages@v4
+        with:
+          timeout: "600000"
+
+      - name: Sprawdz wynik publikacji
+        if: steps.deploy.outcome != 'success' && steps.deploy_retry_1.outcome != 'success' && steps.deploy_retry_2.outcome != 'success'
+        run: |
+          echo "Publikacja strony nie powiodla sie w trzech probach"
+          exit 1

@@ -117,9 +117,18 @@ test('happy path: najnowszy zip + kopia pod stala nazwa + index.json z wlasciwa 
   assert.equal(index.zip, PKG + '_1_0_9.zip');
 });
 
-test('deploy Pages ma 30 minut na synchronizacje plikow', () => {
+test('deploy Pages ma trzy proby po 10 minut na synchronizacje plikow', () => {
   const workflow = fs.readFileSync(path.join(REPO, '.github', 'workflows', 'build.yml'), 'utf8');
-  const match = workflow.match(/uses:\s*actions\/deploy-pages@v4\s*\n\s*with:\s*\n\s*timeout:\s*["']?(\d+)["']?/);
-  assert.ok(match, 'deploy-pages musi miec jawny limit czasu');
-  assert.ok(Number(match[1]) >= 1800000, 'limit synchronizacji nie moze byc krotszy niz 30 minut');
+  const steps = workflow.split(/\n      - id: /).slice(1)
+    .filter((block) => block.includes('uses: actions/deploy-pages@v4'));
+  assert.equal(steps.length, 3, 'trzy proby daja lacznie 30 minut mimo limitu akcji 10 minut');
+  for (const step of steps) {
+    assert.match(step, /timeout:\s*["']?600000["']?/, 'akcja nie przyjmuje limitu wiekszego niz 600000 ms');
+  }
+  assert.match(steps[0], /continue-on-error:\s*true/);
+  assert.match(steps[1], /if:\s*steps\.deploy\.outcome == 'failure'/);
+  assert.match(steps[1], /continue-on-error:\s*true/);
+  assert.match(steps[2], /if:\s*steps\.deploy\.outcome == 'failure' && steps\.deploy_retry_1\.outcome != 'success'/);
+  assert.doesNotMatch(steps[2], /continue-on-error:\s*true/, 'ostatnia nieudana proba musi zaznaczyc blad zadania');
+  assert.match(workflow, /steps\.deploy_retry_2\.outputs\.page_url \|\| steps\.deploy_retry_1\.outputs\.page_url \|\| steps\.deploy\.outputs\.page_url/);
 });
