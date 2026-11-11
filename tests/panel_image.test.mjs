@@ -28,6 +28,7 @@ function makeFakeIos(opts = {}) {
     decoded: opts.decoded || { rgba: new Uint8Array(4 * 800 * 600), width: 800, height: 600 },
     async decodeImage() {
       if (opts.decodeThrows) throw new Error("fake: nieznany format");
+      if (opts.decodeGate) await opts.decodeGate;
       return this.decoded;
     },
     async encodeImage(d, maxDim, quality, format, gray) {
@@ -350,6 +351,84 @@ test("W6.3: zoom overlay z KLONEM blob URL — klon żyje po revoke oryginału, 
   );
 });
 
+
+test("5.12: Anuluj i nowy obraz uzywaja wlasnych adresow", async () => {
+  const ctx = await setupPaired();
+  await ctx.A.logic.imageProcessFile("Boria", new Uint8Array([1, 2, 3]), "pierwszy.png");
+  ctx.panelA.handleEvent("processing");
+  const firstUrl = $(rootA(ctx), ".img-pv").src;
+  $$(rootA(ctx), ".img-preview .pbtn").find((b) => b.textContent === "Anuluj").click();
+  assert.equal(ctx.domA.window.__blobRevoked.filter((url) => url === firstUrl).length, 1);
+
+  await ctx.A.logic.imageProcessFile("Boria", new Uint8Array([4, 5, 6]), "drugi.png");
+  ctx.panelA.handleEvent("processing");
+  const secondUrl = $(rootA(ctx), ".img-pv").src;
+  assert.notEqual(secondUrl, firstUrl);
+  assert.equal(ctx.domA.window.__blobRevoked.filter((url) => url === firstUrl).length, 1);
+  assert.equal(ctx.domA.window.__blobRevoked.includes(secondUrl), false);
+});
+
+test("5.12: nowy pick zwalnia poprzedni adres przed dekodowaniem", async () => {
+  let releaseDecode;
+  const decodeGate = new Promise((resolve) => { releaseDecode = resolve; });
+  const ctx = await setupPaired({ ios: makeFakeIos({ decodeGate }) });
+  // Pierwszy obraz musi powstac bez blokady; blokada dotyczy dopiero drugiego picku.
+  const ios = ctx.iosA;
+  const gatedDecode = ios.decodeImage;
+  ios.decodeImage = async function () {
+    return { rgba: new Uint8Array(4 * 800 * 600), width: 800, height: 600 };
+  };
+  await ctx.A.logic.imageProcessFile("Boria", new Uint8Array([1, 2, 3]), "pierwszy.png");
+  ctx.panelA.handleEvent("processing");
+  const firstUrl = $(rootA(ctx), ".img-pv").src;
+  ios.decodeImage = gatedDecode;
+
+  const pending = ctx.A.logic.imageProcessFile("Boria", new Uint8Array([4, 5, 6]), "drugi.png");
+  try {
+    ctx.panelA.handleEvent("processing");
+    assert.equal($(rootA(ctx), ".img-pv"), null, "podczas oczekiwania nie ma starego obrazu");
+    assert.equal(ctx.domA.window.__blobRevoked.filter((url) => url === firstUrl).length, 1);
+  } finally {
+    releaseDecode();
+    await pending;
+  }
+  ctx.panelA.handleEvent("processing");
+  assert.notEqual($(rootA(ctx), ".img-pv").src, firstUrl);
+  assert.equal(ctx.domA.window.__blobRevoked.filter((url) => url === firstUrl).length, 1);
+});
+
+test("5.12: pozne zdarzenie starego obrazu zwalnia tylko jego adres", async () => {
+  const ctx = await setupPaired();
+  await ctx.A.logic.imageProcessFile("Boria", new Uint8Array([1, 2, 3]), "pierwszy.png");
+  ctx.panelA.handleEvent("processing");
+  const oldImage = $(rootA(ctx), ".img-pv");
+  const firstUrl = oldImage.src;
+
+  await ctx.A.logic.imageProcessFile("Boria", new Uint8Array([4, 5, 6]), "drugi.png");
+  oldImage.dispatchEvent(new ctx.domA.window.Event("load"));
+  assert.equal(ctx.domA.window.__blobRevoked.filter((url) => url === firstUrl).length, 1);
+  ctx.panelA.handleEvent("processing");
+  const secondUrl = $(rootA(ctx), ".img-pv").src;
+  assert.notEqual(secondUrl, firstUrl);
+  assert.equal(ctx.domA.window.__blobRevoked.includes(secondUrl), false);
+});
+
+test("5.12: adres utracony podczas tworzenia jest odwolywany lokalnie", async () => {
+  const ctx = await setupPaired();
+  await ctx.A.logic.imageProcessFile("Boria", new Uint8Array([1, 2, 3]), "obraz.png");
+  const create = ctx.domA.window.URL.createObjectURL;
+  let createdUrl = null;
+  ctx.domA.window.URL.createObjectURL = (blob) => {
+    createdUrl = create(blob);
+    ctx.A.logic.imageAbort();
+    return createdUrl;
+  };
+  ctx.panelA.handleEvent("processing");
+  assert.ok(createdUrl);
+  assert.equal(ctx.A.logic.imagePreview(), null);
+  assert.equal(ctx.domA.window.__blobRevoked.filter((url) => url === createdUrl).length, 1);
+  assert.equal($(rootA(ctx), ".img-pv"), null, "nieaktualny adres nie trafia do elementu");
+});
 
 test("audio lifecycle: close/reopen zachowuje podglad IoS", async () => {
   const { A, panelA } = await setupPaired();

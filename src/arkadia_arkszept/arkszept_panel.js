@@ -3867,7 +3867,7 @@ export function createArkszeptPanel(opts) {
   // --- obraz (W6-krok 3): gate, picker/paste, podglad, miniatura, zoom ---
   // stan podgladu zyje w logice (jak glos); panel trzyma tylko ostatni
   // plik (re-encode przy toggle A3) i blob URL-e podgladu/zoomu
-  let pvUrl = null, pvFor = null, imgLast = null, zoomUrl = null;
+  let pvRecord = null, imgLast = null, zoomUrl = null;
   let zoomReturnFocus = null;
 
   function renderImgGate() {
@@ -3929,22 +3929,34 @@ export function createArkszeptPanel(opts) {
     }).then(() => renderAll());
   });
 
-  function pvUrlFor(p) {
+  function pvUrlFor(owner) {
     const win = doc.defaultView;
-    if (!win) return "";
-    if (pvFor !== p) {
-      revokePvUrl();
-      pvUrl = win.URL.createObjectURL(new win.Blob([p.encoded]));
-      pvFor = p;
+    const current = () => !!(logic.imagePreview && logic.imagePreview() === owner);
+    if (!win || !current()) return null;
+    if (pvRecord && pvRecord.owner !== owner) revokePvUrl(pvRecord.owner);
+    if (!pvRecord) {
+      const held = {
+        owner,
+        url: win.URL.createObjectURL(new win.Blob([owner.encoded])),
+        released: false,
+      };
+      // Adres utworzony dla juz nieaktualnego wlasciciela zostaje lokalny.
+      if (!current()) {
+        held.released = true;
+        try { win.URL.revokeObjectURL(held.url); } catch { /* jsdom */ }
+        return null;
+      }
+      pvRecord = held;
     }
-    return pvUrl;
+    return pvRecord.owner === owner && !pvRecord.released ? pvRecord.url : null;
   }
-  function revokePvUrl() {
-    if (pvUrl) {
-      try { doc.defaultView.URL.revokeObjectURL(pvUrl); } catch { /* jsdom */ }
-      pvUrl = null;
-      pvFor = null;
-    }
+  function revokePvUrl(owner = null) {
+    const held = pvRecord;
+    if (!held || (owner && held.owner !== owner)) return;
+    pvRecord = null;
+    if (held.released) return;
+    held.released = true;
+    try { doc.defaultView.URL.revokeObjectURL(held.url); } catch { /* jsdom */ }
   }
 
   // podglad obrazu (mirror renderVosPreview): miniatura z encodowanych
@@ -3966,6 +3978,7 @@ export function createArkszeptPanel(opts) {
     // pokazujemy PODGLĄD z notką kontraktową pod spodem, nie placeholder.
     if (logic.iosEncoding && logic.iosEncoding()
         && !(logic.imagePreview && logic.imagePreview())) {
+      revokePvUrl();
       const view = doc.createElement("div");
       view.className = "img-preview arkszept-ios-encoding";
       view.setAttribute("aria-busy", "true");
@@ -3994,7 +4007,22 @@ export function createArkszeptPanel(opts) {
 
     const img = doc.createElement("img");
     img.className = "img-pv";
-    img.src = pvUrlFor(preview);
+    const urlOwner = preview;
+    const previewUrl = pvUrlFor(urlOwner);
+    if (!previewUrl) return;
+    img.src = previewUrl;
+    const urlIsCurrent = () => {
+      const held = pvRecord;
+      return logic.imagePreview() === urlOwner && !!held &&
+        held.owner === urlOwner && held.url === previewUrl && !held.released;
+    };
+    // Stare zdarzenie zwalnia tylko wlasny, juz nieaktualny zasob.
+    img.addEventListener("load", () => {
+      if (!urlIsCurrent()) revokePvUrl(urlOwner);
+    });
+    img.addEventListener("error", () => {
+      if (!urlIsCurrent()) revokePvUrl(urlOwner);
+    });
     img.alt = "Podgląd obrazu po kompresji";
     view.appendChild(img);
 
