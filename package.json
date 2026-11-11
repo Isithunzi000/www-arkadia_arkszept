@@ -5,9 +5,12 @@
   "type": "module",
   "description": "ArkSzept — szyfrowane szepty dla oficjalnego klienta www Arkadii (MV3)",
   "scripts": {
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "test:chromium": "playwright test --config=e2e/chromium/playwright.config.mjs"
   },
   "devDependencies": {
-    "jsdom": "^26.1.0"
+    "@playwright/test": "1.65.0",
+    "jsdom": "^26.1.0",
+    "ws": "8.22.2"
   }
 }
