@@ -3004,8 +3004,9 @@ export function createArkszeptLogic(deps) {
     return iosPreview;
   }
 
-  function setImageCaption(caption) {
-    if (iosPreview) iosPreview.caption = caption;
+  function setImageCaption(caption, owner) {
+    const target = owner === undefined ? iosPreview : owner;
+    iosSt.updateCaption(target, caption);
   }
 
   function imageAbort() {

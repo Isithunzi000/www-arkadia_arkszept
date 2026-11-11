@@ -33,6 +33,7 @@ function makeFakeIos(opts = {}) {
     async encodeImage(d, maxDim, quality, format, gray) {
       this.encodings.push({ maxDim, quality, format, gray });
       if (opts.encodeThrows) throw new Error("fake: blad enkodera");
+      if (format === 3 && opts.avifGate) await opts.avifGate;
       const size = opts.sizes ? opts.sizes.shift() : (opts.size ?? 400);
       return new Uint8Array(size).fill(0xa5);
     },
@@ -213,6 +214,50 @@ test("W6.3: caption >100 B — licznik czerwony, Wyślij disabled", async () => 
   await tick();
   assert.equal($(rootA(ctx), ".img-capcount").classList.contains("over"), false);
   assert.equal(sendV.disabled, false);
+});
+
+test("5.11: podpis na prowizorce nie odblokowuje Wyslij", async () => {
+  let releaseFinal;
+  const avifGate = new Promise((resolve) => { releaseFinal = resolve; });
+  const ctx = await setupPaired({ ios: makeFakeIos({ avifGate }) });
+  const pending = ctx.A.logic.imageProcessFile("Boria", new Uint8Array([1, 2, 3]), "f.png");
+  try {
+    await waitFor(
+      () => ctx.A.logic.imagePreview() && ctx.A.logic.imagePreview().provisional,
+      "prowizorka musi byc widoczna przed edycja podpisu",
+    );
+    ctx.panelA.handleEvent("processing");
+    const send = $$(rootA(ctx), ".img-preview .pbtn").find((b) => b.textContent === "Wyślij");
+    assert.ok(send);
+    assert.equal(send.disabled, true, "prowizorka startuje z zablokowana wysylka");
+    const input = $(rootA(ctx), ".img-caption");
+    input.value = "podpis w trakcie";
+    input.dispatchEvent(new ctx.domA.window.Event("input", { bubbles: true }));
+    assert.equal(send.disabled, true, "sam podpis nie zdejmuje blokady finalu");
+    assert.equal(ctx.A.logic.imageCanSend(), false);
+  } finally {
+    releaseFinal();
+    await pending;
+  }
+  ctx.panelA.handleEvent("processing");
+  const send = $$(rootA(ctx), ".img-preview .pbtn").find((b) => b.textContent === "Wyślij");
+  assert.equal(send.disabled, false, "dopiero kompletny final odblokowuje wysylke");
+});
+
+test("5.11: odlaczone pole podpisu nie zmienia nowszego podgladu", async () => {
+  const ctx = await setupPaired();
+  await ctx.A.logic.imageProcessFile("Boria", new Uint8Array([1, 2, 3]), "pierwszy.png");
+  ctx.panelA.handleEvent("processing");
+  const detached = $(rootA(ctx), ".img-caption");
+  assert.ok(detached);
+
+  await ctx.A.logic.imageProcessFile("Boria", new Uint8Array([4, 5, 6]), "drugi.png");
+  ctx.panelA.handleEvent("processing");
+  assert.equal(ctx.A.logic.imagePreview().sourceName, "drugi.png");
+  detached.value = "stary podpis";
+  detached.dispatchEvent(new ctx.domA.window.Event("input", { bubbles: true }));
+  assert.equal(ctx.A.logic.imagePreview().caption, "");
+  assert.equal($(rootA(ctx), ".img-caption").value, "");
 });
 
 test("W6.3: toggle grayscale A3 — flips iosGray() z persistem per postać", async () => {

@@ -4072,10 +4072,13 @@ export function createArkszeptPanel(opts) {
     };
     updateCap();
     capInput.addEventListener("input", () => {
-      logic.setImageCaption(capInput.value);
+      logic.setImageCaption(capInput.value, preview);
       updateCap();
       const sendB = view.querySelector(".pbtn.primary");
-      if (sendB) sendB.disabled = new TextEncoder().encode(capInput.value).length > 100;
+      const canSend = logic.imageCanSend ? logic.imageCanSend() : true;
+      if (sendB) {
+        sendB.disabled = new TextEncoder().encode(capInput.value).length > 100 || !canSend;
+      }
     });
     capRow.appendChild(capInput);
     capRow.appendChild(capCount);

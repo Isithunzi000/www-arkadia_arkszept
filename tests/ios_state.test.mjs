@@ -26,6 +26,16 @@ const LOGIC = readFileSync(new URL("../src/arkadia_arkszept/arkszept_logic.js", 
 const PANEL = readFileSync(new URL("../src/arkadia_arkszept/arkszept_panel.js", import.meta.url), "utf8");
 const src = LOGIC + "\n/* __panel__ */\n" + PANEL;
 
+function finalPreview(extra = {}) {
+    return Object.assign({
+        encoded: new Uint8Array([1, 2, 3]),
+        format: 3,
+        width: 2,
+        height: 2,
+        caption: "",
+    }, extra);
+}
+
 // ---------------------------------------------------------------------------
 // runtime: przejścia maszyny stanów
 // ---------------------------------------------------------------------------
@@ -46,7 +56,7 @@ test("B4: pick -> prowizorka -> final; wysyłka dopiero z GOTOWY", () => {
     assert.equal(st.publishProvisional(gen, { provisional: true, format: 0 }), true);
     assert.equal(st.state, IMG_STATE_PROVISIONAL);
     assert.equal(st.canSend(), false, "prowizorka NIE jest do wysłania");
-    assert.equal(st.publishFinal(gen, { provisional: false, format: 3 }), true);
+    assert.equal(st.publishFinal(gen, finalPreview({ provisional: false })), true);
     assert.equal(st.state, IMG_STATE_READY);
     assert.equal(st.encoding, false);
     assert.equal(st.canSend(), true);
@@ -56,7 +66,7 @@ test("B4: migawka wysyłki jest zamrożoną kopią, nie referencją", () => {
     const st = createIosPreviewState();
     const gen = st.beginPick();
     st.publishProvisional(gen, { provisional: true });
-    st.publishFinal(gen, { format: 3, bytes: new Uint8Array([1, 2, 3]) });
+    st.publishFinal(gen, finalPreview());
     const snap = st.snapshot();
     assert.ok(snap, "migawka z GOTOWY");
     assert.ok(Object.isFrozen(snap), "migawka zamrożona");
@@ -72,10 +82,10 @@ test("B4: nowy pick ZAWSZE wygrywa — sierota drabinki ignorowana", () => {
     assert.equal(st.state, IMG_STATE_EMPTY, "stary podgląd odrzucony natychmiast");
     st.publishProvisional(g2, { provisional: true, tag: "nowa" });
     // sierota z poprzedniej drabinki wraca po finalu:
-    assert.equal(st.publishFinal(g1, { format: 3, tag: "stara-final" }), false);
+    assert.equal(st.publishFinal(g1, finalPreview({ tag: "stara-final" })), false);
     assert.equal(st.state, IMG_STATE_PROVISIONAL, "sierota NIE nadpisuje");
     assert.equal(st.preview.tag, "nowa");
-    assert.equal(st.publishFinal(g2, { format: 3, tag: "nowa-final" }), true);
+    assert.equal(st.publishFinal(g2, finalPreview({ tag: "nowa-final" })), true);
     assert.equal(st.preview.tag, "nowa-final");
 });
 
@@ -84,7 +94,7 @@ test("B4: publikacje z obcej generacji odrzucane bezdotykowo", () => {
     const g1 = st.beginPick();
     st.publishProvisional(g1, { provisional: true });
     assert.equal(st.publishProvisional(999, { tag: "obca" }), false);
-    assert.equal(st.publishFinal(999, { format: 3 }), false);
+    assert.equal(st.publishFinal(999, finalPreview()), false);
     assert.equal(st.preview.provisional, true, "stan nietknięty");
 });
 
@@ -94,14 +104,14 @@ test("B4: przeliczanie szarości tylko z GOTOWY; stary final zostaje widoczny", 
     const gen = st.beginPick();
     st.publishProvisional(gen, { provisional: true });
     assert.equal(st.beginGrayRecalc(), false, "z PROWIZORKA odmowa");
-    st.publishFinal(gen, { format: 3, gray: false, tag: "kolor" });
+    st.publishFinal(gen, finalPreview({ gray: false, tag: "kolor" }));
     const gg = st.beginGrayRecalc();
     assert.ok(gg, "z GOTOWY dozwolone");
     assert.equal(st.encoding, true);
     assert.equal(st.grayRecalc, true);
     assert.equal(st.canSend(), false, "wysyłka zablokowana podczas przeliczania");
     assert.equal(st.preview.tag, "kolor", "stary final widoczny podczas przeliczania");
-    assert.equal(st.publishGray(gg, { format: 3, gray: true, tag: "szary" }), true);
+    assert.equal(st.publishGray(gg, finalPreview({ gray: true, tag: "szary" })), true);
     assert.equal(st.grayRecalc, false);
     assert.equal(st.preview.tag, "szary");
     assert.equal(st.canSend(), true);
@@ -111,7 +121,7 @@ test("B5: przeliczanie — cel pamiętany, powtórzony klik nie restartuje drabi
     const st = createIosPreviewState();
     const gen = st.beginPick();
     st.publishProvisional(gen, { provisional: true });
-    st.publishFinal(gen, { format: 3, gray: false, tag: "kolor" });
+    st.publishFinal(gen, finalPreview({ gray: false, tag: "kolor" }));
     const g1 = st.beginGrayRecalc(true);
     assert.ok(g1, "przelicz do szarości dozwolone z GOTOWY");
     assert.equal(st.grayTarget, true, "cel zapamiętany w maszynie");
@@ -124,7 +134,7 @@ test("B5: przeliczanie — cel pamiętany, powtórzony klik nie restartuje drabi
     assert.ok(gSwitch, "zmiana celu dozwolona (rezygnacja ze szarości)");
     assert.equal(st.grayTarget, false, "cel podmieniony");
     assert.ok(st.generation > g1, "zmiana celu = nowa generacja (restart celowy)");
-    assert.equal(st.publishGray(gSwitch, { format: 3, gray: false, tag: "kolor2" }), true);
+    assert.equal(st.publishGray(gSwitch, finalPreview({ gray: false, tag: "kolor2" })), true);
     assert.equal(st.grayTarget, null, "cel zresetowany po publikacji finalu");
     assert.equal(st.canSend(), true);
 });
@@ -133,7 +143,7 @@ test("B5: cel czyszczony przez porażkę, clear i nowy pick", () => {
     const st = createIosPreviewState();
     const gen = st.beginPick();
     st.publishProvisional(gen, { provisional: true });
-    st.publishFinal(gen, { format: 3, gray: false });
+    st.publishFinal(gen, finalPreview({ gray: false }));
     const gg = st.beginGrayRecalc(true);
     assert.equal(st.fail(gg), IMG_ERR_WITH_PREV);
     assert.equal(st.grayTarget, null, "fail czyści cel");
@@ -155,7 +165,7 @@ test("B4: porażka — komunikat zależy od tego, co było na ekranie", () => {
     assert.equal(st.preview, null);
     const g2 = st.beginPick();
     st.publishProvisional(g2, { provisional: true });
-    st.publishFinal(g2, { format: 3, tag: "dobry" });
+    st.publishFinal(g2, finalPreview({ tag: "dobry" }));
     const gg = st.beginGrayRecalc();
     assert.equal(st.fail(gg), IMG_ERR_WITH_PREV, "był final — zachowany");
     assert.equal(st.preview.tag, "dobry", "ostatni dobry podgląd zachowany");
@@ -177,7 +187,7 @@ test("B4: clear (anuluj/wyślij) unieważnia bieżący enkod", () => {
     st.clear();
     assert.equal(st.state, IMG_STATE_EMPTY);
     assert.equal(st.encoding, false);
-    assert.equal(st.publishFinal(gen, { format: 3 }), false, "wynik po clear odrzucony");
+    assert.equal(st.publishFinal(gen, finalPreview()), false, "wynik po clear odrzucony");
 });
 
 // ---------------------------------------------------------------------------
@@ -190,7 +200,7 @@ test("B4: etykieta finalna po kontrakcie — «jakość N» zamiast «px qN»", 
     st.publishProvisional(gen, { provisional: true, format: 0, maxDim: 480, quality: 30, width: 480, height: 360 });
     const prov = imagePreviewLabel(st.preview, 3, "~2 s");
     assert.ok(prov.includes("WebP 480 px q30"), "prowizorka: suchy opis bez zmian");
-    st.publishFinal(gen, { format: 3, maxDim: 640, quality: 40, width: 640, height: 480, gray: false });
+    st.publishFinal(gen, finalPreview({ maxDim: 640, quality: 40, width: 640, height: 480, gray: false }));
     const fin = imagePreviewLabel(st.preview, 5, "~3 s");
     assert.ok(fin.includes("jakość 40"), "final: po ludzku");
     assert.ok(fin.includes("AVIF · 640×480"), "final: format · wymiary");
