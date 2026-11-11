@@ -630,7 +630,10 @@ export function createArkszeptLogic(deps) {
 
   function removeEntry(c, entry) {
     const i = c.history.indexOf(entry);
-    if (i >= 0) c.history.splice(i, 1);
+    if (i >= 0) {
+      revokeImageUrl(entry);
+      c.history.splice(i, 1);
+    }
     emitHistory(c.name);
   }
 
@@ -833,6 +836,7 @@ export function createArkszeptLogic(deps) {
       return;
     }
     if (r.kind === "wipe") {
+      for (const e of contact.history) revokeImageUrl(e);
       contact.history = [];
       vosPurgeContact(contact.name); // U4b: wipe obejmuje głos (16.7)
       const tsWipe = formatTs(now());
@@ -873,6 +877,7 @@ export function createArkszeptLogic(deps) {
     contact.history = contact.history.map((e) => {
       if (e.counter === undefined || !set.has(e.counter)) return e;
       if (e.sessionFp !== fp) return e; // inna epoka sesji — cicho
+      revokeImageUrl(e);
       removed++;
       return {
         ts: now(),
