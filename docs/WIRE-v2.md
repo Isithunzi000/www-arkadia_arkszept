@@ -99,10 +99,10 @@ kończy się komunikatem w UI, nigdy wysyłką.
   (deterministycznie; v2 nie zużywa entropii per wiadomość). Dla ramek
   spoza sesji (PAIR_*, RESET_NOTIFY): `msgId = "AAA"`.
 - Reassembly: maszyna stanu jak v1 (pierwszy fragment ustawia
-  partCount, duplikaty ignorowane, timeout kasuje bufor, klucz bufora
-  = nadawca+msgId) plus **twardy cap 32 otwartych buforów na kontakt**
-  (anty-flood RAM). Okno reassembly jest rzędy wielkości mniejsze niż
-  zawinięcie msgId (2^15 = 32768) — kolizja buforów niemożliwa.
+  partCount, duplikaty ignorowane, timeout kasuje bufor) plus **twardy
+  cap 32 otwartych buforów na kontakt** (anty-flood RAM). Klucz bufora
+  obejmuje nadawcę, właściciela, epokę, nośnik i msgId. Zawinięcie
+  msgId nie resetuje licznika ani nie dowodzi kolizji buforów.
 
 ## 4. Ramki
 
@@ -132,9 +132,10 @@ Ramki wewnętrzne (plaintext wewnątrz MSG, pierwszy bajt):
 Uwagi projektowe:
 
 - WIPE_HISTORY i UNPAIR są wewnątrz MSG — uwierzytelnione kluczem
-  sesji, niesfałszowalne bez klucza. Zero-ACK jak v1: status
-  „dostarczone do serwera" bierze się z echa serwera (EchoTracker v1),
-  nie z odpowiedzi rozmówcy.
+  sesji, niesfałszowalne bez klucza. Brak ACK jak v1: „wysłano" jest
+  lokalnym wynikiem przekazania komend do transportu. EchoTracker służy
+  wyłącznie technicznej korelacji; echo ani timeout nie oznaczają
+  skutku u rozmówcy.
 - UNPAIR nie rusza historii — do czyszczenia historii służy
   WIPE_HISTORY. Kolejność nadawcy UNPAIR: szyfruje → wysyła →
   **potem** kasuje lokalne klucze (z oknem grace, pkt. 5.6).
@@ -244,14 +245,12 @@ przeciwnego** może dotrzeć po naszym przełączeniu kluczy. Dlatego:
 
 Brak trzeciej ramki, brak ACK. Reguły oczekujących ofert (twarde):
 
-- **Oferty nie da się anulować.** Żyje, dopóki nie zostanie
-  zaakceptowana albo stan kontaktu nie umrze (UNPAIR/RESET_NOTIFY).
-  Powód: akceptujący wiąże się w chwili wysłania PAIR_ACCEPT; lokalne
-  „anuluj" u oferującego dawałoby desync.
-- **Ponowny klik „Sparuj" = nowa oferta** (nowy keypair); peer widzi
-  zawsze najświeższą (TCP porządkuje). Oferujący trzyma privy
-  oczekujących ofert w buforze (≤8, persistowanym), więc akceptacja
-  starszej oferty też domyka się poprawnie dzięki echu.
+- **Ofertę wolno świadomie anulować.** Żyje do zaakceptowania,
+  odrzucenia, anulowania albo usunięcia stanu kontaktu
+  (UNPAIR/RESET_NOTIFY). Anulowanie jest lokalne i nie wysyła ramki.
+- **Na kontakt wolno mieć najwyżej jedną własną oczekującą ofertę.**
+  Wysłanie kolejnej wymaga świadomego anulowania poprzedniej; nie ma
+  automatycznego anulowania ani ponowienia.
 - **PAIR_ACCEPT z nieznanym echem → ignoruj** (stara, dla odświeżonej
   oferty, sfałszowana poza echem publicznym).
 - **Skrzyżowane oferty rozstrzyga pierwszeństwo strony LO**: przy
@@ -310,35 +309,19 @@ Zużycie: 32 bajty na każdy keygen (każda wysłana oferta, każda
 akceptacja w stanie „niesparowany"). Zero losowości per wiadomość
 (nonce = licznik).
 
-Wodospad źródeł:
+Źródłem musi być CSPRNG hosta: **`/dev/urandom`** przez `io.open` w
+PUC Lua (Linux/macOS), backend `crypto.getRandomValues` w wasmoon oraz
+natywne `crypto.getRandomValues` w JS (Dargoth/WWW). Brak sprawnego
+CSPRNG przerywa keygen; nie wolno zastępować go własnym generatorem.
 
-1. **`/dev/urandom`** przez `io.open` — domyślne: PUC Lua (Linux/
-   macOS); wasmoon (mudlet-web, też przeglądarki mobilne) jako
-   wirtualne urządzenie Emscriptena z backendem
-   `crypto.getRandomValues`. W JS (Dargoth/WWW):
-   `crypto.getRandomValues` natywnie.
-2. **Pula entropii** (fallback, jedyna ścieżka na Windows desktop):
-   addytywna `SHA-256(pula ‖ nowy_składnik)`. Składniki: `os.time()`,
-   adresy sterty (`tostring({})`, ASLR), **timingi zdarzeń
-   sieciowych** z adaptera (jitter — niezależny od CPU i OS),
-   opcjonalny „mash" użytkownika (treść + timingi).
-3. **Próg odmowy**: pula nie wydaje pierwszego keygenu przed
-   zebraniem minimum **64 niezależnych zdarzeń czasowych** (sekundy
-   po zalogowaniu). Potem akumuluje dalej; każdy pobór to
-   `SHA-256(pula ‖ numer_poboru)` — niedestrukcyjne, niepowtarzalne.
-
-Ekstrakcja klucza prywatnego: `SHA-256(pula ‖ numer_poboru)` (32B),
-potem standardowy clamp X25519.
+CSPRNG wydaje 32 bajty klucza prywatnego, potem następuje standardowy
+clamp X25519.
 
 **Zakazy (twarde):** `math.random`/`math.randomseed` jako entropia
 (Lua 5.1: bez seeda deterministyczne, z `os.time()` ~31 bitów);
 `os.clock()` jako entropia (czas CPU, zależny od procesora); losowe
 nonce per wiadomość; konstrukcje wymagające WebCrypto w warstwie
 protokołu.
-
-Uczciwość: fallback słabszy niż CSPRNG, ale ≥64 zdarzeń × ~4–8 bitów
-daje 256+ bitów, a atakujący z modelu nie obserwuje wnętrza klienta
-ani timingów. Wystarczające z zapasem.
 
 ## 10. Diakrytyki i kodowanie
 
@@ -355,9 +338,8 @@ ani timingów. Wystarczające z zapasem.
 Brak kluczy instalacji — w spoczynku leży wyłącznie materiał aktywnych
 sesji i oczekujących ofert. Per kontakt: pub rozmówcy, ctx, klucze
 kierunkowe (albo shared + wyprowadzanie na starcie), send_counter,
-recv_counter, stan, flaga zweryfikowania, **oczekujące oferty
-(pub, priv, ≤8)**. Per instalacja: stan puli entropii (licznik
-zdarzeń i poborów).
+recv_counter, stan, flaga zweryfikowania, **najwyżej jedna oczekująca
+oferta (pub, priv)**.
 
 Zasady (twarde):
 
@@ -447,8 +429,8 @@ Identyczne we wszystkich klientach; zweryfikowane w kodzie v1:
 | L4 | Jawny szept (bez markera) → linia nietknięta; jeśli nadawca to kontakt z wyłączonym szyfrowaniem → treść lustrzana do popupu (rozmowa w jednym miejscu) |
 | L5 | Deszyfracja niedoszła → fail-open: oryginalne linie wracają na ekran (reprint); nic nie ginie po cichu |
 | L6 | Timeout reassembly → zachowane części pokazywane, szept nie przepada bez śladu |
-| L7 | Echo własne z markerem: dopasowanie po msgId → status „delivered" w historii + notka „Szepczesz do X tajemniczą wiadomość" raz na wiadomość (pozostałe echa fragmentów tłumione TtlSet), linia znika |
-| L8 | Echo kontrolki (WIPE_HISTORY, UNPAIR, PAIR_*, RESET_NOTIFY) → cichy status „delivered", linia znika, zero notki |
+| L7 | Echo własne z markerem: jednoznaczne dopasowanie po kontekście operacji sprząta techniczną korelację; notka „Szepczesz do X tajemniczą wiadomość" raz na wiadomość (pozostałe echa fragmentów tłumione TtlSet), linia znika. Echo nie zmienia lokalnego wyniku „wysłano" |
+| L8 | Echo kontrolki (WIPE_HISTORY, UNPAIR, PAIR_*, RESET_NOTIFY) → ciche sprzątnięcie technicznej korelacji, linia znika, zero notki i zero informacji o skutku u odbiorcy |
 | L9 | Obce echo z markerem (nie z tej sesji) → zostaje widoczne, kolorowane całe — sygnał „czyjś szyfrowany ruch, nie nasz" |
 | L10 | Checkbox „Szyfruj szepty" per kontakt: OFF → wysyłka jawna przez grę (bez tunelu), wpis oznaczony „(jawnie)"; odbiór zaszyfrowanych działa niezależnie od checkboxa |
 | L11 | Wpis „Historia wyczyszczona na żądanie rozmówcy (timestamp)" jako linia info w popupie |

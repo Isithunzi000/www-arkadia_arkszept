@@ -109,13 +109,15 @@ Wiersz kontaktu:
 
 ## 6. Historia
 
-Bez zmian z v2 (dymki, meta-wiersz, ✓/zegar, TTL countdown, „nowe
-poniżej", zwijanie duplikatów). Dodatek multicast:
+Bez zmian z v2 (dymki, meta-wiersz, lokalne statusy transportu, TTL
+countdown, „nowe poniżej", zwijanie duplikatów). Dodatek multicast:
 
 - Dymek własny multicast ma zwijany wiersz statusu:
-  `✓ dostarczono: Ala, Bob   ⏳ Cel   [rozwiń]` — każdy odbiorca ma
-  własny tor pending → echo; klik rozwija listę per odbiorca;
-  niedostarczenie per odbiorca z powodem (offline / zła forma).
+  `✓ wysłano: Ala, Bob   ⏳ Cel   ✗ Eryk   [rozwiń]` — każdy odbiorca
+  ma własny wynik „wysłano", „wysłano częściowo" albo „nie wysłano";
+  klik rozwija listę per odbiorca z liczbą przekazanych linii i powodem
+  błędu. Echo służy tylko technicznej korelacji i nie zmienia tych
+  wyników na potwierdzenie odbioru.
 
 ## 7. Kompozer (przebudowa stopki)
 
@@ -240,8 +242,9 @@ Domyślnie bieżący kontakt. Klik rozwija picker:
 
 Dirty guard formularzy, formularze dodaj/edytuj (3 formy
 imienia), notki na ekranie gry, „nowe poniżej", znacznik „(jawnie)",
-częściowa dostawa zegar → brakujące części, onboarding pustego stanu,
-scroll do dołu przy otwarciu, persystencja kontaktów i parowań.
+wyniki „wysłano", „wysłano częściowo" i „nie wysłano" wraz z liczbą
+linii, onboarding pustego stanu, scroll do dołu przy otwarciu,
+persystencja kontaktów i parowań.
 
 ## 13. Mapowanie v2 → v3
 

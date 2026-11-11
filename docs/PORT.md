@@ -68,7 +68,6 @@ ciała funkcji i stałe kluczy:
   zapis index.ts:1876,
 - maszyna stanów kontaktu: `machineStorageKey(name)` (index.ts:903),
   odczyt/zapis/zdjęcie index.ts:1005, 1069, 1057,
-- pula entropii: `entropyStorageKey()` (index.ts:953), odczyt index.ts:1087,
 - TTL wiadomości znikających: `ttlKey(name)` (index.ts:920), 926–938,
 - opcje: `LS_ENTER_SENDS_KEY` (index.ts:84, 1884), `LS_VOICE_BIND_KEY`
   (index.ts:1907, 1912–1925), `LS_VOICE_AUTOPLAY_KEY` (index.ts:86, 2062),
@@ -76,10 +75,9 @@ ciała funkcji i stałe kluczy:
   (index.ts:6045, 6045–6061), `IOS_COOLDOWN_LS_KEY = "arkszept.v3.ios.cooldown"`
   (ios.js:11, 6171–6181).
 
-Uwaga: maszyna i pula entropii przyjmują `persist`/`snapshot` jako
-wstrzykiwane funkcje (konstruktor `ContactMachine2`, wire.js:1585–1611;
-`EntropyPool2`, index.ts:7176–7180) — stan protokołu nie jest zależny
-od localStorage.
+Uwaga: maszyna przyjmuje `persist`/`snapshot` jako wstrzykiwane funkcje
+(konstruktor `ContactMachine2`, wire.js:1585–1611) — stan protokołu nie
+jest zależny od localStorage.
 
 ## 5. Timery
 
@@ -98,7 +96,7 @@ Wymagane prymitywy (wszystkie wywołania **wyłącznie wewnątrz wire.js**):
 |---|---|---|
 | HMAC-SHA256 | wire.js:1152–1156 | hkdf (1204–1237) |
 | AES-256-GCM seal/open | wire.js:1338–1360 | sesja: 1453, 1488, 1501 |
-| SHA-256 | wire.js:1191 | pula entropii: 1911, 1929; **ratchet: 1454, 1487, 1500** |
+| SHA-256 | wire.js:1191 | **ratchet: 1454, 1487, 1500** |
 | HKDF-SHA256 | wire.js:1204–1237 | `deriveSessionKeys2` (1244–1259; wywołania 1692, 1707, 1732) |
 
 Poza tym rdzeń jest czysty: X25519 (RFC 7748) zaimplementowane ręcznie
@@ -118,12 +116,13 @@ wygaszania zamiast porównania klucza, demoteRecvToGrace 1513).
 Adapter krypto (v3.8.3; 3.9.0 bez zmian interfejsu — ratchet używa
 istniejącego `sha256`): `createWebCryptoCrypt` (wire.js:1145–1197) to
 jedyny punkt dotykający `crypto.subtle`; wstrzyknięcie własnego adaptera
-przez `opts.crypt` w `Session2`/`ContactMachine2`/`EntropyPool2` albo
+przez `opts.crypt` w `Session2`/`ContactMachine2` albo
 globalnie przez `setDefaultCrypt` (wire.js:1136). Port na Mudlet podmienia
 tylko ten adapter — logika HKDF, ramki i maszyny bez zmian.
 
-Entropia: `randomBytesCsprng` (index.ts:821–830) — `crypto.getRandomValues`
-z zapasową parą kluczy z puli (`makeKeygen2`, index.ts:7180, 832–833).
+Entropia: `randomBytesCsprng` — natywne `crypto.getRandomValues` w JS.
+Brak sprawnego CSPRNG przerywa keygen; port nie dodaje własnego
+generatora zapasowego.
 
 Referencja czysto-Lua: `docs/f0-spike/x25519.lua` w repo testów
 (arkadia-dargoth-testy), zweryfikowana na wektorach (WIRE-v2.md:155).

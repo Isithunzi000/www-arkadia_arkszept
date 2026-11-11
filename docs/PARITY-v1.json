@@ -27,26 +27,16 @@
       "www": "src/arkadia_arkszept/emoji.js"
     },
     {
-      "dargoth": "ios.js",
-      "www": "src/arkadia_arkszept/ios.js"
-    },
-    {
       "dargoth": "vos.js",
       "www": "src/arkadia_arkszept/vos.js"
     },
     {
       "dargoth": "webm.js",
       "www": "src/arkadia_arkszept/webm.js"
-    },
-    {
-      "dargoth": "wire.js",
-      "www": "src/arkadia_arkszept/wire.js"
     }
   ],
   "byteIdenticalDocumentation": [
-    "docs/PORT.md",
-    "docs/UI-v2.md",
-    "docs/WIRE-v2.md"
+    "docs/ZASADY-TRANSPORTU.md"
   ],
   "allowedArchitectureDifferences": [
     "www-shadow-dom",

@@ -211,8 +211,9 @@ Ramki wewnętrzne (plaintext wewnątrz MSG, pierwszy bajt):
 Uwagi projektowe:
 
 - WIPE_HISTORY i UNPAIR są wewnątrz MSG — uwierzytelnione kluczem
-  sesji. Zero-ACK: status „dostarczone do serwera" bierze się z echa
-  serwera (EchoTracker), nie z odpowiedzi rozmówcy.
+  sesji. Brak ACK: „wysłano" jest lokalnym wynikiem przekazania komend
+  do transportu. EchoTracker służy wyłącznie technicznej korelacji;
+  echo ani timeout nie oznaczają skutku u rozmówcy.
 - UNPAIR nie rusza historii. Kolejność nadawcy UNPAIR: szyfruje →
   wysyła → potem kasuje lokalne klucze (z oknem grace, pkt. 6.6).
 - RESET_NOTIFY jest jawny, bo wysyła się go właśnie wtedy, gdy kluczy
@@ -319,11 +320,11 @@ włączyć głos").
 
 Brak trzeciej ramki, brak ACK. Reguły oczekujących ofert (twarde):
 
-- Oferty nie da się anulować. Żyje, dopóki nie zostanie zaakceptowana
-  albo stan kontaktu nie umrze (UNPAIR/RESET_NOTIFY).
-- Ponowny klik „Sparuj" = nowa oferta (nowy keypair); peer widzi
-  zawsze najświeższą (TCP porządkuje). Oferujący trzyma privy
-  oczekujących ofert w buforze (≤8, persistowanym).
+- Oferta żyje do zaakceptowania, odrzucenia, świadomego anulowania
+  albo usunięcia stanu kontaktu (UNPAIR/RESET_NOTIFY).
+- Na kontakt wolno mieć najwyżej jedną własną oczekującą ofertę.
+  Wysłanie kolejnej wymaga świadomego anulowania poprzedniej; nie ma
+  automatycznego anulowania ani ponowienia.
 - PAIR_ACCEPT z nieznanym echem → ignoruj.
 - Skrzyżowane oferty rozstrzyga pierwszeństwo strony LO: przy wiszącej
   własnej ofercie przychodzącą (skrzyżowaną) ofertę wolno zaakceptować
@@ -372,21 +373,13 @@ kontakt); weryfikacja opcjonalna — szyfrowanie działa bez niej.
 Zużycie: 32 bajty na każdy keygen. Zero losowości per wiadomość
 (nonce = licznik).
 
-Wodospad źródeł:
+Źródłem musi być CSPRNG hosta: `/dev/urandom` przez `io.open` w PUC Lua
+(Linux/macOS), backend `crypto.getRandomValues` w wasmoon oraz natywne
+`crypto.getRandomValues` w JS (Dargoth/WWW). Brak sprawnego CSPRNG
+przerywa keygen; nie wolno zastępować go własnym generatorem.
 
-1. `/dev/urandom` przez `io.open` — PUC Lua (Linux/macOS); wasmoon
-   jako wirtualne urządzenie Emscriptena z backendem
-   `crypto.getRandomValues`. W JS (Dargoth/WWW): `crypto.getRandomValues`
-   natywnie.
-2. Pula entropii (fallback, jedyna ścieżka na Windows desktop):
-   addytywna `SHA-256(pula ‖ nowy_składnik)`. Składniki: `os.time()`,
-   adresy sterty, timingi zdarzeń sieciowych z adaptera, opcjonalny
-   „mash" użytkownika.
-3. Próg odmowy: pula nie wydaje pierwszego keygenu przed zebraniem
-   minimum 64 niezależnych zdarzeń czasowych.
-
-Ekstrakcja klucza prywatnego: `SHA-256(pula ‖ numer_poboru)` (32B),
-potem standardowy clamp X25519.
+CSPRNG wydaje 32 bajty klucza prywatnego, potem następuje standardowy
+clamp X25519.
 
 Zakazy (twarde): `math.random`/`math.randomseed` jako entropia;
 `os.clock()` jako entropia; losowe nonce per wiadomość; konstrukcje
@@ -407,7 +400,7 @@ Brak kluczy instalacji — w spoczynku leży wyłącznie materiał aktywnych
 sesji i oczekujących ofert. Per kontakt: pub rozmówcy, ctx, klucze
 kierunkowe (albo shared + wyprowadzanie na starcie), send_counter,
 recv_counter, stan, flaga zweryfikowania, **caps rozmówcy (1B)**,
-oczekujące oferty (pub, priv, ≤8). Per instalacja: stan puli entropii.
+najwyżej jedna własna oczekująca oferta (pub, priv).
 
 Klucze storage (Dargoth, localStorage — prefiks `arkszept.`):
 
@@ -417,12 +410,11 @@ Klucze storage (Dargoth, localStorage — prefiks `arkszept.`):
   odbioru), celownik (komenda `szepnij`), nośnik (`szept`|
   `telepatia`). Osobno per kontakt stan maszyny: pub rozmówcy, ctx,
   klucze kierunkowe, liczniki, stan, flaga zweryfikowania, caps (1 B),
-  oczekujące oferty. Bez wersji w nazwie (kontakty przetrwają bump
+  najwyżej jedną własną oczekującą ofertę. Bez wersji w nazwie (kontakty przetrwają bump
   protokołu); wersjonowanie ewentualnie polem rekordu.
 - `arkszept.enter_sends` — preferencja „Enter wysyła" (UI,
   niezależna od wersji protokołu).
 - `arkszept.v3.machine` — stan maszyny protokołu v3.
-- `arkszept.v3.entropy` — stan puli entropii (pkt. 8).
 - `arkszept.v3.ios.cooldown` — timestamp ostatniej wysyłki IMAGE
   (cooldown I2, pkt. 15.3; decyzja 28).
 
@@ -1029,8 +1021,8 @@ L1–L11 + D1–D4 — bez zmian, dotyczą obu modułów:
 | L4 | Jawny szept (bez markera) → linia nietknięta; kontakt z checkbox-OFF → lustro do popupu |
 | L5 | Deszyfracja niedoszła → fail-open: oryginalne linie wracają na ekran (reprint) |
 | L6 | Timeout reassembly: ToS → zachowane części pokazywane; IoS → zero podglądu części, jeden wpis w historii: „Rozmówca wysyłał Ci obraz, ale nie dotarł w całości. Poproś o ponowne wysłanie."; VoS (od v1.8 składa — V1) → analogiczny wpis: „Rozmówca wysyłał Ci głosówkę, ale nie dotarła w całości. Poproś o ponowne wysłanie." |
-| L7 | Echo własne: dopasowanie po msgId → „delivered" + notka raz na wiadomość, linia znika |
-| L8 | Echo kontrolki → cichy „delivered", linia znika, zero notki |
+| L7 | Echo własne: jednoznaczne dopasowanie po kontekście operacji sprząta techniczną korelację + notka raz na wiadomość, linia znika. Echo nie zmienia lokalnego wyniku „wysłano" |
+| L8 | Echo kontrolki → ciche sprzątnięcie technicznej korelacji, linia znika, zero notki i zero informacji o skutku u odbiorcy |
 | L9 | Obce echo z markerem → zostaje widoczne, kolorowane całe |
 | L10 | Checkbox „Szyfruj szepty" per kontakt dotyczy tylko ToS; VoS i IoS zawsze szyfrowane — przy checkbox-OFF klik w kontrolkę VoS/IoS otwiera prompt włączenia (decyzja 27) |
 | L11 | Wpis „Historia wyczyszczona na żądanie rozmówcy (timestamp)" jako linia info |
@@ -1432,12 +1424,13 @@ Nośnik telepatii:
 - **Echo telepatii (v1.3)**: `Myslisz do <Dopełniacz>: <tresc>.` —
   gra kapitalizuje formę i dokleja kropkę, więc dopasowanie
   wyłącznie po markerze ramki na początku payloadu (jak szept).
-  Wpis telepatii jest sledzony identycznie jak szept: pending →
-  delivered po echu (notka „Telepatia do X: tajemnicza wiadomość"),
-  timeout 5 s → „niedostarczono". Fallback „wysłano" z v1.2
-  wygaszony.
+  Wpis telepatii jest śledzony identycznie jak szept: pending →
+  „wysłano" po przekazaniu komend do transportu bez lokalnego błędu
+  (notka „Telepatia do X: tajemnicza wiadomość"). Echo służy tylko
+  technicznej korelacji; timeout 5 s usuwa korelację i nie zmienia
+  wyniku operacji.
 - Błędy komend dopasowywane kontekstowo (okno 3 s po własnej
-  wysyłce, linia znika z ekranu, wpis od razu „niedostarczono";
+  wysyłce, linia znika z ekranu, wpis od razu „nie wysłano";
   poza oknem zero reakcji): `Szepnij komu co?` / `Slucham?` →
   komunikat generyczny; `Wydaje sie, ze nikt cie nie uslyszal.` →
   „rozmówca niedostępny (offline?)"; `Pomysl sobie [co] ?` →
@@ -1452,8 +1445,8 @@ Limity przekazu telepatii (v1.4, twarde):
 
 - **Przekaz telepatyczny ma limit linii jak przekaz szeptu** (fakt
   z gry: w jednym przekazie mieszczą się ok. 3 linie; zasób
-  odnawia się sam — plugin nie modeluje many ani czasu, wysyłka
-  jest binarna: poszło (echo) albo błąd (niedostarczono)).
+  odnawia się sam — plugin nie modeluje many ani czasu; wynik zależy
+  od przekazania komend i skorelowanych błędów, nie od odpowiedzi odbiorcy).
 - **ToS po telepatii: twardo ≤ 2 linie na wiadomość** (bufor
   bezpieczeństwa pod limit gry). Nadawca liczy ramki PRZED
   wysyłką; przekroczenie = odrzut bez wysyłania czegokolwiek,

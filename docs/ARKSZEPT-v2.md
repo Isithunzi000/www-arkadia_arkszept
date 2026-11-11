@@ -19,8 +19,8 @@ ramki VoS na drucie (4 kodeki × tiery 6/3/2/1). 4.0.1: etykieta
 kodeka per odbiorca w podglądzie głosówki. 4.0.2 (fala naprawcza A1-A7):
 pendingSends pod kluczem kontakt:msgId + namespace ctl: dla echa kontrolek,
 vint EBML powyżej 32 bitów (2**), cap 32767 ms na SimpleBlock, teardown
-stanu multicastu w destroy(), walidacja Reassembler przed buforem,
-rotacja EntropyPool przy draw — wiersz „Do:" pokazuje
+stanu multicastu w destroy(), walidacja Reassembler przed buforem —
+wiersz „Do:" pokazuje
 per wariant „odbiorcy: kodek (N linii/linie/linii)", warianty łączone
 „ · " (plan zbiorczy pkt 2; meta zbiorcza „jakość: ..." bez zmian).
 
