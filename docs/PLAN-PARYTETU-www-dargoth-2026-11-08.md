@@ -156,7 +156,7 @@ Stan www z analizy i zamkniętego etapu 0 na bazie `e11591b`. Skróty: POTW. = p
 | 5.12 | stary `iosPreviewUrl` | POTW. (V; etap 0 pkt 9) | F | [x] ten commit; RED: 3 zamierzone awarie i 11 zielonych kontroli bazy; GREEN: docelowe 14/14, powiazane 348/348, pelne 1147 zdane, 0 bledow, 1 pominiety, kontrole buildu i paczki 14/14; build OK |
 | 5.13 | skutki starych generacji IoS | POTW. (V; etap 0 pkt 10) | F | [x] ten commit; RED: 5 zamierzonych awarii i 2 zielone kontrole bazy; GREEN: docelowe 7/7, powiazane 355/355, pelne 1154 zdane, 0 bledow, 1 pominiety, kontrole buildu i paczki 14/14; build OK |
 | 5.14 | AVIF worker bez timeoutu/teardown | POTW. (etap 0 pkt 11) | F | [x] ten commit; RED: 6 zamierzonych awarii i 1 zielona kontrola bazy; GREEN: docelowe 7/7, powiazane 128/128, pelne 1161 zdane, 0 bledow, 1 pominiety, kontrole buildu i paczki 14/14; build OK |
-| 5.15 | pełny dekod przed downscalem | POTW. brak `readImageMetadata` (V) | F | [ ] |
+| 5.15 | pełny dekod przed downscalem | POTW. brak `readImageMetadata` (V) | F | [x] ten commit; RED: 7 zamierzonych awarii i 1 zielona kontrola bazy; GREEN: docelowe 8/8, powiazane 136/136, pelne 1169 zdane, 0 bledow, 1 pominiety, kontrole buildu i paczki 14/14; build OK |
 | 5.16 | warunkowe `bytes.buffer` | brak wykazanej korupcji; kontrakt do utwardzenia (etap 0 pkt 12) | F | [ ] |
 | 5.17 | nieobsłużone `arrayBuffer()` | POTW. (etap 0 pkt 13) | F | [ ] |
 | 5.18 | niepełne revoke Blob URL | POTW. (etap 0 pkt 14) | F | [ ] |

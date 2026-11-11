@@ -494,12 +494,12 @@ test("peer bez caps bit2 -> WebP przez canvas.toBlob; downscale 1600x800 -> 640x
   assert.equal(pv.height, 320);
   assert.equal(pv.quality, 30);
 
-  // downscale: zrodlo 1600x800 putImageData na pelnym canvasie, potem
-  // drawImage na ZMNIEJSZONYM 640x320 (preset webp 640/30, skala 0.4)
+  // Dekod 5.15 ogranicza zrodlo 1600x800 do 1024x512 przed drabinka.
+  // Enkoder startuje od tego rozmiaru i wykonuje rung 640x320 (skala 0.625).
   const srcCanvas = A.kit.canvases.find((c) => c.ctx.puts.length > 0);
   assert.deepEqual(
     { width: srcCanvas.ctx.puts[0].width, height: srcCanvas.ctx.puts[0].height },
-    { width: 1600, height: 800 }, "putImageData 1600x800");
+    { width: 1024, height: 512 }, "putImageData po ograniczeniu dekodu 1024x512");
   const scaled = A.kit.canvases.find((c) => c.ctx.draws.some((d) => d.srcIsCanvas));
   assert.ok(scaled, "zmniejszony canvas");
   assert.deepEqual([scaled.width, scaled.height], [640, 320], "wymiary po skali 0.4");
