@@ -49,6 +49,14 @@ async function waitSent(sent, before, tries = 100) {
   throw new Error("wysyłka nie wyemitowała komendy na drut w czasie (seal?)");
 }
 
+async function waitFor(predicate, message, tries = 250) {
+  for (let i = 0; i < tries; i++) {
+    if (predicate()) return;
+    await tick();
+  }
+  throw new Error(message);
+}
+
 // fake deps.audio — wzorowane na voice_send.test.mjs (stop() zwraca
 // {pcm, sampleRate, webm}; encodeCodec2 o realnych rozmiarach C2)
 function makeFakeAudio(opts = {}) {
@@ -101,16 +109,21 @@ async function setupThree(optsA = {}) {
   await A.logic.addContact("Celia", "celii", "celii");
   await C.logic.addContact("Adal", "adala", "adalowi");
   const pairOne = async (peer, other, gen) => {
-    await A.logic.pair(peer);
+    const offered = await A.logic.pair(peer);
+    assert.equal(offered.ok, true, "oferta parowania A");
     const offer = payloadOf(A.sent[A.sent.length - 1]);
     await A.logic.onLine("Szepczesz do " + peer + ": " + offer);
     await other.logic.onLine("Adal szepcze do ciebie: " + offer);
-    await tick();
-    await other.logic.accept("Adal");
+    await waitFor(() => other.logic.getContact("Adal").machine.incoming !== null,
+      "oferta parowania przetworzona przez odbiorce");
+    const accepted = await other.logic.accept("Adal");
+    assert.equal(accepted.ok, true, "akceptacja parowania odbiorcy");
     const acc = payloadOf(other.sent[other.sent.length - 1]);
     await other.logic.onLine("Szepczesz do Adal: " + acc);
     await A.logic.onLine(gen + " szepcze do ciebie: " + acc);
-    await tick();
+    await waitFor(() => A.logic.getContact(peer).machine.state === "sparowany" &&
+      other.logic.getContact("Adal").machine.state === "sparowany",
+    "obie strony maja aktywna sesje");
   };
   await pairOne("Boria", B, "Boria");
   await pairOne("Celia", C, "Celia");
@@ -137,7 +150,8 @@ test("W26-5 A: głos na 7+ linii = wpis błędu, zero renderu (dg L1389-1398)", 
     const piece = frag.slice((i - 1) * step, i * step);
     B.logic.onLine("Adal szepcze do ciebie: " + hdr + msgId + enc2(i) + enc2(7) + piece);
   }
-  await tick();
+  await waitFor(() => B.logic.getContact("Adal").history.at(-1)?.kind === "error",
+    "wpis bledu po odrzuceniu glosu na 7 liniach");
   const e = B.logic.getContact("Adal").history.at(-1);
   assert.equal(e.dir, "info", "RED na starym kodzie: brak bramki -> wpis glosowy");
   assert.equal(e.kind, "error");
@@ -208,12 +222,17 @@ async function makePanelPaired() {
   await tick();
   await A.logic.addContact("Boria", "borii", "borii");
   await B.logic.addContact("Adal", "adala", "adali");
-  await A.logic.pair("Boria");
+  const offered = await A.logic.pair("Boria");
+  assert.equal(offered.ok, true, "oferta parowania A");
   B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(A.sent[A.sent.length - 1]));
-  await tick();
-  await B.logic.accept("Adal");
+  await waitFor(() => B.logic.getContact("Adal").machine.incoming !== null,
+    "oferta parowania przetworzona przez B");
+  const accepted = await B.logic.accept("Adal");
+  assert.equal(accepted.ok, true, "akceptacja parowania B");
   A.logic.onLine("Boria szepcze do ciebie: " + payloadOf(B.sent[B.sent.length - 1]));
-  await tick();
+  await waitFor(() => A.logic.getContact("Boria").machine.state === "sparowany" &&
+    B.logic.getContact("Adal").machine.state === "sparowany",
+  "obie strony maja aktywna sesje");
   const panel = createArkszeptPanel({ logic: A.logic, doc: dom.window.document });
   panel.open();
   panel.selectContact("Boria");
@@ -342,9 +361,11 @@ test("W26-5 J: zdalne sparowanie odświeża TARCZĘ 1:1 dg refreshPairUi L4010-4
   await tick();
   await A.logic.addContact("Boria", "borii", "borii");
   await B.logic.addContact("Adal", "adala", "adali");
-  await A.logic.pair("Boria");
+  const offered = await A.logic.pair("Boria");
+  assert.equal(offered.ok, true, "oferta parowania A");
   B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(A.sent[A.sent.length - 1]));
-  await tick();
+  await waitFor(() => B.logic.getContact("Adal").machine.incoming !== null,
+    "oferta parowania przetworzona przez B");
   panel = createArkszeptPanel({ logic: A.logic, doc: dom.window.document });
   panel.open();
   panel.selectContact("Boria");
@@ -352,9 +373,12 @@ test("W26-5 J: zdalne sparowanie odświeża TARCZĘ 1:1 dg refreshPairUi L4010-4
   assert.match($(root, ".shield-btn").getAttribute("aria-label"), /nie jest szyfrowana/,
     "przed akceptacją: tarcza niesparowana");
   // B akceptuje ofertę — A dopina parowanie ZE DRUTU (bez kliku w panel A)
-  await B.logic.accept("Adal");
+  const accepted = await B.logic.accept("Adal");
+  assert.equal(accepted.ok, true, "akceptacja parowania B");
   A.logic.onLine("Boria szepcze do ciebie: " + payloadOf(B.sent[B.sent.length - 1]));
-  await tick();
+  await waitFor(() => A.logic.getContact("Boria").machine.state === "sparowany" &&
+    B.logic.getContact("Adal").machine.state === "sparowany",
+  "obie strony maja aktywna sesje");
   assert.equal(A.logic.getContact("Boria").machine.state, "sparowany", "logika sparowana");
   assert.match($(root, ".shield-btn").getAttribute("aria-label"), /Sparowano — zweryfikuj kod bezpieczeństwa/,
     "RED na starym kodzie: tarcza nieodświeżona po zdarzeniu 'pair' (dg renderShield L3831)");
@@ -469,8 +493,7 @@ test("1.5.3: 'Usuń parowanie' — confirm 'Na pewno?' przed wykonaniem (1:1 dg 
   assert.equal(A.sent.length, sentBefore, "bez 'Tak' unpair NIE wykonuje się");
   $(root, '.menu-list [data-action="unpair-yes"]')
     .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
-  await tick();
-  await tick();
+  await waitSent(A.sent, sentBefore);
   assert.ok(A.sent.length > sentBefore, "dopiero 'Tak' wysyła ramkę unpair");
   panel.close();
 });
