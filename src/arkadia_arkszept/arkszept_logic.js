@@ -3120,7 +3120,7 @@ export function createArkszeptLogic(deps) {
           iosAdapter().encodeImage(decoded, 480, 30, IMAGE_FORMAT_WEBP, gray), IOS_RUNG_TIMEOUT_MS);
         if (!current()) return { ok: false, reason: "przerwane" };
         const qScale = Math.min(1, 480 / Math.max(decoded.width, decoded.height));
-        iosSt.publishProvisional(gen, {
+        const provisionalPublished = iosSt.publishProvisional(gen, {
           decoded: decoded,
           encoded: quick,
           format: IMAGE_FORMAT_WEBP,
@@ -3134,6 +3134,7 @@ export function createArkszeptLogic(deps) {
           sourceName: name,
           provisional: true,
         });
+        if (!provisionalPublished) return { ok: false, reason: "przerwane" };
         iosSyncMirror();
         emitProcessing(); // prowizorka widoczna od razu
       } catch (err) {
@@ -3228,12 +3229,24 @@ export function createArkszeptLogic(deps) {
       gray: gray,
       sourceName: prev ? prev.sourceName : name,
     };
-    if (rescale) iosSt.publishGray(gen, finalPreview);
-    else iosSt.publishFinal(gen, finalPreview);
+    const published = rescale
+      ? iosSt.publishGray(gen, finalPreview)
+      : iosSt.publishFinal(gen, finalPreview);
+    if (!published) {
+      if (!current()) return { ok: false, reason: "przerwane" };
+      iosSt.fail(gen);
+      iosSyncMirror();
+      emitProcessing();
+      setStatus("Błąd kompresji obrazu", "error");
+      return { ok: false, reason: "błąd kompresji" };
+    }
     iosSyncMirror();
-    emitProcessing(); // fala 1.5.10: koniec stanu -> pelny podglad
+    if (!current()) return { ok: false, reason: "przerwane" };
+    // Przy przeliczeniu szarosci najpierw persist, dopiero potem publiczny
+    // stan gotowosci; stara generacja nie wykonuje skutkow w nowszym UI.
     const graySaved = rescale ? await saveIosGray(gray) : true;
     if (!current()) return { ok: false, reason: "przerwane" };
+    emitProcessing(); // fala 1.5.10: koniec stanu -> pelny podglad
     if (!graySaved) {
       setStatus("Podgląd obrazu jest gotowy, ale nie zapisano ustawienia skali szarości", "error");
     } else {
