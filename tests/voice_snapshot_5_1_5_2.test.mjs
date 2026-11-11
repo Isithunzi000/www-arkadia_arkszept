@@ -14,11 +14,11 @@ function deferred() {
 }
 
 async function waitFor(condition, label) {
-  for (let i = 0; i < 100; i++) {
-    if (condition()) return;
+  const deadline = Date.now() + 5000;
+  while (!condition()) {
+    if (Date.now() >= deadline) assert.fail("przekroczono kontrolowane oczekiwanie: " + label);
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  assert.fail("przekroczono kontrolowane oczekiwanie: " + label);
 }
 
 function pcm(durationMs = 1500, value = 1000) {
@@ -90,7 +90,10 @@ async function setupPair(t, audio = makeAudio()) {
   const accept = payloadOf(B.sent[B.sent.length - 1]);
   B.logic.onLine("Szepczesz do adalowi: " + accept);
   A.logic.onLine("Boria szepcze do ciebie: " + accept);
-  await tick();
+  await waitFor(() => {
+    const contact = A.logic.getContact("Boria");
+    return contact.machine.state === "sparowany" && contact.machine.session.active;
+  }, "aktywna sesja po stronie A");
   return { A, B, audio };
 }
 

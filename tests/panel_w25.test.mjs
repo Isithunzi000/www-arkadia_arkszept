@@ -17,6 +17,14 @@ import { createArkszeptPanel } from "../src/arkadia_arkszept/arkszept_panel.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
 
+async function waitFor(predicate, message) {
+  const deadline = Date.now() + 5000;
+  while (!predicate()) {
+    if (Date.now() >= deadline) assert.fail("Przekroczono czas oczekiwania: " + message);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
 function makeLogic(charName, sharedStorage, onEvent) {
   const storage = sharedStorage || new Map();
   const sent = [];
@@ -69,7 +77,10 @@ async function makePair(onEventA) {
   const acc = await B.logic.accept("Adal");
   assert.equal(acc.ok, true);
   A.logic.onLine("Boria szepcze do ciebie: " + B.sent[B.sent.length - 1].split(" ").pop());
-  await tick();
+  await waitFor(() => {
+    const contact = A.logic.getContact("Boria");
+    return contact.machine.state === "sparowany" && contact.machine.session.active;
+  }, "aktywna sesja po stronie A");
   return { A, B };
 }
 

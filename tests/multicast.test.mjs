@@ -12,6 +12,14 @@ import { createArkszeptLogic } from "../src/arkadia_arkszept/arkszept_logic.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
 
+async function waitFor(predicate, label) {
+  const deadline = Date.now() + 5000;
+  while (!predicate()) {
+    if (Date.now() >= deadline) assert.fail("Przekroczono czas oczekiwania: " + label);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
 function makeLogic(charName, sharedStorage, opts = {}) {
   const storage = sharedStorage || new Map();
   const sent = [];
@@ -96,7 +104,11 @@ test("multicast: wysyłka szeregowa, nogi per odbiorca z counter+fp, agregat wys
   const cFrame = payloadOf(A.sent[sentBefore + 1]);
   assert.equal(B.logic.onLine("Adal szepcze do ciebie: " + bFrame).action, "mask");
   assert.equal(C.logic.onLine("Adal szepcze do ciebie: " + cFrame).action, "mask");
-  await tick();
+  await waitFor(
+    () => B.logic.getContact("Adal").history.some((e) => e.text === "hej multi") &&
+      C.logic.getContact("Adal").history.some((e) => e.text === "hej multi"),
+    "odszyfrowana wiadomosc multicastu u obu odbiorcow"
+  );
   assert.ok(B.logic.getContact("Adal").history.some((e) => e.text === "hej multi"));
   assert.ok(C.logic.getContact("Adal").history.some((e) => e.text === "hej multi"));
 

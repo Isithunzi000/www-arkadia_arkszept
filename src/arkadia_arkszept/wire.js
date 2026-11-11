@@ -548,8 +548,9 @@ export function voiceBudgetBytes(lines) {
     }
     return lines * 2335 - 30;
 }
-// 0-2 Codec2 (3 = 700C reserved, odrzucone na zawsze decyzja ownera
-// 2026-09-26), 6 = Opus/diet; 4 = legacy Opus/WebM WYCIETY w 3.8.0
+// 0-3 = Codec2 (3 = 700C, obslugiwany na drucie i przy dekodowaniu;
+// nadawcza drabinka w vos.js wybiera wylacznie 0/1/2), 6 = Opus/diet;
+// 4 = legacy Opus/WebM WYCIETY w 3.8.0
 // (decyzja ownera 2026-09-27: zero kompatybilnosci wstecznej, brak
 // userow) - ramki codec_id 4 traktowane jak nieznany kodek;
 // 5 zarezerwowane pod MELP (nie wdrozone)

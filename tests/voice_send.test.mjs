@@ -12,11 +12,11 @@ import { muxOpusWebM } from "../src/arkadia_arkszept/webm.js";
 const tick = () => new Promise((r) => setTimeout(r, 20));
 
 async function waitFor(condition, label) {
-  for (let i = 0; i < 100; i++) {
-    if (condition()) return;
+  const deadline = Date.now() + 5000;
+  while (!condition()) {
+    if (Date.now() >= deadline) assert.fail("przekroczono kontrolowane oczekiwanie: " + label);
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  assert.fail("przekroczono kontrolowane oczekiwanie: " + label);
 }
 
 // fake deps.audio: start/stop jak harness makeFakeVos, webm realne z muxa
@@ -127,7 +127,10 @@ async function setupThree(optsA = {}) {
     const acc = payloadOf(other.sent[other.sent.length - 1]);
     other.logic.onLine("Szepczesz do " + other.logic.getContact("Adal").dative + ": " + acc);
     A.logic.onLine(gen + " szepcze do ciebie: " + acc);
-    await tick();
+    await waitFor(() => {
+      const contact = A.logic.getContact(peer);
+      return contact.machine.state === "sparowany" && contact.machine.session.active;
+    }, "aktywna sesja A-" + peer);
   };
   await pairOne("Boria", B, "Boria");
   await pairOne("Celia", C, "Celia");

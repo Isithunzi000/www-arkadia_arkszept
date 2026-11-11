@@ -1,7 +1,8 @@
 // VoS diet container (codec_id 6): surowe pakiety Opus zamiast WebM
 // na drucie. Oszczednosc ~150-1000 B na ramce (WebM MediaRecordera
 // znika), jakosc identyczna. Punkt 2 fali W6 (zielone swiatlo ownera
-// 2026-09-26); 700C (punkt 1) odrzucone na zawsze decyzja ownera.
+// 2026-09-26); 700C (punkt 1) ma odbior i dekodowanie, ale
+// nadawcza drabinka go nie wybiera.
 // Uruchomienie z repo root: node --test tests/vos-diet.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
