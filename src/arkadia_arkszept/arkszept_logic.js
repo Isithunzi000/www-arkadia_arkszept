@@ -3882,6 +3882,8 @@ export function createArkszeptLogic(deps) {
     // (aktywny i NIE na dole); www logika inkrementowała przy każdej
     // dostawie — panel rejestruje bramkę przez setUnseenGate.
     setUnseenGate: (fn) => { unseenGateFn = typeof fn === "function" ? fn : null; },
+    captureCharacterOperation: captureCharacterOperation,
+    characterOperationCurrent: characterOperationCurrent,
     init: init,
     destroy: destroy,
     // wiadomość głosowa — tor wysyłki (W5-krok 1; odtwarzanie = krok 2,

@@ -3808,6 +3808,46 @@ export function createArkszeptPanel(opts) {
     ensureVoiceTick();
   }
 
+  let voiceFileReadGeneration = 0;
+  let iosFileReadGeneration = 0;
+
+  async function readFileForCharacter(file, contact, readCurrent) {
+    const operation = logic.captureCharacterOperation(contact);
+    if (destroyed || !operation) return null;
+    const current = () => !destroyed && logic.characterOperationCurrent(operation) && readCurrent();
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (!current()) return null;
+      return bytes;
+    } catch (err) {
+      // Stary odczyt nie moze nadpisac nowszego wyboru ani zglosic bledu
+      // po zmianie postaci lub zamknieciu panelu.
+      if (!current()) return null;
+      console.error("arkszept file read error:", err);
+      setStatus("Nie udało się odczytać pliku — wybierz go ponownie", "error");
+      return null;
+    }
+  }
+
+  async function voiceProcessPickedFile(file, contact) {
+    const generation = ++voiceFileReadGeneration;
+    const bytes = await readFileForCharacter(file, contact,
+      () => generation === voiceFileReadGeneration);
+    if (!bytes || generation !== voiceFileReadGeneration || destroyed) return;
+    await logic.voiceProcessFile(contact.name, currentVoiceTargets(), bytes, file.name);
+    if (!destroyed) renderAll();
+  }
+
+  async function imageProcessPickedFile(file, contact) {
+    const generation = ++iosFileReadGeneration;
+    const bytes = await readFileForCharacter(file, contact,
+      () => generation === iosFileReadGeneration);
+    if (!bytes || generation !== iosFileReadGeneration || destroyed) return;
+    imgLast = { bytes, name: file.name };
+    await logic.imageProcessFile(contact.name, bytes, file.name);
+    if (!destroyed) renderAll();
+  }
+
   function startVoiceFromUi(c) {
     if (!c) return;
     void logic.startVoice(c.name, currentVoiceTargets()).then((r) => {
@@ -3840,9 +3880,7 @@ export function createArkszeptPanel(opts) {
     const c = activeContact();
     const f = audioInput.files && audioInput.files[0];
     if (!c || !f) return;
-    void f.arrayBuffer().then((buf) =>
-      logic.voiceProcessFile(c.name, currentVoiceTargets(), new Uint8Array(buf), f.name)
-    ).then(() => renderAll());
+    void voiceProcessPickedFile(f, c);
   });
   // U4c: wklejenie pliku audio do textarei otwiera podglad
   textarea.addEventListener("paste", (ev) => {
@@ -3853,15 +3891,10 @@ export function createArkszeptPanel(opts) {
     ev.preventDefault();
     // W6-krok 3: plik graficzny do obrazow; reszta po staremu do glosu
     if (f.type && f.type.startsWith("image/")) {
-      void f.arrayBuffer().then((buf) => {
-        imgLast = { bytes: new Uint8Array(buf), name: f.name };
-        return logic.imageProcessFile(c.name, imgLast.bytes, f.name);
-      }).then(() => renderAll());
+      void imageProcessPickedFile(f, c);
       return;
     }
-    void f.arrayBuffer().then((buf) =>
-      logic.voiceProcessFile(c.name, currentVoiceTargets(), new Uint8Array(buf), f.name)
-    ).then(() => renderAll());
+    void voiceProcessPickedFile(f, c);
   });
 
   // --- obraz (W6-krok 3): gate, picker/paste, podglad, miniatura, zoom ---
@@ -3923,10 +3956,7 @@ export function createArkszeptPanel(opts) {
     const c = activeContact();
     const f = imageInput.files && imageInput.files[0];
     if (!c || !f) return;
-    void f.arrayBuffer().then((buf) => {
-      imgLast = { bytes: new Uint8Array(buf), name: f.name };
-      return logic.imageProcessFile(c.name, imgLast.bytes, f.name);
-    }).then(() => renderAll());
+    void imageProcessPickedFile(f, c);
   });
 
   function pvUrlFor(owner) {
@@ -5302,6 +5332,8 @@ export function createArkszeptPanel(opts) {
   function destroy() {
     if (destroyed) return;
     destroyed = true;
+    voiceFileReadGeneration += 1;
+    iosFileReadGeneration += 1;
     isOpen = false;
     if (doc.removeEventListener) {
       doc.removeEventListener("pointerdown", onDocPointerDown, true);
