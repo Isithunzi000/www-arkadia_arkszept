@@ -13,8 +13,10 @@ import createAvifEnc from "./avif_enc.js";
 import { AVIF_WASM_B64 } from "./avif_wasm.js";
 import {
   IMAGE_FORMAT_AVIF,
+  IOS_RUNG_TIMEOUT_MS,
   validateDecodedImage,
   validateImageRungGeometry,
+  withIosTimeout,
 } from "./ios.js";
 
 // binaria WASM z base64 bundle'a (strictny b64 — dane sa nasze);
@@ -70,71 +72,128 @@ export function createWebIosAdapter() {
     }
     return avifMod;
   }
-  // --- klient workera ravif (7K-B1): cached Worker, pending mapa po id ---
+  // Worker ma wlasna generacje. Timeout, blad i close uniewazniaja cala
+  // generacje, dzieki czemu pozne zdarzenia nie trafia do nowych zadan.
   let avifWorker = null;
   let avifWorkerBootP = null;
+  let avifWorkerUrl = null;
+  let avifWorkerGeneration = 0;
+  let avifClosed = false;
   let avifWorkerSeq = 0;
   const avifWorkerPending = new Map();
+  function avifClosedError() {
+    return new Error("Adapter obrazów jest zamknięty");
+  }
   function avifWorkerFailAll(err) {
     for (const p of avifWorkerPending.values()) p.reject(err);
     avifWorkerPending.clear();
   }
-  function avifWorkerBoot() {
-    if (avifWorker) return Promise.resolve(avifWorker);
-    if (!avifWorkerBootP) {
-      avifWorkerBootP = (async () => {
-        if (typeof Worker !== "function" || typeof fetch !== "function")
-          throw new Error("worker/fetch niedostepne");
-        const glueUrl = new URL("./avif_enc.js", import.meta.url);
-        const glueTxt = await (await fetch(glueUrl)).text();
-        // ESM -> classic worker: strip default export, import.meta zakazany
-        const src = glueTxt
-          .split("export default Module;").join("")
-          .split("import.meta.url").join("self.location.href")
-          + "\n" + WORKER_DISPATCH;
-        const w = new Worker(URL.createObjectURL(
-          new Blob([src], { type: "text/javascript" })));
-        w.onmessage = (ev) => {
-          const m = ev.data;
-          if (m.type === "ready") {
-            const p = avifWorkerPending.get("__init__");
-            if (p) { avifWorkerPending.delete("__init__"); p.resolve(w); }
-            return;
-          }
-          const p = avifWorkerPending.get(m.id);
-          if (!p) return;
-          avifWorkerPending.delete(m.id);
-          if (m.type === "encoded") p.resolve(new Uint8Array(m.buf));
-          else p.reject(new Error(m.message || "worker error"));
-        };
-        w.onerror = (e) => {
-          avifWorkerBootP = null; // jedna szansa na reboot przy nast. enkodzie
-          avifWorkerFailAll(new Error("worker onerror: " + (e && e.message)));
-        };
-        const wasm = wasmFromB64(AVIF_WASM_B64).buffer.slice(0);
-        const readyP = new Promise((resolve, reject) =>
-          avifWorkerPending.set("__init__", { resolve, reject }));
-        w.postMessage({ type: "init", wasm }, [wasm]);
-        return readyP;
-      })();
-      // boot failure nie jest definitywny: nastepny enkod probuje od nowa
-      // (np. chwilowy brak sieci przy fetch glue), fallback i tak chroni
-      avifWorkerBootP.catch(() => { avifWorkerBootP = null; });
+  function avifWorkerTeardown(err) {
+    avifWorkerGeneration += 1;
+    const worker = avifWorker;
+    const url = avifWorkerUrl;
+    avifWorker = null;
+    avifWorkerUrl = null;
+    avifWorkerBootP = null;
+    if (worker) {
+      worker.onmessage = null;
+      worker.onerror = null;
+      try { worker.terminate(); } catch { /* zasob i tak jest odlaczony */ }
     }
-    return avifWorkerBootP;
+    if (url) {
+      try { URL.revokeObjectURL(url); } catch { /* jsdom: brak revoke */ }
+    }
+    avifWorkerFailAll(err);
+  }
+  function avifWorkerBootCurrent(generation, boot) {
+    return !avifClosed && avifWorkerGeneration === generation && avifWorkerBootP === boot;
+  }
+  function avifWorkerBoot() {
+    if (avifClosed) return Promise.reject(avifClosedError());
+    if (avifWorkerBootP) return avifWorkerBootP;
+    if (avifWorker) return Promise.resolve(avifWorker);
+
+    const generation = avifWorkerGeneration;
+    const boot = new Promise((resolve, reject) => {
+      // Rejestr przed fetch pozwala close() przerwac takze oczekiwanie
+      // na samo pobranie glue, nie tylko na odpowiedz ready.
+      avifWorkerPending.set("__init__", { resolve, reject });
+    });
+    avifWorkerBootP = boot;
+    void (async () => {
+      if (typeof Worker !== "function" || typeof fetch !== "function")
+        throw new Error("worker/fetch niedostepne");
+      const glueUrl = new URL("./avif_enc.js", import.meta.url);
+      const glueTxt = await (await fetch(glueUrl)).text();
+      if (!avifWorkerBootCurrent(generation, boot)) throw avifClosedError();
+      // ESM -> classic worker: strip default export, import.meta zakazany.
+      const src = glueTxt
+        .split("export default Module;").join("")
+        .split("import.meta.url").join("self.location.href")
+        + "\n" + WORKER_DISPATCH;
+      avifWorkerUrl = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+      const w = new Worker(avifWorkerUrl);
+      avifWorker = w;
+      w.onmessage = (ev) => {
+        if (!avifWorkerBootCurrent(generation, boot) || avifWorker !== w) return;
+        const m = ev.data;
+        if (m.type === "ready") {
+          const p = avifWorkerPending.get("__init__");
+          if (p) { avifWorkerPending.delete("__init__"); p.resolve(w); }
+          return;
+        }
+        if (typeof m.id !== "string") return;
+        const p = avifWorkerPending.get(m.id);
+        if (!p) return;
+        if (m.type === "encoded") {
+          avifWorkerPending.delete(m.id);
+          p.resolve(new Uint8Array(m.buf));
+          return;
+        }
+        if (m.type === "error") {
+          avifWorkerTeardown(new Error(m.message || "worker error"));
+        }
+      };
+      w.onerror = (e) => {
+        if (!avifWorkerBootCurrent(generation, boot) || avifWorker !== w) return;
+        avifWorkerTeardown(new Error("worker onerror: " + (e && e.message)));
+      };
+      const wasm = wasmFromB64(AVIF_WASM_B64).buffer.slice(0);
+      w.postMessage({ type: "init", wasm }, [wasm]);
+    })().catch((err) => {
+      if (avifWorkerBootCurrent(generation, boot)) {
+        avifWorkerTeardown(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+    return boot;
   }
   async function encodeAvif(pxU8, w, h, opts) {
-    // proba workera (7K-B1); plan B = main-thread (dotychczasowy tor)
+    if (avifClosed) throw avifClosedError();
     try {
-      const worker = await avifWorkerBoot();
-      const id = ++avifWorkerSeq;
-      const buf = pxU8.buffer.slice(pxU8.byteOffset, pxU8.byteOffset + pxU8.byteLength);
-      return await new Promise((resolve, reject) => {
-        avifWorkerPending.set(id, { resolve, reject });
-        worker.postMessage({ type: "encode", id, rgba: buf, w, h, opts }, [buf]);
-      });
-    } catch {
+      const operation = (async () => {
+        const worker = await avifWorkerBoot();
+        if (avifClosed) throw avifClosedError();
+        const id = String(++avifWorkerSeq);
+        const buf = pxU8.buffer.slice(pxU8.byteOffset, pxU8.byteOffset + pxU8.byteLength);
+        return await new Promise((resolve, reject) => {
+          avifWorkerPending.set(id, { resolve, reject });
+          try {
+            worker.postMessage({ type: "encode", id, rgba: buf, w, h, opts }, [buf]);
+          } catch (err) {
+            avifWorkerTeardown(err instanceof Error ? err : new Error(String(err)));
+          }
+        });
+      })();
+      // Jeden limit obejmuje boot i enkod. Kazde wywolanie ma wlasny
+      // timeout, a jego zadanie rozstrzyga sie dokladnie raz.
+      return await withIosTimeout(operation, IOS_RUNG_TIMEOUT_MS);
+    } catch (err) {
+      if (avifClosed) throw avifClosedError();
+      if (err && err.code === "IOS_RUNG_TIMEOUT") {
+        avifWorkerTeardown(err instanceof Error ? err : new Error(String(err)));
+      }
       const M = await avif();
+      if (avifClosed) throw avifClosedError();
       const out = M.encode(pxU8, w, h, opts);
       if (!out) throw new Error("AVIF encode zwrocil null");
       return out;
@@ -145,6 +204,7 @@ export function createWebIosAdapter() {
     // pierwszy encode nie placi za start modulu; bezpieczny fail-silent.
     // 7K-B1: grzany tez worker (best-effort — plan B zostaje rozgrzany).
     warmup() {
+      if (avifClosed) return Promise.resolve(null);
       if (!avifWarm) avifWarm = avif().catch(() => null);
       avifWorkerBoot().catch(() => null);
       return avifWarm;
@@ -248,6 +308,11 @@ export function createWebIosAdapter() {
     createImageUrl(bytes, format) {
       const mime = format === IMAGE_FORMAT_AVIF ? "image/avif" : "image/webp";
       return URL.createObjectURL(new Blob([bytes], { type: mime }));
+    },
+    close() {
+      if (avifClosed) return;
+      avifClosed = true;
+      avifWorkerTeardown(avifClosedError());
     },
   };
 }
