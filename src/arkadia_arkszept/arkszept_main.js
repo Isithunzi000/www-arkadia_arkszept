@@ -57,8 +57,13 @@ function depsForPage(onEventFn) {
     storageSet: (k, v) => { pageWindow.localStorage.setItem(k, v); return true; },
     storageRemove: (k) => pageWindow.localStorage.removeItem(k),
     currentChar: () => {
-      try { return pageWindow.localStorage.getItem("currentCharacter") || ""; }
-      catch (e) { return ""; }
+      try {
+        const name = pageWindow.Game && pageWindow.Game.data && pageWindow.Game.data.char
+          ? pageWindow.Game.data.char.name
+          : "";
+        if (typeof name === "string" && name.trim()) return name;
+        return pageWindow.localStorage.getItem("currentCharacter") || "";
+      } catch (e) { return ""; }
     },
     setTimeoutFn: (cb, ms) => pageWindow.setTimeout(cb, ms),
     clearTimeoutFn: (id) => pageWindow.clearTimeout(id),
