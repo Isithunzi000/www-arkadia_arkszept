@@ -32,6 +32,14 @@ function wasmFromB64(b64) {
   return out;
 }
 
+// Jeden kontrakt dla Blob, WASM i transferu: bufor obejmuje dokladnie
+// biezacy widok, bez bajtow spoza byteOffset/byteLength.
+function exactArrayBuffer(bytes) {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+
 // 7K-B1: ravif AVIF w Web Workerze — enkod (speed 8, WASM ~sekundy na
 // duzych pikselach) zdejmuje obliczenia z watku glownego (UI nie zawisa,
 // kluczowe na WebKitGTK). Worker = classic z Blob URL: glue avif_enc.js
@@ -162,7 +170,7 @@ export function createWebIosAdapter() {
         if (!avifWorkerBootCurrent(generation, boot) || avifWorker !== w) return;
         avifWorkerTeardown(new Error("worker onerror: " + (e && e.message)));
       };
-      const wasm = wasmFromB64(AVIF_WASM_B64).buffer.slice(0);
+      const wasm = exactArrayBuffer(wasmFromB64(AVIF_WASM_B64));
       w.postMessage({ type: "init", wasm }, [wasm]);
     })().catch((err) => {
       if (avifWorkerBootCurrent(generation, boot)) {
@@ -178,7 +186,7 @@ export function createWebIosAdapter() {
         const worker = await avifWorkerBoot();
         if (avifClosed) throw avifClosedError();
         const id = String(++avifWorkerSeq);
-        const buf = pxU8.buffer.slice(pxU8.byteOffset, pxU8.byteOffset + pxU8.byteLength);
+        const buf = exactArrayBuffer(pxU8);
         return await new Promise((resolve, reject) => {
           avifWorkerPending.set(id, { resolve, reject });
           try {
@@ -218,7 +226,7 @@ export function createWebIosAdapter() {
       const metadata = readImageMetadata(bytes);
       // Znane naglowki odrzucaja bombe wymiarow przed wywolaniem dekodera.
       if (metadata) validateImageDimensions(metadata.width, metadata.height);
-      const blob = new Blob([bytes]);
+      const blob = new Blob([exactArrayBuffer(bytes)]);
       const targetFor = (width, height) => {
         validateImageDimensions(width, height);
         const scale = Math.min(1, IMAGE_MAX_DIM / Math.max(width, height));
@@ -352,7 +360,7 @@ export function createWebIosAdapter() {
     },
     createImageUrl(bytes, format) {
       const mime = format === IMAGE_FORMAT_AVIF ? "image/avif" : "image/webp";
-      return URL.createObjectURL(new Blob([bytes], { type: mime }));
+      return URL.createObjectURL(new Blob([exactArrayBuffer(bytes)], { type: mime }));
     },
     close() {
       if (avifClosed) return;

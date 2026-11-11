@@ -12,6 +12,14 @@ import { createArkszeptPanel } from "../src/arkadia_arkszept/arkszept_panel.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
 
+async function waitFor(predicate, message) {
+  for (let i = 0; i < 100; i++) {
+    if (predicate()) return;
+    await tick();
+  }
+  assert.ok(predicate(), message);
+}
+
 function makeLogic(charName, sharedStorage, onEvent) {
   const storage = sharedStorage || new Map();
   const sent = [];
@@ -118,11 +126,14 @@ async function makePanelPair() {
   const r = await A.logic.pair("Boria");
   assert.equal(r.ok, true);
   B.logic.onLine("Adal szepcze do ciebie: " + A.sent[A.sent.length - 1].split(" ").pop());
-  await tick();
+  await waitFor(() => B.logic.getContact("Adal").machine.incoming !== null,
+    "oferta parowania przetworzona");
   const acc = await B.logic.accept("Adal");
   assert.equal(acc.ok, true);
   A.logic.onLine("Boria szepcze do ciebie: " + B.sent[B.sent.length - 1].split(" ").pop());
-  await tick();
+  await waitFor(() => A.logic.getContact("Boria").machine.state === "sparowany" &&
+    B.logic.getContact("Adal").machine.state === "sparowany",
+  "obie strony maja gotowa sesje");
   panel = createArkszeptPanel({ logic: A.logic, doc: dom.window.document });
   return { A, B, panel, root: panel._root };
 }
@@ -133,7 +144,8 @@ async function deliverText(B, A, text) {
   const cmd = B.sent[B.sent.length - 1];
   const payload = cmd.slice(cmd.lastIndexOf(" ") + 1);
   A.logic.onLine("Boria szepcze do ciebie: " + payload);
-  await tick();
+  await waitFor(() => A.logic.getContact("Boria").history.some((entry) => entry.text === text),
+    "wiadomosc zostala dostarczona do historii");
 }
 
 test("W26: aktywna rozmowa przy dole — ZERO inkrementacji unseen 1:1 dg L3711-3716", async () => {

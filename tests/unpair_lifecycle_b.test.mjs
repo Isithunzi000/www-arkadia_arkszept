@@ -121,11 +121,14 @@ async function logicPair(options = {}) {
   assert.equal((await A.logic.pair("Boria")).ok, true);
   const offer = A.sent.at(-1);
   B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(offer));
-  await tick();
+  await waitFor(() => B.logic.getContact("Adal").machine.incoming !== null,
+    "oferta parowania przetworzona");
   assert.equal((await B.logic.accept("Adal")).ok, true);
   const accept = B.sent.at(-1);
   A.logic.onLine("Boria szepcze do ciebie: " + payloadOf(accept));
-  await tick();
+  await waitFor(() => A.logic.getContact("Boria").machine.state === "sparowany" &&
+    B.logic.getContact("Adal").machine.state === "sparowany",
+  "obie strony maja gotowa sesje");
   assert.equal(A.logic.getContact("Boria").machine.state, "sparowany");
   assert.equal(B.logic.getContact("Adal").machine.state, "sparowany");
   A.operations.length = 0;
