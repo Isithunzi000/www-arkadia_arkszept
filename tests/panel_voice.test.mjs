@@ -232,8 +232,7 @@ test("W5.3: Wyślij z podglądu — komenda na drut, dymek z replay data-vos-cod
   const sentBefore = A.sent.length;
   const sendV = $$(rootA(A), ".vos-preview .pbtn").find((b) => b.textContent === "Wyślij");
   sendV.click();
-  await tick();
-  await tick();
+  await waitFor(() => A.sent.length === sentBefore + 1, "ramka na drut");
   assert.equal(A.sent.length, sentBefore + 1, "ramka na drut");
   // echo -> delivered + dymek z replay u nadawcy
   A.logic.onLine("Szepczesz do Boria: " + payloadOf(A.sent[A.sent.length - 1]));

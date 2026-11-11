@@ -30,13 +30,15 @@ Rozszerzenie samo sprawdza dostępność nowej wersji i wyświetla powiadomienie
   wtyczka nigdy nie zgaduje odmiany.
 - Formy można później poprawić: menu ⋮ → **Edytuj kontakt** (np. po
   zmianie odmiany imienia przez MG) — bez utraty parowania.
-- Opcjonalny nośnik: checkbox **Telepatia** w stopce + menu ⋮ →
-  **Nośnik: telepatia** wysyła `pomysl do` zamiast `szepnij` (gra
-  potwierdza echem „Myslisz do X: ..." — dostarczenie śledzone jak przy
-  szepcie; odbiór telepatii działa zawsze). Telepatia: tekst max 2 linie
-  na wiadomość (dłuższy = komunikat i odrzut przed wysyłką), tylko 1:1;
-  parowanie zawsze szeptem (osoba na lokacji).
-- Menu ⋮ → **Sparuj** — rozmówca zobaczy baner oferty i kliknie **Akceptuj**.
+- Opcjonalny nośnik: chip **Szept ▾** / **Telepatia ▾** w nagłówku otwiera
+  menu wyboru nośnika. **Telepatia** wysyła `pomysl do` zamiast `szepnij`;
+  echo gry służy wyłącznie technicznej korelacji i nie potwierdza
+  dostarczenia ani przeczytania (odbiór telepatii działa zawsze). Telepatia:
+  tekst max 2 linie na wiadomość (dłuższy = komunikat i odrzut przed
+  wysyłką), tylko 1:1; parowanie zawsze szeptem (osoba na lokacji).
+- **Sparuj** znajduje się w pasku parowania nad rozmową, a przy pustej
+  historii także jako przycisk onboardingu. Rozmówca zobaczy ofertę
+  parowania i może kliknąć **Akceptuj** albo **Odrzuć**.
 - Porównajcie kod bezpieczeństwa (4×4 cyfry) bezpiecznym kanałem poza grą
   i kliknijcie **Zweryfikuj** — to potwierdza, że nikt nie podmienił kluczy.
 - Piszcie — serwer gry widzi wyłącznie zaszyfrowane ramki.
