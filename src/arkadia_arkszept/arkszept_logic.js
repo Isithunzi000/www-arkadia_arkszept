@@ -76,8 +76,8 @@ import {
   IOS_COOLDOWN_LS_KEY,
   IOS_PRESETS,
   cooldownRemaining,
-  imageFits,
-  imageLines,
+  assertImageWireFit,
+  imageWireLines,
 } from "./ios.js";
 import {
   createIosPreviewState,
@@ -3103,7 +3103,7 @@ export function createArkszeptLogic(deps) {
           quality: 30,
           maxDim: 480,
           caption: "",
-          lines: imageLines(25 + 8 + quick.length),
+          lines: imageWireLines(quick.length, 0, loadTtlSec(c.name) !== null),
           gray: gray,
           sourceName: name,
           provisional: true,
@@ -3123,8 +3123,13 @@ export function createArkszeptLogic(deps) {
       const idx = allPresets.findIndex(([md]) => md <= 640);
       if (idx > 0) presets = allPresets.slice(idx);
     }
-    const capLen = 0; // caption dopiero w podglądzie; budżet liczony z zapasem
-    const teleCap = bearerOf(c) === "telepatia"; // 1f: cap 2 linie
+    // Świeży wybór nie zna jeszcze podpisu. Przeliczenie szarości musi
+    // zachować podpis, więc jego długość wchodzi do budżetu każdego runga.
+    const capLen = rescale && iosPreview
+      ? new TextEncoder().encode(iosPreview.caption).length
+      : 0;
+    const timed = loadTtlSec(c.name) !== null;
+    const lineCap = bearerOf(c) === "telepatia" ? TELEPATHY_MAX_LINES : IMAGE_MAX_LINES;
     let chosen = null;
     try {
       for (const [maxDim, quality] of presets) {
@@ -3137,8 +3142,9 @@ export function createArkszeptLogic(deps) {
         const dt = Date.now() - t0;
         speed.avg = (speed.avg * speed.n + dt) / (speed.n + 1);
         speed.n += 1;
-        // I1: budżet = frame 25 B + nagłówek + caption + bytes <= 6 linii
-        if (imageFits(25 + 8 + capLen + encoded.length) && (!teleCap || imageLines(25 + 8 + capLen + encoded.length) <= TELEPATHY_MAX_LINES)) {
+        // Parametry podglądu obejmują nagłówek IMAGE, podpis i TTL;
+        // wspólny estymator dolicza ramkę MSG oraz tag GCM dokładnie raz.
+        if (imageWireLines(encoded.length, capLen, timed) <= lineCap) {
           chosen = { encoded: encoded, maxDim: maxDim, quality: quality };
           break;
         }
@@ -3182,7 +3188,7 @@ export function createArkszeptLogic(deps) {
       // re-enkod z toggle'a zachowuje podpis i zrodlo (1:1 dg: {...p});
       // świeży pick zachowuje podpis wpisany na prowizorce (B6 wyżej)
       caption: prev ? prev.caption : (liveProv ? liveProv.caption : ""),
-      lines: imageLines(25 + 8 + capLen + chosen.encoded.length),
+      lines: imageWireLines(chosen.encoded.length, capLen, timed),
       gray: gray,
       sourceName: prev ? prev.sourceName : name,
     };
@@ -3236,9 +3242,12 @@ export function createArkszeptLogic(deps) {
       setStatus("Błąd przygotowania obrazu", "error");
       return { ok: false, failed: [], reason: "błąd ramki" };
     }
-    // F-1 (audyt W8): estymator identyczny z odbiorcą; cap zależny od nośnika
+    // Gotowy inner zawiera już typ IMAGE i TTL. Kontrola korzysta z
+    // parametrów podglądu, aby nie doliczyć tych pól ponownie.
     const lineCap = bearerOf(c) === "telepatia" ? TELEPATHY_MAX_LINES : IMAGE_MAX_LINES;
-    if (estimateMsgLines(inner.length, ttlSec !== null) > lineCap) {
+    try {
+      assertImageWireFit(p.encoded, capBytes.length, ttlSec !== null, lineCap);
+    } catch {
       setStatus(
         "Obraz z podpisem przekracza limit " + lineCap + " linii" +
           (lineCap === TELEPATHY_MAX_LINES ? " na telepatię" : "") +

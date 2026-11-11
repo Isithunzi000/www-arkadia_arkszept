@@ -62,7 +62,11 @@ async function makePanelPaired() {
   await tick();
   await B.logic.accept("Adal");
   A.logic.onLine("Boria szepcze do ciebie: " + payloadOf(B.sent[B.sent.length - 1]));
-  await tick();
+  await waitFor(
+    () => A.logic.getContact("Boria").machine.session.active &&
+      B.logic.getContact("Adal").machine.session.active,
+    "obie strony muszą mieć aktywną sesję przed utworzeniem panelu",
+  );
   const panel = createArkszeptPanel({ logic: A.logic, doc: dom.window.document });
   panel.open();
   panel.selectContact("Boria");

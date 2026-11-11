@@ -10,6 +10,15 @@ import { createArkszeptLogic } from "../src/arkadia_arkszept/arkszept_logic.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
 
+async function waitFor(condition, message) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    if (condition()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail(message);
+}
+
 // fake deps.ios: decodeImage/encodeImage/createImageUrl jak kontrakt rp;
 // encode zwraca stały rozmiar (opts.size / opts.sizes) — sterowanie
 // drabinką bez prawdziwego enkodera
@@ -80,7 +89,12 @@ async function setupPair(optsA = {}) {
   const acc = payloadOf(B.sent[B.sent.length - 1]);
   B.logic.onLine("Szepczesz do " + B.logic.getContact("Adal").dative + ": " + acc);
   A.logic.onLine("Boria szepcze do ciebie: " + acc);
-  await tick();
+  await waitFor(
+    () => A.logic.getContact("Boria").machine.session.active &&
+      B.logic.getContact("Adal").machine.session.active &&
+      (A.logic.getContact("Boria").machine.peerCaps & 4) !== 0,
+    "obie strony muszą mieć aktywną sesję i zgodność AVIF przed testem obrazu",
+  );
   return { A, B, iosA, statuses: A.statuses };
 }
 
@@ -125,7 +139,10 @@ test("W6.1: E2E — procesuj -> podglad AVIF (caps bit2), wyslij -> ramka IMAGE,
   // B: placeholder odbioru (pełny wpis = W6.2), linia zamaskowana
   const verdict = B.logic.onLine("Adal szepcze do ciebie: " + wire);
   assert.equal(verdict.action, "mask");
-  await tick();
+  await waitFor(
+    () => B.logic.getContact("Adal").history.some((entry) => entry.dir === "in" && entry.image),
+    "odbiorca musi zakończyć wpis obrazu przed kontrolą historii",
+  );
   const bEntry = B.logic.getContact("Adal").history.at(-1);
   assert.match(bEntry.text, /obraz \(800×600\)/);
   const res = await p;
@@ -354,4 +371,68 @@ test("7K-B1: adaptacyjny start drabinki — wolny enkoder skacze do maxDim <= 64
   assert.ok(second.length >= 1);
   assert.ok(second[0].maxDim <= 640,
     "drugi obraz startuje adaptacyjnie (avg > 1200 ms): " + second[0].maxDim);
+});
+
+
+// Dokladny budzet drutu: inner IMAGE ma 8 B naglowka i opcjonalne 4 B TTL.
+// Ramka MSG i tag GCM sa doliczane wylacznie raz przez estymator.
+const IOS_TTL_KEY = "adal:arkszept.v2.machine.boria.disappearing";
+
+test("budzet drutu: obraz 13977 B bez TTL przechodzi na granicy 6 linii", async () => {
+  const { A } = await setupPair({ ios: makeFakeIos({ size: 13977 }) });
+  assert.equal((await A.logic.imageProcessFile("Boria", JPG, "granica.png")).ok, true);
+  assert.equal(A.logic.imagePreview().lines, 6);
+  const sentBefore = A.sent.length;
+  const result = await A.logic.sendImage("Boria");
+  assert.equal(result.ok, true, result.reason || "wysylka na granicy budzetu");
+  assert.equal(A.sent.length, sentBefore + 6, "szesc linii multipart na drucie");
+  assert.equal(A.logic.getContact("Boria").history.at(-1).status, "wyslano");
+});
+
+test("budzet drutu: obraz 13973 B z TTL przechodzi na granicy 6 linii", async () => {
+  const { A } = await setupPair({ ios: makeFakeIos({ size: 13973 }) });
+  A.storage.set(IOS_TTL_KEY, "120");
+  assert.equal((await A.logic.imageProcessFile("Boria", JPG, "granica-ttl.png")).ok, true);
+  assert.equal(A.logic.imagePreview().lines, 6);
+  const sentBefore = A.sent.length;
+  const result = await A.logic.sendImage("Boria");
+  assert.equal(result.ok, true, result.reason || "wysylka z TTL na granicy budzetu");
+  assert.equal(A.sent.length, sentBefore + 6, "szesc linii multipart na drucie");
+});
+
+test("budzet drutu: TTL odrzuca w drabince obraz jeden bajt ponad limit", async () => {
+  const { A, iosA, statuses } = await setupPair({ ios: makeFakeIos({ size: 13974 }) });
+  A.storage.set(IOS_TTL_KEY, "120");
+  const result = await A.logic.imageProcessFile("Boria", JPG, "ponad-ttl.png");
+  assert.equal(result.ok, false);
+  assert.match(lastStatus(statuses), /Obraz jest za duży/);
+  assert.equal(A.logic.imagePreview(), null);
+  assert.equal(iosA.encodings.filter((entry) => entry.format === 3).length, 10);
+});
+
+test("budzet drutu: bez TTL obraz jeden bajt ponad limit jest odrzucany", async () => {
+  const { A } = await setupPair({ ios: makeFakeIos({ size: 13978 }) });
+  const result = await A.logic.imageProcessFile("Boria", JPG, "ponad-limit.png");
+  assert.equal(result.ok, false);
+  assert.equal(A.logic.imagePreview(), null);
+});
+
+test("budzet drutu: przeliczenie szarosci uwzglednia 100 B podpisu", async () => {
+  const { A, statuses } = await setupPair({ ios: makeFakeIos({ size: 13878 }) });
+  assert.equal((await A.logic.imageProcessFile("Boria", JPG, "podpis.png")).ok, true);
+  A.logic.setImageCaption("x".repeat(100));
+  const result = await A.logic.imageProcessFile("Boria", JPG, "podpis.png", { rescale: true, gray: true });
+  assert.equal(result.ok, false);
+  assert.match(lastStatus(statuses), /W tej skali obraz nie mieści się w limicie linii/);
+  assert.ok(A.logic.imagePreview(), "poprzedni podglad pozostaje dostepny");
+  assert.equal(A.logic.imagePreview().caption, "x".repeat(100));
+});
+
+test("budzet drutu: przeliczenie szarosci przepuszcza podpis na dokladnej granicy", async () => {
+  const { A } = await setupPair({ ios: makeFakeIos({ size: 13877 }) });
+  assert.equal((await A.logic.imageProcessFile("Boria", JPG, "podpis-granica.png")).ok, true);
+  A.logic.setImageCaption("x".repeat(100));
+  const result = await A.logic.imageProcessFile("Boria", JPG, "podpis-granica.png", { rescale: true, gray: true });
+  assert.equal(result.ok, true);
+  assert.equal(A.logic.imagePreview().lines, 6);
 });

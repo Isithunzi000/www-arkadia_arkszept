@@ -11,7 +11,7 @@ import {
 import {
     IMAGE_MAX_DIM, IMAGE_CAPTION_MAX_BYTES, IMAGE_MAX_LINES,
     IOS_COOLDOWN_MS, IOS_PRESETS,
-    imageLines, imageFits, cooldownRemaining,
+    imageLines, imageFits, imageBudgetBytes, cooldownRemaining,
 } from "../src/arkadia_arkszept/ios.js";
 
 const enc = (s) => new TextEncoder().encode(s);
@@ -86,15 +86,48 @@ describe("budzet linii IoS (15.3): cap 6 linii, narzut raz na wiadomosc", () => 
         assert.equal(IOS_COOLDOWN_MS, 120000);
     });
 
-    test("imageLines liczy jak drut (frame = 9 + inner + 16, b32, 3736/linia)", () => {
-        // 6 linii = 14010 B ramki (6*2335); narzut 33 B (MSG 9 + tag 16 +
-        // naglowek IMAGE 8 z ttl_flag z U5) -> budzet na caption+bytes =
-        // 13977 B (tabela specu 13978 B liczyla naglowek 7 B sprzed
-        // rozszerzenia TTL). granica: 13977 -> 6 linii; +1 -> 7 (odrzut)
-        assert.equal(imageLines(33 + 13977), 6);
-        assert.equal(imageLines(33 + 13978), 7);
-        assert.ok(imageFits(33 + 13977));
-        assert.ok(!imageFits(33 + 13978));
+    test("imageBudgetBytes zwraca dokladny budzet calego inner IMAGE", () => {
+        assert.equal(imageBudgetBytes(6), 13985);
+        assert.equal(imageBudgetBytes(2), 4645);
+        assert.throws(() => imageBudgetBytes(0), /nieprawidlowa liczba linii/);
+        assert.throws(() => imageBudgetBytes(1.5), /nieprawidlowa liczba linii/);
+    });
+
+    test("imageLines przyjmuje gotowy inner i liczy narzut MSG dokladnie raz", () => {
+        assert.equal(imageLines(13985), 6);
+        assert.equal(imageLines(13986), 7);
+        assert.equal(imageLines(4645), 2);
+        assert.equal(imageLines(4646), 3);
+    });
+
+    test("imageFits odrzuca pierwszy inner ponad dokladnym budzetem", () => {
+        assert.ok(imageFits(13985));
+        assert.ok(!imageFits(13986));
+    });
+
+    test("pomocnicze funkcje IoS licza parametry podgladu bez tymczasowej ramki", async () => {
+        const ios = await import("../src/arkadia_arkszept/ios.js");
+        assert.equal(typeof ios.imageInnerBytes, "function");
+        assert.equal(typeof ios.imageWireLines, "function");
+        assert.equal(typeof ios.assertImageWireFit, "function");
+        assert.equal(ios.imageInnerBytes(100, 7, false), 115);
+        assert.equal(ios.imageInnerBytes(100, 7, true), 119);
+        assert.equal(ios.imageWireLines(13977, 0, false), 6);
+        assert.equal(ios.imageWireLines(13973, 0, true), 6);
+        assert.equal(ios.imageWireLines(13974, 0, true), 7);
+        assert.equal(ios.assertImageWireFit(new Uint8Array(13977), 0, false, 6), true);
+        assert.throws(
+            () => ios.assertImageWireFit(new Uint8Array(13978), 0, false, 6),
+            (error) => error.code === "IOS_WIRE_BUDGET",
+        );
+        assert.throws(
+            () => ios.assertImageWireFit(new Uint8Array(0), 0, false, 6),
+            (error) => error.code === "IOS_ENCODED_EMPTY",
+        );
+        assert.throws(
+            () => ios.assertImageWireFit(new Uint8Array(1), 0, false, 7),
+            (error) => error.code === "IOS_LINE_CAP",
+        );
     });
 });
 

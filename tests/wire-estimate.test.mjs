@@ -68,3 +68,25 @@ test("estymata liczy bajty UTF-8, nie znaki (wywolanie z UI)", () => {
     assert.equal(estimateMsgLines(bytes, false), realLines(bytes, false));
     assert.equal(estimateMsgLines(bytes, false), 2);
 });
+
+
+test("estimateInnerLines jest wspolnym licznikiem dla gotowego inner", async () => {
+    const wire = await import("../src/arkadia_arkszept/wire.js");
+    assert.equal(typeof wire.estimateInnerLines, "function");
+    for (const inner of [0, 1, 100, 4645, 4646, 13985, 13986]) {
+        const frame = 9 + inner + 16;
+        const expected = Math.max(1, Math.ceil(Math.ceil(frame * 8 / 5) / CHUNK_SIZE));
+        assert.equal(wire.estimateInnerLines(inner), expected, `inner=${inner}`);
+    }
+    for (const timed of [false, true]) {
+        for (const textBytes of [0, 1, 100, 5000]) {
+            assert.equal(
+                estimateMsgLines(textBytes, timed),
+                wire.estimateInnerLines((timed ? 5 : 1) + textBytes),
+            );
+        }
+    }
+    for (const invalid of [-1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+        assert.throws(() => wire.estimateInnerLines(invalid), /nieprawidlowa dlugosc inner/);
+    }
+});
