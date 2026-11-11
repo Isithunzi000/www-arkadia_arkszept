@@ -38,6 +38,7 @@ function makeFakeIos(opts = {}) {
       const delay = format === 3 ? (opts.avifDelay ?? 0) : (opts.webpDelay ?? 0);
       if (delay) await new Promise((r) => setTimeout(r, delay));
       const size = opts.sizes ? opts.sizes.shift() : (opts.size ?? 400);
+      if (opts.invalidEncodedType) return [1, 2, 3];
       return new Uint8Array(size).fill(0xa5);
     },
     createImageUrl(bytes, format) {
@@ -120,7 +121,11 @@ test("W6.1: E2E — procesuj -> podglad AVIF (caps bit2), wyslij -> ramka IMAGE,
   A.logic.setImageCaption("zachodnia brama");
   const sentBefore = A.sent.length;
   const p = A.logic.sendImage("Boria");
-  await tick();
+  await waitFor(
+    () => A.sent.length === sentBefore + 1,
+    "jedna ramka obrazu musi trafić do transportu przed kontrolą",
+  );
+  const res = await p;
   assert.equal(A.sent.length, sentBefore + 1, "jedna ramka szeptem");
   assert.match(A.sent[A.sent.length - 1], /^szepnij borii /i);
   const wire = payloadOf(A.sent[A.sent.length - 1]);
@@ -145,7 +150,6 @@ test("W6.1: E2E — procesuj -> podglad AVIF (caps bit2), wyslij -> ramka IMAGE,
   );
   const bEntry = B.logic.getContact("Adal").history.at(-1);
   assert.match(bEntry.text, /obraz \(800×600\)/);
-  const res = await p;
   // Techniczne echo nie jest warunkiem wyniku ani nie zmienia go na dostarczenie.
   A.logic.onLine("Szepczesz do " + A.logic.getContact("Boria").dative + ": " + wire);
   assert.equal(res.ok, true);
@@ -435,4 +439,42 @@ test("budzet drutu: przeliczenie szarosci przepuszcza podpis na dokladnej granic
   const result = await A.logic.imageProcessFile("Boria", JPG, "podpis-granica.png", { rescale: true, gray: true });
   assert.equal(result.ok, true);
   assert.equal(A.logic.imagePreview().lines, 6);
+});
+
+
+test("5.10: pusty i zbyt duzy plik sa odrzucane przed dekodowaniem", async () => {
+  const { A, iosA, statuses } = await setupPair();
+  const empty = await A.logic.imageProcessFile("Boria", new Uint8Array(0), "pusty.png");
+  assert.equal(empty.ok, false);
+  assert.match(lastStatus(statuses), /Plik obrazu jest pusty/);
+  assert.equal(iosA.encodings.length, 0);
+  const tooLarge = await A.logic.imageProcessFile(
+    "Boria", { byteLength: 32 * 1024 * 1024 + 1 }, "za-duzy.png",
+  );
+  assert.equal(tooLarge.ok, false);
+  assert.match(lastStatus(statuses), /maksymalny rozmiar pliku to 32 MiB/);
+  assert.equal(iosA.encodings.length, 0);
+  assert.equal(A.logic.imagePreview(), null);
+});
+
+test("5.10: niebezpieczne wymiary po dekodowaniu zatrzymuja drabinke", async () => {
+  const iosA = makeFakeIos({
+    decoded: { width: 4097, height: 4097, rgba: new Uint8Array(0) },
+  });
+  const { A, statuses } = await setupPair({ ios: iosA });
+  const result = await A.logic.imageProcessFile("Boria", JPG, "wymiary.png");
+  assert.equal(result.ok, false);
+  assert.match(lastStatus(statuses), /Obraz ma zbyt duże wymiary — maksymalnie 16 Mpx/);
+  assert.equal(iosA.encodings.length, 0);
+  assert.equal(A.logic.imagePreview(), null);
+});
+
+test("5.10: pusty wynik kodera przechodzi wszystkie rungi bez podgladu", async () => {
+  const iosA = makeFakeIos({ size: 0 });
+  const { A, statuses } = await setupPair({ ios: iosA });
+  const result = await A.logic.imageProcessFile("Boria", JPG, "pusty-wynik.png");
+  assert.equal(result.ok, false);
+  assert.match(lastStatus(statuses), /Obraz jest za duży/);
+  assert.equal(A.logic.imagePreview(), null);
+  assert.equal(iosA.encodings.filter((entry) => entry.format === 3).length, 10);
 });

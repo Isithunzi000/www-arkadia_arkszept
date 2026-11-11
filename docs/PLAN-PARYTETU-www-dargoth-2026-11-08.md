@@ -151,7 +151,7 @@ Stan www z analizy i zamkniętego etapu 0 na bazie `e11591b`. Skróty: POTW. = p
 | 5.7 | brak timeoutu `onstop` | POTW. brak `recorderTimeoutMs` (V) | E | [x] ten commit; RED: 3 zamierzone awarie i 12 zielonych kontroli bazy; GREEN: plik cyklu zycia 15/15, odtwarzanie po utrwaleniu fixture 10/10, powiazane 152/152, pelne 1108 zdanych, 0 bledow, 1 pominiety, kontrole buildu i paczki 14/14; build OK |
 | 5.8 | zasoby WASM, równoległa inicjalizacja | POTW. brak `moduleSlot` (V) | E | [x] ten commit; RED: 4 zamierzone awarie i 2 zielone kontrole bazy; GREEN: plik zasobow 6/6, powiazane 158/158, pelne 1114 zdane, 0 bledow, 1 pominiety, kontrole buildu i paczki 14/14; build OK |
 | 5.9 | błędny estymator IoS | POTW. (V) | F | [x] ten commit; RED: 9 zamierzonych awarii i 31 zielonych kontroli bazy; GREEN: docelowe 40/40, powiazane 264/264, pelne 1124 zdane, 0 bledow, 1 pominiety, kontrole buildu i paczki 14/14; build OK |
-| 5.10 | limity podglądu i rekompresji | POTW. (V) | F | [ ] |
+| 5.10 | limity podglądu i rekompresji | POTW. (V) | F | [x] ten commit; RED: 11 zamierzonych awarii i 29 zielonych kontroli bazy; GREEN: docelowe 40/40, powiazane 272/272, pelne 1136 zdane, 0 bledow, 1 pominiety, kontrole buildu i paczki 14/14; build OK |
 | 5.11 | wysyłka odblokowana samym podpisem | POTW. `canSend()` (V) | F | [ ] |
 | 5.12 | stary `iosPreviewUrl` | POTW. (V; etap 0 pkt 9) | F | [ ] |
 | 5.13 | skutki starych generacji IoS | POTW. (V; etap 0 pkt 10) | F | [ ] |

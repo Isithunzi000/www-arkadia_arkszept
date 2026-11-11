@@ -75,9 +75,14 @@ import {
   IMAGE_MAX_LINES,
   IOS_COOLDOWN_LS_KEY,
   IOS_PRESETS,
+  IOS_RUNG_TIMEOUT_MS,
   cooldownRemaining,
   assertImageWireFit,
   imageWireLines,
+  runIosLadder,
+  validateDecodedImage,
+  validateImageInputBytes,
+  withIosTimeout,
 } from "./ios.js";
 import {
   createIosPreviewState,
@@ -3011,6 +3016,17 @@ export function createArkszeptLogic(deps) {
     if (hadAny) emitProcessing();
   }
 
+  function iosLimitStatus(err) {
+    const code = err && err.code;
+    if (code === "IOS_INPUT_EMPTY") return "Plik obrazu jest pusty";
+    if (code === "IOS_INPUT_TOO_LARGE") return "Obraz jest za duży — maksymalny rozmiar pliku to 32 MiB";
+    if (code === "IOS_DIMENSIONS_TOO_LARGE" || code === "IOS_PIXELS_TOO_LARGE") {
+      return "Obraz ma zbyt duże wymiary — maksymalnie 16 Mpx";
+    }
+    if (code === "IOS_RUNG_TIMEOUT") return "Przetwarzanie obrazu trwało zbyt długo — wybierz mniejszy obraz";
+    return null;
+  }
+
   // wejście z pliku albo schowka: dekodowanie -> drabinka -> podgląd
   // (rp iosProcessBytes L6794; interlock U7a w głębi, ponad disabled UI)
   // opts.rescale: przejazd drabinki z przycisku skali szarości w podglądzie
@@ -3019,6 +3035,13 @@ export function createArkszeptLogic(deps) {
   async function imageProcessFile(hostName, bytes, name, opts) {
     const c = contacts.get(hostName);
     if (!c) return { ok: false, reason: "Brak kontaktu" };
+    try {
+      validateImageInputBytes(bytes && bytes.byteLength);
+    } catch (err) {
+      const status = iosLimitStatus(err) || "Nieprawidłowy plik obrazu";
+      setStatus(status, "error");
+      return { ok: false, reason: status };
+    }
     const operation = captureCharacterOperation(c);
     if (!operation) return { ok: false, reason: "przerwane" };
     // K2 (dg L6369/6644): podglad IoS wzajemnie rozlaczny z VoS —
@@ -3068,13 +3091,14 @@ export function createArkszeptLogic(deps) {
     } else {
       try {
         decoded = await iosAdapter().decodeImage(bytes);
+        validateDecodedImage(decoded);
       } catch (err) {
         if (!current()) return { ok: false, reason: "przerwane" };
         iosSt.fail(gen);
         iosSyncMirror();
         emitProcessing();
         console.error("arkszept ios decode error:", err);
-        setStatus("Format nieobsługiwany — nie da się zdekodować obrazu", "error");
+        setStatus(iosLimitStatus(err) || "Format nieobsługiwany — nie da się zdekodować obrazu", "error");
         return { ok: false, reason: "format nieobsługiwany" };
       }
     }
@@ -3091,7 +3115,8 @@ export function createArkszeptLogic(deps) {
     // wysyłka zablokowana guardem iosEncoding do końca enkodu.
     if (format === IMAGE_FORMAT_AVIF && !rescale) {
       try {
-        const quick = await iosAdapter().encodeImage(decoded, 480, 30, IMAGE_FORMAT_WEBP, gray);
+        const quick = await withIosTimeout(
+          iosAdapter().encodeImage(decoded, 480, 30, IMAGE_FORMAT_WEBP, gray), IOS_RUNG_TIMEOUT_MS);
         if (!current()) return { ok: false, reason: "przerwane" };
         const qScale = Math.min(1, 480 / Math.max(decoded.width, decoded.height));
         iosSt.publishProvisional(gen, {
@@ -3110,9 +3135,18 @@ export function createArkszeptLogic(deps) {
         });
         iosSyncMirror();
         emitProcessing(); // prowizorka widoczna od razu
-      } catch {
+      } catch (err) {
         if (!current()) return { ok: false, reason: "przerwane" };
-        // prowizorka best-effort — brak nie blokuje właściwej drabinki
+        // Timeout konczy cala operacje: nie wolno uruchomic kolejnego enkodu
+        // rownolegle z nadal rozstrzyganym szybkim podgladem.
+        if (err && err.code === "IOS_RUNG_TIMEOUT") {
+          iosSt.fail(gen);
+          iosSyncMirror();
+          emitProcessing();
+          setStatus(iosLimitStatus(err) || "Przetwarzanie obrazu trwało zbyt długo", "error");
+          return { ok: false, reason: "przekroczony limit czasu" };
+        }
+        // Inny blad prowizorki nie blokuje wlasciwej drabinki.
       }
     }
     // 7K-B1: adaptacyjny start — wolny enkoder (avg > 1200 ms) pomija
@@ -3132,30 +3166,31 @@ export function createArkszeptLogic(deps) {
     const lineCap = bearerOf(c) === "telepatia" ? TELEPATHY_MAX_LINES : IMAGE_MAX_LINES;
     let chosen = null;
     try {
-      for (const [maxDim, quality] of presets) {
-        // oddech między rungami: stan widoczny, wątek nie zamrożony
-        await paintYield();
-        if (!current()) return { ok: false, reason: "przerwane" };
-        const t0 = Date.now();
-        const encoded = await iosAdapter().encodeImage(decoded, maxDim, quality, format, gray);
-        if (!current()) return { ok: false, reason: "przerwane" };
-        const dt = Date.now() - t0;
-        speed.avg = (speed.avg * speed.n + dt) / (speed.n + 1);
-        speed.n += 1;
-        // Parametry podglądu obejmują nagłówek IMAGE, podpis i TTL;
-        // wspólny estymator dolicza ramkę MSG oraz tag GCM dokładnie raz.
-        if (imageWireLines(encoded.length, capLen, timed) <= lineCap) {
-          chosen = { encoded: encoded, maxDim: maxDim, quality: quality };
-          break;
-        }
-      }
+      chosen = await runIosLadder({
+        presets,
+        captionBytes: capLen,
+        timed,
+        lineCap,
+        encodeRung: async (maxDim, quality) => {
+          // oddech między rungami: stan widoczny, wątek nie zamrożony
+          await paintYield();
+          if (!current()) throw new Error("Operacja obrazu nieaktualna");
+          const t0 = Date.now();
+          const encoded = await iosAdapter().encodeImage(decoded, maxDim, quality, format, gray);
+          if (!current()) throw new Error("Operacja obrazu nieaktualna");
+          const dt = Date.now() - t0;
+          speed.avg = (speed.avg * speed.n + dt) / (speed.n + 1);
+          speed.n += 1;
+          return encoded;
+        },
+      });
     } catch (err) {
       if (!current()) return { ok: false, reason: "przerwane" };
       iosSt.fail(gen);
       iosSyncMirror();
       emitProcessing();
       console.error("arkszept ios encode error:", err);
-      setStatus("Błąd kompresji obrazu", "error");
+      setStatus(iosLimitStatus(err) || "Błąd kompresji obrazu", "error");
       return { ok: false, reason: "błąd kompresji" };
     }
     if (!current()) return { ok: false, reason: "przerwane" };

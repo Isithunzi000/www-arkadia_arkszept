@@ -11,7 +11,11 @@
 // Testy wstrzykuja fake przez globalThis.__arkszeptIosAdapter (twin rp).
 import createAvifEnc from "./avif_enc.js";
 import { AVIF_WASM_B64 } from "./avif_wasm.js";
-import { IMAGE_FORMAT_AVIF } from "./ios.js";
+import {
+  IMAGE_FORMAT_AVIF,
+  validateDecodedImage,
+  validateImageRungGeometry,
+} from "./ios.js";
 
 // binaria WASM z base64 bundle'a (strictny b64 — dane sa nasze);
 // identyczna receptura jak w arkszept_audio.js
@@ -148,29 +152,35 @@ export function createWebIosAdapter() {
     async decodeImage(bytes) {
       const blob = new Blob([bytes]);
       const bmp = await createImageBitmap(blob);
-      // close() zeruje wymiary ImageBitmap (HTML spec; Chromium) —
-      // wymiary czytamy PRZED close, inaczej encode dostaje 0x0
-      const bmpW = bmp.width;
-      const bmpH = bmp.height;
-      const canvas = document.createElement("canvas");
-      canvas.width = bmpW;
-      canvas.height = bmpH;
-      const g = canvas.getContext("2d");
-      if (!g) throw new Error("brak canvas 2d");
-      g.drawImage(bmp, 0, 0);
-      const data = g.getImageData(0, 0, bmpW, bmpH);
-      bmp.close();
-      return {
-        rgba: new Uint8Array(data.data.buffer.slice(0)),
-        width: bmpW,
-        height: bmpH,
-      };
+      try {
+        // close() zeruje wymiary ImageBitmap (HTML spec; Chromium) —
+        // wymiary czytamy PRZED close, inaczej encode dostaje 0x0
+        const bmpW = bmp.width;
+        const bmpH = bmp.height;
+        const canvas = document.createElement("canvas");
+        canvas.width = bmpW;
+        canvas.height = bmpH;
+        const g = canvas.getContext("2d");
+        if (!g) throw new Error("brak canvas 2d");
+        g.drawImage(bmp, 0, 0);
+        const data = g.getImageData(0, 0, bmpW, bmpH);
+        const decoded = {
+          rgba: new Uint8Array(data.data.buffer.slice(0)),
+          width: bmpW,
+          height: bmpH,
+        };
+        validateDecodedImage(decoded);
+        return decoded;
+      } finally {
+        bmp.close();
+      }
     },
     async encodeImage(d, maxDim, quality, format, gray) {
       // downscale do maxDim (dluzsza krawedz), potem re-encode
+      const geometry = validateImageRungGeometry(d, maxDim);
       const scale = Math.min(1, maxDim / Math.max(d.width, d.height));
-      const w = Math.max(1, Math.round(d.width * scale));
-      const h = Math.max(1, Math.round(d.height * scale));
+      const w = geometry.width;
+      const h = geometry.height;
       const canvas = document.createElement("canvas");
       canvas.width = d.width;
       canvas.height = d.height;

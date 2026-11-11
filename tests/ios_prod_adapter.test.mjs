@@ -328,7 +328,12 @@ async function setupPair(optsA = {}, optsB = {}) {
   B.logic.onLine("Szepczesz do Adal: " + acc);
   useKit(kitA);
   A.logic.onLine("Boria szepcze do ciebie: " + acc);
-  await tick();
+  await waitFor(
+    () => A.logic.getContact("Boria").machine.session.active &&
+      B.logic.getContact("Adal").machine.session.active &&
+      (A.logic.getContact("Boria").machine.peerCaps & 4) !== 0,
+    "aktywne sesje i zgodność AVIF przed testem adaptera",
+  );
   return { A, B };
 }
 
@@ -685,4 +690,19 @@ test("7K-B1: worker pada MID-ENCODE -> plan B main-thread, obraz dostarczalny", 
   assert.ok(wires.length >= 1, "obraz z fallbacku idzie na drut");
   assert.ok(bytesEqual(lastImageEntry(B).image.bytes, pv.encoded),
     "bajty u B === bajty z fallbacku");
+});
+
+
+test("5.10: adapter odrzuca nieprawidlowy rung przed alokacja canvas", async () => {
+  const kit = makeImageKit({
+    dims: { width: 16, height: 8 }, webpBytes: new Uint8Array([1, 2, 3]),
+  });
+  useKit(kit);
+  const adapter = createWebIosAdapter();
+  const source = { width: 16, height: 8, rgba: new Uint8Array(16 * 8 * 4) };
+  await assert.rejects(
+    adapter.encodeImage(source, 1025, 30, 0, false),
+    (err) => err && err.code === "IOS_RUNG_DIMENSION",
+  );
+  assert.equal(kit.canvases.length, 0);
 });
