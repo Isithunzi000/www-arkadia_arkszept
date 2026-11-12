@@ -14,9 +14,9 @@ Warunek wstępny: syntetyczny zestaw Playwright ma zapisane 28/28, a testowany H
 
 | Pole | Wartość |
 |---|---|
-| Testowany HEAD: | OCZEKUJE |
-| SHA-256 paczki: | OCZEKUJE |
-| Chromium: | OCZEKUJE |
+| Testowany HEAD: | `febc7c038c4573582e493e1808e5b838774a5445` |
+| SHA-256 paczki: | `049f3990ecf41f3bee3565ce3477842f14d5f4e5946fd3012a1c7c0c9ca140a0` |
+| Chromium: | `Chromium 151.0.7922.108 built on Debian GNU/Linux 12 (bookworm)` |
 | Dargoth: | 4.1.1 / potwierdzenie OCZEKUJE |
 | Data: | OCZEKUJE |
 | Operator: | OCZEKUJE |
