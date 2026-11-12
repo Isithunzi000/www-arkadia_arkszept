@@ -8,7 +8,11 @@ export function appendCommand(tapPath, who, command) {
 
 function entries(tapPath) {
   if (!existsSync(tapPath)) return [];
-  return readFileSync(tapPath, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  const raw = readFileSync(tapPath, "utf8");
+  const lastNewline = raw.lastIndexOf("\n");
+  if (lastNewline === -1) return [];
+  // Koncowy fragment bez nowej linii moze byc jeszcze zapisywany.
+  return raw.slice(0, lastNewline).split("\n").filter(Boolean).map((line) => JSON.parse(line));
 }
 
 function nextSequence(tapPath) {
