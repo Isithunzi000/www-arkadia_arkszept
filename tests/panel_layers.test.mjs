@@ -22,6 +22,14 @@ const SRC_PANEL = readFileSync(join(HERE, "../src/arkadia_arkszept/arkszept_pane
 const tick = () => new Promise((r) => setTimeout(r, 20));
 const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
 
+async function waitFor(predicate, message) {
+  for (let i = 0; i < 250; i++) {
+    if (predicate()) return;
+    await tick();
+  }
+  assert.ok(predicate(), message);
+}
+
 // --- B1: strażnik na filtr (pada na obecnym kodzie) ---
 test("W13 B1: filtr lokacji — allowlist zamieniona na !== \"player\" (dg L5067)", () => {
   assert.ok(SRC_PANEL.includes('o.__category !== "player"'),
@@ -131,12 +139,19 @@ async function setupPaired() {
   const offer = payloadOf(A.sent[A.sent.length - 1]);
   A.logic.onLine("Szepczesz do Boria: " + offer);
   B.logic.onLine("Adal szepcze do ciebie: " + offer);
-  await tick();
+  await waitFor(
+    () => B.logic.getContact("Adal").history.some((e) => e.text === "Oferta parowania od Adal"),
+    "oferta parowania zostala przetworzona przez B"
+  );
   await B.logic.accept("Adal");
   const acc = payloadOf(B.sent[B.sent.length - 1]);
   B.logic.onLine("Szepczesz do Adal: " + acc);
   A.logic.onLine("Boria szepcze do ciebie: " + acc);
-  await tick();
+  await waitFor(
+    () => A.logic.getContact("Boria").machine.state === "sparowany" &&
+      B.logic.getContact("Adal").machine.state === "sparowany",
+    "obie strony maja aktywna sesje"
+  );
   panelA.open();
   panelA.selectContact("Boria");
   return { A, B, panelA, domA };

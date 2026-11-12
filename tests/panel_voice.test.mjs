@@ -244,13 +244,16 @@ test("W5.3: Wyślij z podglądu — komenda na drut, dymek z replay data-vos-cod
   // odbiorca: dymek z replay, klik gra (konwencja panel.test.mjs: onEvent
   // jest puste, wiec po onLine recznie pchamy zdarzenie do panelu)
   B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(A.sent[A.sent.length - 1]));
-  await tick();
+  await waitFor(
+    () => B.logic.getContact("Adal").history.some((e) => e.dir === "in" && e.voice),
+    "glosowka zostala przetworzona przez odbiorce"
+  );
   B.panel.handleEvent("history", { name: "Adal" });
   const repB = $(B.panel._root, ".vos-replay");
   assert.ok(repB);
   repB.click();
-  await tick();
   // autoplay odtwarza odebraną głosówkę (1.), klik replay = drugie odtworzenie
+  await waitFor(() => ctx.audioB.played.length === 2, "autoplay i replay zakonczyly odtwarzanie");
   assert.equal(ctx.audioB.played.length, 2, "autoplay + replay u odbiorcy gra");
   assert.equal(ctx.audioB.played[1].kind, "pcm");
 });
