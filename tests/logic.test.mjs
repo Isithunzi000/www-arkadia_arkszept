@@ -120,6 +120,10 @@ test("szept zaszyfrowany A->B: odbiorca deszyfruje, nadawca dostaje echo", async
     const v = await deliver(cmd, B.logic, "Adal", "Adal szepcze do ciebie: <P>");
     assert.equal(v.action, "mask", "szyfrogram znika u odbiorcy");
   }
+  await waitFor(
+    () => B.logic.getContact("Adal").history.some((e) => e.dir === "in" && e.text === "tajny tekst testowy"),
+    "odszyfrowana wiadomosc w historii B"
+  );
   const entryB = B.logic.getContact("Adal").history.filter((e) => e.dir === "in").pop();
   assert.equal(entryB.text, "tajny tekst testowy", "deszyfrowana tresc 1:1");
   assert.ok(B.printed.some((t) => t.includes("Adal")), "notka odbioru");

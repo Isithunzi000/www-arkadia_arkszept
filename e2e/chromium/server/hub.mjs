@@ -134,6 +134,20 @@ export function startHub({ host, port, mirror, cert, key, tap }) {
     const command = text.replace(/\r?\n$/, "");
     if (!command) return;
     appendCommand(tap, session.name, command);
+    const character = command.match(/^hubctl\s+char\s+(\S+)$/i);
+    if (character) {
+      const target = resolveTarget(character[1]);
+      const occupied = target && findWs(target);
+      if (!target || (occupied && occupied !== ws)) {
+        comm(ws, "hubctl: odrzucono\n");
+        return;
+      }
+      session.name = target;
+      sendGmcp(ws, "char.info", { name: target, wizard: false });
+      broadcastRoster();
+      comm(ws, "Ok.\n");
+      return;
+    }
     const control = command.match(/^hubctl\s+flag\s+(\S+)\s+(\S+)\s+(on|off)$/i);
     if (control) {
       const target = resolveTarget(control[1]);
