@@ -21,6 +21,7 @@ export default defineConfig({
   reporter: [
     ["list"],
     ["json", { outputFile: path.join(WORK, "playwright-report.json") }],
+    [path.join(HERE, "reporters", "tap-reporter.mjs")],
   ],
   use: {
     actionTimeout: 15000,
