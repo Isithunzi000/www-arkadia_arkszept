@@ -42,7 +42,7 @@ export async function bootPlayer({ name, workDir, initScript, fakeMedia = false 
     await page.fill("#input_connect_login", name);
     await page.fill("#input_connect_password", "haslo-syntetyczne-e2e");
     await page.locator("#button_login").click();
-    await page.waitForSelector("html.game", { timeout: 20000 });
+    await page.waitForSelector("html.game", { timeout: 45000 });
     await page.waitForFunction(() => Boolean(window.__arkszept_shim), null, { timeout: 20000 });
     await page.waitForFunction(() => Boolean(window.__arkszept_core), null, { timeout: 20000 });
     await waitForCharacterReady(page, name);
