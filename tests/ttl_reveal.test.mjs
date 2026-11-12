@@ -92,9 +92,13 @@ async function makePaired(optsA = {}, optsB = {}) {
 
 async function deliverLast(A, B) {
   const wire = payloadOf(A.sent[A.sent.length - 1]);
+  const historyBefore = B.logic.getContact("Adal").history.length;
   const v = B.logic.onLine("Adal szepcze do ciebie: " + wire);
   assert.equal(v.action, "mask");
-  await tick();
+  await waitFor(
+    () => B.logic.getContact("Adal").history.length > historyBefore,
+    "wiadomosc zostala dodana do historii B"
+  );
   return wire;
 }
 
@@ -207,7 +211,10 @@ test("W7.1: obraz TTL — revealTimed odsłania, sweep po wygaśnięciu zabiera 
   A.logic.onLine("Szepczesz do Boria: " + wire);
   assert.equal((await p).ok, true);
   B.logic.onLine("Adal szepcze do ciebie: " + wire);
-  await tick();
+  await waitFor(
+    () => B.logic.getContact("Adal").history.some((x) => x.image),
+    "wpis obrazu u B"
+  );
 
   const e = B.logic.getContact("Adal").history.filter((x) => x.image).pop();
   assert.ok(e, "wpis obrazu u B");

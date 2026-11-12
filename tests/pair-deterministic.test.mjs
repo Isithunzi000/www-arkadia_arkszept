@@ -11,6 +11,7 @@ function makeLogic(charName, opts) {
   const sent = [];
   const printed = [];
   const timers = [];
+  const statuses = [];
   const logicRef = { current: null };
   const logic = createArkszeptLogic({
     sendCommand: async (cmd) => {
@@ -28,11 +29,13 @@ function makeLogic(charName, opts) {
     clearTimeoutFn: (t) => { if (t) t.dead = true; },
     randomBytes: (n) => globalThis.crypto.getRandomValues(new Uint8Array(n)),
     cryptoSubtle: globalThis.crypto.subtle,
-    onEvent: () => {},
+    onEvent: (name, payload) => {
+      if (name === "status") statuses.push(payload);
+    },
   });
   logicRef.current = logic;
   logic.init();
-  return { logic, storage, sent, printed, timers, logicRef };
+  return { logic, storage, sent, printed, timers, statuses, logicRef };
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
@@ -84,7 +87,34 @@ test("oferta: błąd gry w trakcie await cofa oczekiwanie i nie pokazuje sukcesu
   assert.equal(machine.pendingCount, 0);
   const history = A.logic.getContact("Boria").history;
   assert.ok(!history.some((e) => e.text && e.text.includes("Wysłano ofertę parowania")));
-  assert.ok(history.some((e) => e.text && e.text.includes("Oferta parowania nie dotarła do Boria")));
+  assert.ok(history.some((e) => e.text && e.text.includes("Nie wysłano oferty parowania do Boria")));
+});
+
+test("oferta: późny błąd gry usuwa optymistyczny sukces i cofa oczekiwanie", async () => {
+  const A = makeLogic("adal");
+  await tick();
+  await A.logic.addContact("Boria", "borii", "borii");
+  const result = await A.logic.pair("Boria");
+  assert.equal(result.ok, true);
+  const contact = A.logic.getContact("Boria");
+  assert.equal(contact.machine.state, "oczekuje");
+  assert.ok(contact.history.some((e) => e.text === "Wysłano ofertę parowania dla Boria"));
+
+  assert.equal(A.logic.onLine("Szepnij komu co?").action, "mask");
+  assert.equal(contact.machine.state, "niesparowany");
+  assert.equal(contact.machine.pendingCount, 0);
+  assert.ok(!contact.history.some((e) => e.text && e.text.includes("Wysłano ofertę parowania")));
+  assert.ok(contact.history.some((e) =>
+    e.text === "Nie wysłano oferty parowania do Boria — spróbuj ponownie"
+  ));
+  assert.equal(A.statuses.at(-1).text, "Nie wysłano oferty parowania do Boria — spróbuj ponownie");
+
+  const repeated = await A.logic.pair("Boria");
+  assert.equal(repeated.ok, true);
+  assert.equal(contact.machine.state, "oczekuje");
+  assert.equal(contact.history.filter((e) =>
+    e.text === "Wysłano ofertę parowania dla Boria"
+  ).length, 1);
 });
 
 test("akceptacja: wpis o sparowaniu powstaje po transporcie, bez oczekiwania na echo", async () => {

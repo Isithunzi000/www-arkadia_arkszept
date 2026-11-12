@@ -1070,23 +1070,25 @@ export function createArkszeptLogic(deps) {
     // brak celu na lokacji). Rollback maszyny (symetria rxReject) — inaczej
     // kontakt wisialby w "oczekuje" po ofercie, ktora w ogole nie wyszla.
     // Echo "AAA" wyrejestrowane — serwer ramki nie przyjal, timeout echa
-    // nie wolno nadpisac statusu bledu. Flaga pilnuje pair() po await.
+    // nie wolno nadpisac statusu bledu. Referencja operacji pilnuje pair()
+    // po await. Pozny blad usuwa tez wczesniejszy optymistyczny wpis sukcesu.
     if (ctrl === "pair-offer") {
       const c = contacts.get(contactName);
+      const text = "Nie wysłano oferty parowania do " + contactName + " — spróbuj ponownie";
       if (c) {
         c.machine.clickPairFailed();
+        if (sentRef.successEntry) removeEntry(c, sentRef.successEntry);
         appendHistory(c, {
           ts: now(),
           dir: "info",
           kind: "error",
-          text: "Oferta parowania nie dotarła do " + contactName + " — spróbuj ponownie",
+          text: text,
         });
         emitHistory(contactName);
         emitPair(contactName);
       }
       controlEcho.discard(ctlKey("AAA"), controlOperationId);
-      pairCtrlSendFailed = true;
-      setStatus("Oferta parowania nie dotarła do " + contactName + " — spróbuj ponownie", "error");
+      setStatus(text, "error");
       return true;
     }
     if (ctrl === "pair-accept") {
@@ -1567,10 +1569,9 @@ export function createArkszeptLogic(deps) {
     const sentRef = { contactName: c.name, ctrl: "pair-offer", controlOperationId: controlOperationId };
     lastSentRef = sentRef;
     const r = await sendFrameLines(c, frame, "AAA", "szept", sentRef);
-    // fala rp 4.0.9/2: blad gry mogl przyjsc W trakcie await — handleSendError
-    // zrobil rollback maszyny, wpis w historii i status; tu tylko konczymy
-    if (pairCtrlSendFailed) {
-      pairCtrlSendFailed = false;
+    // Blad gry mogl przyjsc W trakcie await — handleSendError zrobil
+    // rollback maszyny, wpis w historii i status; tu tylko konczymy.
+    if (sentRef.failed) {
       return { ok: false, reason: "Błąd wysyłki w grze" };
     }
     if (!r.ok) {
@@ -1578,12 +1579,13 @@ export function createArkszeptLogic(deps) {
       setStatus("Nie wysłano: " + humanizeSealReason(r.reason), "error");
       return { ok: false, reason: r.reason };
     }
-    appendHistory(c, {
+    sentRef.successEntry = {
       ts: now(),
       dir: "info",
       kind: "info",
       text: "Wysłano ofertę parowania dla " + c.name,
-    });
+    };
+    appendHistory(c, sentRef.successEntry);
     printGame("Wysłano zaproszenie do tajemniczej rozmowy dla " + c.name);
     setStatus("Wysłano ofertę parowania dla " + c.name, "success");
     emitPair(c.name);
