@@ -49,8 +49,8 @@ const fireTimers = (timers) => {
 
 const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
 
-async function setupThree() {
-  const A = makeLogic("adal");
+async function setupThree(opts = {}) {
+  const A = makeLogic("adal", null, opts);
   const B = makeLogic("boria");
   const C = makeLogic("celia");
   await tick();
@@ -218,3 +218,77 @@ test("mcDeleteAll: wpis grupowy znika po lokalnych wynikach transportów", async
   assert.ok(!B.logic.getContact("Adal").history.some((e) => e.text === "multi do skasowania"));
   assert.ok(!C.logic.getContact("Adal").history.some((e) => e.text === "multi do skasowania"));
 });
+
+test("multicast: późny błąd ostatniej nogi koryguje zbiorczy status i widok", async () => {
+  const statuses = [];
+  const historyEvents = [];
+  const { A } = await setupThree({
+    onEvent: (name, payload) => {
+      if (name === "status") statuses.push(payload);
+      if (name === "history") historyEvents.push(payload.name);
+    },
+  });
+  const result = await A.logic.sendMulticast("Boria", "multi z poznym bledem", ["Boria", "Celia"]);
+  assert.equal(result.ok, true, "transport zakonczyl sie przed odpowiedzia gry");
+  const entry = A.logic.getContact("Boria").history.find(
+    (e) => e.dir === "out" && e.text === "multi z poznym bledem"
+  );
+  assert.equal(entry.status, "wyslano");
+  const historyBeforeError = historyEvents.length;
+
+  assert.equal(A.logic.onLine("Szepnij komu co?").action, "mask");
+  const legB = entry.recipients.find((l) => l.name === "Boria");
+  const legC = entry.recipients.find((l) => l.name === "Celia");
+  assert.equal(legB.status, "wyslano", "bledna noga nie cofa poprzedniej");
+  assert.equal(legC.status, "nie-wyslano");
+  assert.equal(entry.status, "wyslano-czesciowo");
+  assert.equal(
+    statuses.at(-1).text,
+    "Nie wysłano do Celia (zła forma albo offline)",
+    "korekta zachowuje zbiorczy komunikat per odbiorca"
+  );
+  assert.equal(
+    historyEvents.length,
+    historyBeforeError + 1,
+    "pozna korekta odswieza widok zamiast zostawiac stary stan nog"
+  );
+  assert.equal(historyEvents.at(-1), "Boria", "odswiezany jest widok hosta multicastu");
+});
+
+test("mcDeleteAll: późny błąd ostatniej nogi przywraca wpis do ręcznego ponowienia", async () => {
+  const historyEvents = [];
+  const { A } = await setupThree({
+    onEvent: (name, payload) => { if (name === "history") historyEvents.push(payload.name); },
+  });
+  await A.logic.sendMulticast("Boria", "multi z poznym bledem delete", ["Boria", "Celia"]);
+  const host = A.logic.getContact("Boria");
+  const entry = host.history.find(
+    (e) => e.dir === "out" && e.text === "multi z poznym bledem delete"
+  );
+  const originalIndex = host.history.indexOf(entry);
+  const sentBefore = A.sent.length;
+
+  await A.logic.mcDeleteAll("Boria", entry);
+  assert.equal(A.sent.length - sentBefore, 2, "obie komendy DELETE przekazano transportowi");
+  assert.equal(host.history.includes(entry), false, "test obejmuje optymistyczne usuniecie przed odpowiedzia gry");
+  const historyBeforeError = historyEvents.length;
+
+  assert.equal(A.logic.onLine("Szepnij komu co?").action, "mask");
+  assert.equal(host.history.includes(entry), true, "skorelowany blad przywraca wpis do ponowienia");
+  assert.equal(host.history.indexOf(entry), originalIndex, "wpis wraca w pierwotnym miejscu");
+  assert.equal(host.history.filter((e) => e === entry).length, 1, "korekta nie duplikuje wpisu");
+  const legB = entry.recipients.find((l) => l.name === "Boria");
+  const legC = entry.recipients.find((l) => l.name === "Celia");
+  assert.equal(legB.deleted, true, "skuteczna noga zachowuje wyslane zadanie usuniecia");
+  assert.equal(legC.deleted, false, "odrzucona noga jest ponownie dostepna do recznej proby");
+  assert.equal(historyEvents.length, historyBeforeError + 1, "przywrocenie wpisu odswieza widok");
+  assert.equal(historyEvents.at(-1), "Boria");
+
+  const retryBefore = A.sent.length;
+  await A.logic.mcDeleteAll("Boria", entry);
+  assert.equal(A.sent.length - retryBefore, 1, "reczne ponowienie obejmuje tylko odrzucona noge");
+  assert.equal(host.history.includes(entry), false, "skuteczne ponowienie domyka wpis");
+  assert.equal(legB.deleted, true);
+  assert.equal(legC.deleted, true);
+});
+

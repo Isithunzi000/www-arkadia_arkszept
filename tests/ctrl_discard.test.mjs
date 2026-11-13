@@ -46,7 +46,7 @@ test("reset: repair ustawia atrybucję błędu i identyfikator korelacji", () =>
 });
 
 test("handleSendError: gałąź del-leg kasuje wyłącznie korelację bieżącej operacji", () => {
-  const body = after('if (ctrl === "del-leg")', 450);
+  const body = after('if (ctrl === "del-leg")', 1200);
   assert.ok(body.includes("controlEcho.discard(ctlKey(msgId || \"AAA\"), controlOperationId)"),
     "gałąź del-leg bez selektywnego kasowania korelacji");
 });

@@ -1058,7 +1058,17 @@ export function createArkszeptLogic(deps) {
     if (ctrl === "del-leg") {
       // C2: blad gry przy DELETE per noga — NIE ruszamy statusu nogi
       // wysylki (noga zostaje wyslano), tylko dedykowany status;
-      // retry zostaje dostepny
+      // retry zostaje dostepny. Pozny blad cofa optymistyczne oznaczenie
+      // DELETE i przywraca wpis tylko wtedy, gdy usunela go ta operacja.
+      if (mcLeg) mcLeg.deleted = false;
+      const host = sentRef.hostName ? contacts.get(sentRef.hostName) : null;
+      if (host && entry && sentRef.entryRemovedByDelete && !host.history.includes(entry)) {
+        const originalIndex = Number.isInteger(sentRef.entryIndex) && sentRef.entryIndex >= 0
+          ? Math.min(sentRef.entryIndex, host.history.length)
+          : host.history.length;
+        host.history.splice(originalIndex, 0, entry);
+      }
+      if (host) emitHistory(host.name);
       // ramki odrzucone przez gre nie dostana echa — kasujemy oczekiwanie
       // od razu (symetria pair-offer/accept)
       controlEcho.discard(ctlKey(msgId || "AAA"), controlOperationId);
@@ -1132,23 +1142,32 @@ export function createArkszeptLogic(deps) {
       mcLeg.reason = acceptedLines > 0
         ? "wysłano częściowo: " + acceptedLines + " z " + sentRef.totalLines + " linii"
         : MC_ERROR_REASONS[errKind];
-      if (entry) mcAggregate(entry);
+      if (entry) {
+        mcAggregate(entry);
+        const mcStatus = mcFailureStatus(entry);
+        if (mcStatus) setStatus(mcStatus, "error");
+      }
     } else if (entry) {
       // Blad w trakcie pętli dotyczy linii sentLines + 1. Blad pozniejszy
       // dotyczy ostatniej linii, ktora transport zdazyl juz policzyc.
       const acceptedLines = Math.max(0, (sentRef.sentLines || 0) - (sentRef.transportComplete ? 1 : 0));
       entry.status = acceptedLines > 0 ? "wyslano-czesciowo" : "nie-wyslano";
     }
+    let viewName = contactName;
     for (const [id, p] of pendingSends) {
       if (p.entry === entry) {
         D.clearTimeoutFn(p.timer);
         pendingSends.delete(id);
+        if (p.viewName) viewName = p.viewName;
       }
     }
+    // Pozna korekta multicastu musi odswiezyc wiersz hosta. Bez tego model
+    // ma juz stan czesciowy, ale widok nadal pokazuje poprzednie nogi.
+    if (mcLeg && entry) emitHistory(viewName);
     const msg = SEND_ERROR_MSGS[errKind];
     const c = contacts.get(contactName);
     if (c && !mcLeg) appendHistory(c, { ts: now(), dir: "info", kind: "error", text: msg });
-    setStatus(msg, "error");
+    if (!mcLeg) setStatus(msg, "error");
     return true;
   }
 
@@ -1900,6 +1919,17 @@ export function createArkszeptLogic(deps) {
     else if (legs.every((l) => l.status === "wyslano")) entry.status = "wyslano";
     else if (legs.every((l) => l.status === "nie-wyslano")) entry.status = "nie-wyslano";
     else entry.status = "wyslano-czesciowo";
+  }
+
+  // Korekta po skorelowanym bledzie gry zachowuje zbiorczy wynik per
+  // odbiorca takze wtedy, gdy odpowiedz przychodzi po koncu sendMulticast.
+  function mcFailureStatus(entry) {
+    const legs = entry.recipients || [];
+    const failed = legs.filter((l) => l.status !== "wyslano" && l.status !== "pending");
+    if (failed.length === 0) return "";
+    const hasPartial = legs.some((l) => l.status === "wyslano-czesciowo");
+    return (hasPartial ? "Niepełny wynik: " : "Nie wysłano do ") +
+      failed.map((l) => l.name + " (" + humanizeSealReason(l.reason || "nie wysłano") + ")").join(", ");
   }
 
   // Jedna szyfrowana noga multicastu. Promise konczy sie po lokalnym
@@ -3425,6 +3455,7 @@ export function createArkszeptLogic(deps) {
       const sentRef = {
         contactName: rc.name, entry: entry, mcLeg: leg,
         ctrl: "del-leg", msgId: msgId, controlOperationId: controlOperationId,
+        hostName: host.name, entryIndex: host.history.indexOf(entry),
       };
       lastSentRef = sentRef;
       const result = await sendFrameLines(rc, sealed.frame, msgId, undefined, sentRef);
@@ -3437,6 +3468,7 @@ export function createArkszeptLogic(deps) {
       const completed = mcDelLegSent({
         contactName: rc.name, hostName: host.name, entry: entry, leg: leg,
       });
+      sentRef.entryRemovedByDelete = completed && !host.history.includes(entry);
       if (completed || announce) setStatus("Wysłano żądanie usunięcia do " + rc.name, "success");
       return true;
     } catch {
