@@ -117,6 +117,39 @@ test("oferta: późny błąd gry usuwa optymistyczny sukces i cofa oczekiwanie",
   ).length, 1);
 });
 
+test("oferta: późna odpowiedź o nieobecnej postaci cofa optymistyczny sukces", async () => {
+  const A = makeLogic("adal");
+  await tick();
+  await A.logic.addContact("Czarektestowy", "czarektestowego", "czarektestowemu");
+  const timerStart = A.timers.length;
+  const result = await A.logic.pair("Czarektestowy");
+  assert.equal(result.ok, true);
+  const contact = A.logic.getContact("Czarektestowy");
+  assert.equal(contact.machine.state, "oczekuje");
+  assert.ok(contact.history.some((e) => e.text === "Wysłano ofertę parowania dla Czarektestowy"));
+
+  assert.equal(A.logic.onLine("Nie widzisz takiej postaci.").action, "mask");
+  assert.equal(contact.machine.state, "niesparowany");
+  assert.equal(contact.machine.pendingCount, 0);
+  assert.ok(!contact.history.some((e) => e.text && e.text.includes("Wysłano ofertę parowania")));
+  assert.ok(contact.history.some((e) =>
+    e.text === "Nie wysłano oferty parowania do Czarektestowy — spróbuj ponownie"
+  ));
+  assert.equal(A.statuses.at(-1).text, "Nie wysłano oferty parowania do Czarektestowy — spróbuj ponownie");
+  const echoTimers = A.timers.slice(timerStart).filter((t) => t.ms === 5000);
+  assert.equal(echoTimers.length, 1, "oferta rejestruje jedna korelacje echa");
+  assert.ok(echoTimers.every((t) => t.dead), "blad zamyka korelacje tej oferty");
+
+  const sentAfterError = A.sent.length;
+  fireTimers(A.timers);
+  await tick();
+  assert.equal(A.sent.length, sentAfterError, "brak automatycznej odpowiedzi i automatycznego ponowienia");
+  const repeated = await A.logic.pair("Czarektestowy");
+  assert.equal(repeated.ok, true, "reczna proba parowania pozostaje dostepna");
+  assert.equal(A.sent.length, sentAfterError + 1);
+  assert.equal(contact.machine.state, "oczekuje");
+});
+
 test("akceptacja: wpis o sparowaniu powstaje po transporcie, bez oczekiwania na echo", async () => {
   const { B } = await makeOffered();
   const sentBefore = B.sent.length;

@@ -192,6 +192,51 @@ test("deleteRemote: wpis znika po transporcie żądania, nie po echu", async () 
     "późne techniczne echo nie zmienia wyniku");
 });
 
+test("deleteRemote: późny błąd gry przywraca wpis i pozwala go ręcznie ponowić", async () => {
+  const historyEvents = [];
+  const statuses = [];
+  const { A } = await setupThree({
+    onEvent: (name, payload) => {
+      if (name === "history") historyEvents.push(payload.name);
+      if (name === "status") statuses.push(payload);
+    },
+  });
+  await A.logic.sendText("Boria", "pojedyncze delete z poznym bledem");
+  const host = A.logic.getContact("Boria");
+  const entry = host.history.find(
+    (e) => e.dir === "out" && e.text === "pojedyncze delete z poznym bledem"
+  );
+  assert.ok(entry);
+  assert.equal(entry.status, "wyslano");
+  const originalIndex = host.history.indexOf(entry);
+  const timerStart = A.timers.length;
+  const sentBefore = A.sent.length;
+
+  assert.equal(await A.logic.deleteRemote("Boria", entry), true);
+  assert.equal(A.sent.length - sentBefore, 1, "dokladnie jedno zadanie DELETE bez automatycznego retry");
+  assert.equal(host.history.includes(entry), false, "test obejmuje optymistyczne usuniecie przed odpowiedzia gry");
+  const historyBeforeError = historyEvents.length;
+
+  assert.equal(A.logic.onLine("Szepnij komu co?").action, "mask");
+  assert.equal(host.history.includes(entry), true, "skorelowany blad przywraca wpis");
+  assert.equal(host.history.indexOf(entry), originalIndex, "wpis wraca na pierwotna pozycje");
+  assert.equal(host.history.filter((e) => e === entry).length, 1, "korekta nie duplikuje wpisu");
+  assert.equal(entry.status, "wyslano", "blad usuwania nie zmienia wyniku wyslania wiadomosci");
+  assert.equal(statuses.at(-1).text, "Nie wysłano usunięcia do Boria");
+  assert.equal(historyEvents.length, historyBeforeError + 1, "przywrocenie wpisu odswieza widok");
+  assert.equal(historyEvents.at(-1), "Boria");
+  const echoTimers = A.timers.slice(timerStart).filter((t) => t.ms === 5000);
+  assert.equal(echoTimers.length, 1, "DELETE rejestruje jedna korelacje echa");
+  assert.ok(echoTimers.every((t) => t.dead), "blad zamyka tylko korelacje tej operacji");
+
+  const afterError = A.sent.length;
+  await tick();
+  assert.equal(A.sent.length, afterError, "brak automatycznego ponowienia DELETE");
+  await A.logic.deleteRemote("Boria", entry);
+  assert.equal(A.sent.length - afterError, 1, "reczne ponowienie wysyla dokladnie jedno DELETE");
+  assert.equal(host.history.includes(entry), false, "skuteczne ponowienie ponownie usuwa wpis");
+});
+
 test("mcDeleteAll: wpis grupowy znika po lokalnych wynikach transportów", async () => {
   const { A, B, C } = await setupThree();
   const sentBefore = A.sent.length;

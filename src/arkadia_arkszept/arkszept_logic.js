@@ -1121,6 +1121,18 @@ export function createArkszeptLogic(deps) {
       return true;
     }
     if (ctrl && CTRL_ERROR_MSGS[ctrl]) {
+      if (ctrl === "del") {
+        // Pozny blad cofa wylacznie optymistyczne usuniecie tej operacji.
+        // Status wyslanej wiadomosci zostaje bez zmian; retry jest reczne.
+        const c = contacts.get(contactName);
+        if (c && entry && sentRef.entryRemovedByDelete && !c.history.includes(entry)) {
+          const originalIndex = Number.isInteger(sentRef.entryIndex) && sentRef.entryIndex >= 0
+            ? Math.min(sentRef.entryIndex, c.history.length)
+            : c.history.length;
+          c.history.splice(originalIndex, 0, entry);
+        }
+        if (c) emitHistory(c.name);
+      }
       // ramki odrzucone przez gre nie dostana echa — kasujemy oczekiwanie
       // od razu. Klucz "AAA" dla ramek pozasesyjnych (pair-reject/reset),
       // msgId dla szyfrowanych (wipe/unpair/react — unikalny z licznika
@@ -1281,7 +1293,7 @@ export function createArkszeptLogic(deps) {
   const ERR_TELEPATHY_RE = /^Slucham\?$/;
   const ERR_TELEPATHY_OFFLINE_RE = /^Wydaje sie, ze nikt cie nie uslyszal\.$/;
   const ERR_TELEPATHY_INACTIVE_RE = /^Pomysl sobie \[co\] \?$/;
-  const ERR_WHISPER_RE = /^Szepnij komu co\?$/;
+  const ERR_WHISPER_RE = /^(?:Szepnij komu co\?|Nie widzisz takiej postaci\.)$/;
 
   // onLine: surowa linia (po strip ANSI, z shim-a) -> werdykt dla shim-a.
   // Shim pyta o KAZDA linie; logika odpowiada pass/mask/replace.
@@ -3413,6 +3425,7 @@ export function createArkszeptLogic(deps) {
       const sentRef = {
         contactName: c.name, entry: entry, ctrl: "del", msgId: msgId,
         controlOperationId: controlOperationId,
+        entryIndex: c.history.indexOf(entry),
       };
       lastSentRef = sentRef;
       const result = await sendFrameLines(c, sealed.frame, msgId, undefined, sentRef);
@@ -3423,6 +3436,7 @@ export function createArkszeptLogic(deps) {
         return false;
       }
       removeEntry(c, entry);
+      sentRef.entryRemovedByDelete = !c.history.includes(entry);
       setStatus("Wysłano żądanie usunięcia do " + c.name, "success");
       return true;
     } catch {
