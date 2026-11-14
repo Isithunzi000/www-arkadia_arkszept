@@ -130,3 +130,5 @@ Ponowne uruchomienie po przerwaniu najpierw odczytuje procesy, logi i znaczniki.
 Po części syntetycznej następuje kontrola na żywo: P01, T01, V01, I01, R05, K01 i L02. Zalecany jest rzeczywisty Dargoth 4.1.1 jako klient pomocniczy przynajmniej dla parowania, tekstu, głosu i obrazu.
 
 Dopiero po dwóch zapisanych wynikach wolno zmienić manifest na 1.6.0, zbudować oficjalny ZIP, utworzyć tag i GitHub Release. Marketplace pozostaje wyłączony bez osobnego polecenia. Po wydaniu dokumenty robocze są usuwane zgodnie z planem głównym, a wyniki pozostają w opisie wydania lub trwałej dokumentacji.
+
+W bieżącej sesji użytkownik wydał bezpośrednie polecenie wykonania GitHub Release 1.6.0 przed kontrolą na żywo. Część syntetyczna ma zapisane 28/28, RC 0 i zweryfikowaną paczkę 1.6.0; kontrola na żywo nadal ma status OCZEKUJE i nie jest zastępowana wynikiem syntetycznym.

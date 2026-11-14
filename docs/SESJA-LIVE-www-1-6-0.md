@@ -14,8 +14,8 @@ Warunek wstępny: syntetyczny zestaw Playwright ma zapisane 28/28, a testowany H
 
 | Pole | Wartość |
 |---|---|
-| Testowany HEAD: | `febc7c038c4573582e493e1808e5b838774a5445` |
-| SHA-256 paczki: | `049f3990ecf41f3bee3565ce3477842f14d5f4e5946fd3012a1c7c0c9ca140a0` |
+| Testowany HEAD: | `0cd800a8b3387fb6488cb904b9985378940a74c7` |
+| SHA-256 paczki: | `434d7f107adbfa7ebad9b52859e9d12b308605714979067cf9303184fd97655a` |
 | Chromium: | `Chromium 151.0.7922.108 built on Debian GNU/Linux 12 (bookworm)` |
 | Dargoth: | 4.1.1 / potwierdzenie OCZEKUJE |
 | Data: | OCZEKUJE |
@@ -74,3 +74,5 @@ Zaobserwowane różnice względem Dargoth 4.1.1:
 `OCZEKUJE`
 
 **Przed zapisaniem wyniku wszystkich siedmiu kontroli nie wolno wydać wersji 1.6.0.** Syntetyczny wynik 28/28 nie zastępuje kontroli na zywo. Po zaliczeniu obu części wolno przygotować manifest 1.6.0 i GitHub Release; publikacja marketplace wymaga osobnego polecenia.
+
+W bieżącej sesji użytkownik wydał bezpośrednie polecenie wykonania GitHub Release 1.6.0 przed tą kontrolą. Jest to decyzja o wydaniu, a nie dowód wykonania kontroli: status pozostaje OCZEKUJE, wszystkie siedem wyników pozostaje niewykonanych, a pola HEAD i SHA-256 jedynie wskazują paczkę wydania.

@@ -1,6 +1,6 @@
 # Raport syntetycznej sesji parytetu ArkSzept WWW 1.6.0
 
-Status: **ZALICZONA — 28/28 w jednym pełnym przebiegu; wydanie nadal oczekuje na kontrolę na żywo**
+Status: **ZALICZONA — 28/28 w jednym pełnym przebiegu; kontrola na żywo pozostaje niewykonana**
 Zakres: jeden projekt Chromium w Playwright, prawdziwe rozszerzenie MV3 i oficjalny klient WWW z lokalnym symulatorem gry  
 Plan wykonania: `docs/PLAN-CHROMIUM-www-1-6-0.md`
 
@@ -8,9 +8,9 @@ Plan wykonania: `docs/PLAN-CHROMIUM-www-1-6-0.md`
 
 | Pole | Wartość |
 |---|---|
-| Testowany HEAD: | `febc7c038c4573582e493e1808e5b838774a5445` |
-| SHA-256 paczki: | `049f3990ecf41f3bee3565ce3477842f14d5f4e5946fd3012a1c7c0c9ca140a0` |
-| Wersja manifestu: | `1.5.18`, kandydat do 1.6.0 |
+| Testowany HEAD: | `0cd800a8b3387fb6488cb904b9985378940a74c7` |
+| SHA-256 paczki: | `434d7f107adbfa7ebad9b52859e9d12b308605714979067cf9303184fd97655a` |
+| Wersja manifestu: | `1.6.0` |
 | Node: | `v24.22.2` |
 | Playwright: | `@playwright/test 1.65.0` |
 | Chromium: | `Chromium 151.0.7922.108 built on Debian GNU/Linux 12 (bookworm)` |
@@ -19,7 +19,7 @@ Plan wykonania: `docs/PLAN-CHROMIUM-www-1-6-0.md`
 | Klient — kompletność: | 105 plików, 13 645 300 B |
 | Klient — SHA-256 manifestu: | `7637b6c0667d989373a99aede98aa73eadd4c630f4b6ca6e3f0409291fad76b6` |
 | Hub: | `127.0.0.1:443`, bez kontaktu z produkcyjnym serwerem gry |
-| Data pełnego przebiegu: | `2026-11-12T14:06:58+01:00` |
+| Data pełnego przebiegu: | `2026-11-14T22:02:04+01:00` |
 | Końcowe RC: | `0` |
 | Łączny wynik: | **28/28 ZALICZONYCH** |
 
@@ -266,16 +266,16 @@ Kolumna „Komendy TAP” zawiera rzeczywiste wyniki TAP. „Łącznie” obejmu
 
 | Kontrola | Wynik |
 |---|---|
-| Pełny zestaw Node 24 z końcowym RC | ZALICZONY: 1225 testów, 1224 zaliczone, 0 błędów, 1 pominięty, RC 0 |
+| Pełny zestaw Node 24 z końcowym RC | ZALICZONY: 1230 testów, 1229 zaliczonych, 0 błędów, 1 pominięty, RC 0 |
 | Pełny zestaw Playwright 28/28 z końcowym RC | ZALICZONY: 28/28, jeden przebieg, RC 0 |
-| Build i dwa deterministyczne ZIP-y | ZALICZONE: `scripts/build.js`, RC 0; dwa ZIP-y bajtowo identyczne, SHA-256 `049f3990ecf41f3bee3565ce3477842f14d5f4e5946fd3012a1c7c0c9ca140a0` |
-| Walidacja zawartości paczki i manifestu | ZALICZONA: 24 wpisy ZIP, manifest 1.5.18, zawartość zgodna bajtowo ze źródłami |
+| Build i dwa deterministyczne ZIP-y | ZALICZONE: `scripts/build.js`, RC 0; dwa ZIP-y bajtowo identyczne, SHA-256 `434d7f107adbfa7ebad9b52859e9d12b308605714979067cf9303184fd97655a` |
+| Walidacja zawartości paczki i manifestu | ZALICZONA: 24 wpisy ZIP, manifest 1.6.0, zawartość zgodna bajtowo ze źródłami |
 | Zero komend zwrotnych przy odbiorze | ZALICZONE we wszystkich scenariuszach odbioru; brak automatycznych odpowiedzi i ponowień |
 | Zero komunikatów o dostarczeniu lub przeczytaniu | ZALICZONE: brak komunikatów o dostarczeniu lub przeczytaniu w pakiecie |
-| Higiena repo i zgodność zdalnego drzewa | ZALICZONA dla testowanego HEAD `febc7c038c4573582e493e1808e5b838774a5445`; 244 pliki kodu, testów, skryptów i dokumentów bez niezgodności |
-| Zielone wymagane CI na testowanym HEAD | ZALICZONE: Tests run `43222369430`, HEAD `febc7c038c4573582e493e1808e5b838774a5445` |
-| Osobna kontrola na żywo | OCZEKUJE — wydanie 1.6.0 pozostaje zablokowane |
+| Higiena repo i zgodność zdalnego drzewa | ZALICZONA dla testowanego HEAD `0cd800a8b3387fb6488cb904b9985378940a74c7`; 294 pliki kodu, testów, skryptów i dokumentów bez niezgodności w bazowym drzewie |
+| Zielone wymagane CI na testowanym HEAD | ZALICZONE: Tests run `43373546454`, HEAD `0cd800a8b3387fb6488cb904b9985378940a74c7` |
+| Osobna kontrola na żywo | OCZEKUJE — żadna z siedmiu kontroli nie została wykonana |
 
 ## 5. Decyzja
 
-**Wydanie 1.6.0 jest zablokowane.** Dokument może wskazać zaliczenie części syntetycznej dopiero po wpisaniu rzeczywistych wyników wszystkich 28 scenariuszy, identyfikacji paczki i końcowego RC. Nawet po 28/28 wydanie pozostaje zablokowane do zapisania wyniku krótkiej kontroli na żywo.
+**Część syntetyczna jest zaliczona: 28/28, RC 0, na paczce 1.6.0 o wskazanym SHA-256.** Kontrola na żywo pozostaje niewykonana i żadna z jej siedmiu pozycji nie jest traktowana jako zaliczona. W bieżącej sesji użytkownik wydał bezpośrednie polecenie wykonania GitHub Release 1.6.0 mimo tego braku. Wydanie obejmuje wyłącznie repozytorium GitHub, bez marketplace i innych publikacji zewnętrznych.
