@@ -23,6 +23,7 @@ export const IMAGE_SOURCE_MAX_DIM = 16384;
 export const IMAGE_SOURCE_MAX_PIXELS = 16 * 1024 * 1024;
 export const IMAGE_SOURCE_MAX_RGBA_BYTES = IMAGE_SOURCE_MAX_PIXELS * 4;
 export const IOS_RUNG_TIMEOUT_MS = 30000;
+export const IOS_DECODE_TIMEOUT_MS = 15000;
 
 // Ramka MSG i tag GCM sa liczone dokladnie raz przez estimateInnerLines.
 // inner IMAGE zawiera 8 B stalego naglowka, opcjonalne 4 B TTL, podpis i obraz.

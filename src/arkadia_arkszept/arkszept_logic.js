@@ -74,6 +74,7 @@ import {
   IMAGE_FORMAT_WEBP,
   IMAGE_MAX_LINES,
   IOS_COOLDOWN_LS_KEY,
+  IOS_DECODE_TIMEOUT_MS,
   IOS_PRESETS,
   IOS_RUNG_TIMEOUT_MS,
   cooldownRemaining,
@@ -3140,7 +3141,7 @@ export function createArkszeptLogic(deps) {
       decoded = iosPreview.decoded;
     } else {
       try {
-        decoded = await iosAdapter().decodeImage(bytes);
+        decoded = await withIosTimeout(iosAdapter().decodeImage(bytes), IOS_DECODE_TIMEOUT_MS);
         validateDecodedImage(decoded);
       } catch (err) {
         if (!current()) return { ok: false, reason: "przerwane" };
