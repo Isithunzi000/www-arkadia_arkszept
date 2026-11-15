@@ -368,7 +368,7 @@ test("5.12: Anuluj i nowy obraz uzywaja wlasnych adresow", async () => {
   assert.equal(ctx.domA.window.__blobRevoked.includes(secondUrl), false);
 });
 
-test("5.12: nowy pick zwalnia poprzedni adres przed dekodowaniem", async () => {
+test("5.12: nowy pick zachowuje poprzedni adres do publikacji finalu", async () => {
   let releaseDecode;
   const decodeGate = new Promise((resolve) => { releaseDecode = resolve; });
   const ctx = await setupPaired({ ios: makeFakeIos({ decodeGate }) });
@@ -386,8 +386,9 @@ test("5.12: nowy pick zwalnia poprzedni adres przed dekodowaniem", async () => {
   const pending = ctx.A.logic.imageProcessFile("Boria", new Uint8Array([4, 5, 6]), "drugi.png");
   try {
     ctx.panelA.handleEvent("processing");
-    assert.equal($(rootA(ctx), ".img-pv"), null, "podczas oczekiwania nie ma starego obrazu");
-    assert.equal(ctx.domA.window.__blobRevoked.filter((url) => url === firstUrl).length, 1);
+    assert.equal($(rootA(ctx), ".img-pv").src, firstUrl, "stary obraz zostaje do publikacji nowego finalu");
+    assert.equal(ctx.domA.window.__blobRevoked.filter((url) => url === firstUrl).length, 0,
+      "aktywny adres nie moze byc zwolniony podczas dekodowania");
   } finally {
     releaseDecode();
     await pending;
