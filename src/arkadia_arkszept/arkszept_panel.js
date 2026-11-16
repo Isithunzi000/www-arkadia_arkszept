@@ -4101,6 +4101,7 @@ export function createArkszeptPanel(opts) {
     setRenderFocusKey(gray, "ios-gray");
     gray.type = "checkbox";
     gray.className = "img-gray";
+    gray.title = "Zapisz preferencję skali szarości dla kolejnych obrazów";
     gray.checked = logic.iosGray();
     gray.addEventListener("change", () => {
       void (async () => {

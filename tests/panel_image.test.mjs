@@ -176,6 +176,7 @@ test("W6.3: picker -> podgląd .img-preview (caption, gray A3, Wyślij/Anuluj)",
   const gray = $(rootA(ctx), ".img-gray");
   assert.ok(gray, "toggle grayscale A3");
   assert.equal(typeof gray.checked, "boolean");
+  assert.equal(gray.title, "Zapisz preferencję skali szarości dla kolejnych obrazów");
   const btns = $$(rootA(ctx), ".img-preview .pbtn");
   assert.ok(btns.some((b) => b.textContent === "Wyślij"));
   assert.ok(btns.some((b) => b.textContent === "Anuluj"));
