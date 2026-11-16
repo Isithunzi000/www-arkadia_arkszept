@@ -103,7 +103,8 @@ const POPRAWKI = [
   {id: "P5", forbidden: 'm += " ✓"', required: 'del.title = "Usuń wiadomość"'},
   {id: "P6", forbidden: '" ⏳ " + e.ttlSec + "s"', required: '"zniknie za "'},
   // P7: kasowanie per noga (dg L3604)
-  {id: "P7", forbidden: '"Usuń u " + l.name', required: '"Usuń u odbiorcy"'},
+  {id: "P7", forbidden: '"Usuń u odbiorcy"', required: '"Wyślij żądanie usunięcia"'},
+  {id: "P7b", forbidden: '"Usuwa wiadomość u Ciebie i u wszystkich odbiorców"', required: '"Wysyła żądanie usunięcia do wszystkich odbiorców i usuwa wpis lokalnie"'},
   // P8-P15: strefa parowania (dg renderBanner/renderShield L3903-3996)
   {id: "P8", forbidden: '"✓ Sparowano — porównaj kod bezpieczeństwa"', required: '"Sparowano z " + c.name + " — porównaj kod bezpieczeństwa"'},
   {id: "P9", forbidden: '"⚠ Klucze się rozminęły"', required: '"Nie można odszyfrować wiadomości — klucze obu stron się rozminęły. Kliknij „Napraw szyfrowanie” i sparuj ponownie."'},

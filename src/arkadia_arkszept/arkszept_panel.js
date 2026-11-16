@@ -2817,8 +2817,8 @@ export function createArkszeptPanel(opts) {
           del.className = "leg-del";
           del.setAttribute("data-leg", l.name);
           del.textContent = "×";
-          del.title = "Usuń u odbiorcy";
-          del.setAttribute("aria-label", "Usuń u odbiorcy");
+          del.title = "Wyślij żądanie usunięcia";
+          del.setAttribute("aria-label", "Wyślij żądanie usunięcia");
           del.addEventListener("click", (ev) => {
             ev.stopPropagation();
             void logic.mcDeleteLeg(c, e, l);
@@ -3138,7 +3138,7 @@ export function createArkszeptPanel(opts) {
           delAll.className = "pbtn danger";
           if (e.recipients) {
             delAll.textContent = "Usuń u wszystkich odbiorców";
-            delAll.title = "Usuwa wiadomość u Ciebie i u wszystkich odbiorców";
+            delAll.title = "Wysyła żądanie usunięcia do wszystkich odbiorców i usuwa wpis lokalnie";
             delAll.addEventListener("click", () => {
               delConfirmEntry = null;
               void logic.mcDeleteAll(c.name, e);

@@ -185,7 +185,7 @@ test("akceptacja: błąd gry nie cofa lokalnego rekey i wskazuje ponowne sparowa
   const history = B.logic.getContact("Adal").history;
   assert.ok(!history.some((e) => e.text && e.text.includes("Sparowano z Adal")));
   assert.ok(history.some((e) => e.text && e.text.includes(
-    "Akceptacja parowania nie dotarła do Adal — spróbuj ponownie (Sparuj)"
+    "Nie wysłano akceptacji parowania do Adal — spróbuj ponownie (Sparuj)"
   )));
 });
 

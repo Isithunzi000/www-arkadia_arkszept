@@ -1112,13 +1112,13 @@ export function createArkszeptLogic(deps) {
           ts: now(),
           dir: "info",
           kind: "error",
-          text: "Akceptacja parowania nie dotarła do " + contactName + " — spróbuj ponownie (Sparuj)",
+          text: "Nie wysłano akceptacji parowania do " + contactName + " — spróbuj ponownie (Sparuj)",
         });
         emitHistory(contactName);
       }
       controlEcho.discard(ctlKey("AAA"), controlOperationId);
       pairCtrlSendFailed = true;
-      setStatus("Akceptacja parowania nie dotarła do " + contactName + " — spróbuj ponownie (Sparuj)", "error");
+      setStatus("Nie wysłano akceptacji parowania do " + contactName + " — spróbuj ponownie (Sparuj)", "error");
       return true;
     }
     if (ctrl && CTRL_ERROR_MSGS[ctrl]) {
