@@ -14,6 +14,14 @@ import { createArkszeptPanel } from "../src/arkadia_arkszept/arkszept_panel.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
 
+async function waitFor(predicate, message) {
+  for (let i = 0; i < 250; i++) {
+    if (predicate()) return;
+    await tick();
+  }
+  assert.ok(predicate(), message);
+}
+
 function makeLogic(charName) {
   const storage = new Map();
   const sent = [];
@@ -37,10 +45,17 @@ const payloadOf = (cmd) => cmd.slice(cmd.lastIndexOf(" ") + 1);
 async function pairBoria(A, B) {
   await A.logic.pair("Boria");
   B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(A.sent[A.sent.length - 1]));
-  await tick();
+  await waitFor(
+    () => B.logic.getContact("Adal").history.some((e) => e.text === "Oferta parowania od Adal"),
+    "oferta parowania zostala przetworzona przez B"
+  );
   await B.logic.accept("Adal");
   A.logic.onLine("Boria szepcze do ciebie: " + payloadOf(B.sent[B.sent.length - 1]));
-  await tick();
+  await waitFor(
+    () => A.logic.getContact("Boria").machine.state === "sparowany" &&
+      B.logic.getContact("Adal").machine.state === "sparowany",
+    "obie strony maja aktywna sesje"
+  );
 }
 
 function makeDom() {

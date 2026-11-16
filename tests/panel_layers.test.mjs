@@ -6,7 +6,7 @@
 //     kolejnosc K6: picker NAD podgladami (dg L2258-2262)
 // B4: SAS — widok kodu bezpieczenstwa z kotwicy 4.0.2 (dg renderSasView
 //     L3195 + onShieldClick jako toggle L3855-3879); luka portu W3
-import { test } from 'node:test';
+import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -106,6 +106,12 @@ function makeDom() {
 }
 
 const $ = (root, sel) => root.querySelector(sel);
+const cleanups = new Set();
+
+afterEach(() => {
+  for (const cleanup of cleanups) cleanup();
+  cleanups.clear();
+});
 
 async function setupPaired() {
   const domA = makeDom();
@@ -154,6 +160,14 @@ async function setupPaired() {
   );
   panelA.open();
   panelA.selectContact("Boria");
+  cleanups.add(() => {
+    panelA.destroy();
+    panelB.destroy();
+    A.logic.destroy();
+    B.logic.destroy();
+    domA.window.close();
+    domB.window.close();
+  });
   return { A, B, panelA, domA };
 }
 

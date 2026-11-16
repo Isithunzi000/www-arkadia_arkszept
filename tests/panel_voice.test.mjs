@@ -53,7 +53,14 @@ function makeFakeAudio(opts = {}) {
     async playPcm(pcm, sampleRate) { this.played.push({ kind: "pcm", sampleRate }); },
     async playWebm(bytes) { this.played.push({ kind: "webm", bytes: bytes.length }); },
     async encodeOpusWebm() { throw new Error("brak opus w fake"); },
-    async decodeAudioFile() { throw new Error("fake decode: nieznany format"); },
+    async decodeAudioFile() {
+      if (!opts.fileAudio) throw new Error("fake decode: nieznany format");
+      const sr = 8000;
+      const n = Math.round((this.durationMs * sr) / 1000);
+      const pcm = new Int16Array(n);
+      for (let i = 0; i < n; i++) pcm[i] = Math.round(8000 * Math.sin((2 * Math.PI * 440 * i) / sr));
+      return { pcm, sampleRate: sr };
+    },
   };
 }
 
@@ -600,4 +607,33 @@ test("audio lifecycle: bind uzywa sciezki kliku i zamyka otwarte ustawienia", as
   assert.equal($(root, ".hist .settings"), null);
   $(root, ".mic-btn").click();
   await tick();
+});
+
+
+test("Parytet: widok ustawień zamyka sukces pliku audio, a błąd go zachowuje", async () => {
+  const options = { fileAudio: false };
+  const audio = makeFakeAudio(options);
+  const ctx = await setupPaired({ audio });
+  const root = rootA(ctx);
+  const input = $(root, ".audio-input");
+  const drive = async (name) => {
+    const file = new ctx.domA.window.File([new Uint8Array([1, 2, 3])], name, { type: "audio/wav" });
+    file.arrayBuffer = async () => new Uint8Array([1, 2, 3]).buffer;
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    input.dispatchEvent(new ctx.domA.window.Event("change", { bubbles: true }));
+    await tick();
+    await tick();
+  };
+
+  $(root, ".gear-btn").click();
+  assert.ok($(root, ".hist .settings"));
+  await drive("zly.wav");
+  assert.ok($(root, ".hist .settings"), "błąd nie może zamykać widoku ustawień");
+  assert.equal(ctx.A.logic.voicePreview(), null);
+
+  options.fileAudio = true;
+  await drive("dobry.wav");
+  assert.ok(ctx.A.logic.voicePreview());
+  assert.equal($(root, ".hist .settings"), null, "sukces publikuje podgląd w rozmowie");
+  assert.ok($(root, ".vos-preview"));
 });

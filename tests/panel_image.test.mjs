@@ -26,8 +26,10 @@ function makeFakeIos(opts = {}) {
   return {
     encodings: [],
     decoded: opts.decoded || { rgba: new Uint8Array(4 * 800 * 600), width: 800, height: 600 },
-    async decodeImage() {
-      if (opts.decodeThrows) throw new Error("fake: nieznany format");
+    async decodeImage(bytes) {
+      if (opts.decodeThrows || (opts.decodeShouldThrow && opts.decodeShouldThrow(bytes))) {
+        throw new Error("fake: nieznany format");
+      }
       if (opts.decodeGate) await opts.decodeGate;
       return this.decoded;
     },
@@ -441,4 +443,45 @@ test("audio lifecycle: close/reopen zachowuje podglad IoS", async () => {
   panelA.open();
   assert.ok(A.logic.imagePreview());
   assert.ok($(rootA(A), ".img-preview"));
+});
+
+
+test("Parytet: błędny pick nie nadpisuje źródła przywróconego obrazu", async () => {
+  const ios = makeFakeIos({ decodeShouldThrow: (bytes) => bytes[0] === 9 });
+  const ctx = await setupPaired({ ios });
+  const oldBytes = new Uint8Array([1, 2, 3]);
+  await driveImageInput(ctx, oldBytes, "stary.png", "image/png");
+  assert.equal(ctx.A.logic.imagePreview().sourceName, "stary.png");
+
+  await driveImageInput(ctx, [9, 9, 9], "bledny.png", "image/png");
+  assert.equal(ctx.A.logic.imagePreview().sourceName, "stary.png");
+
+  const original = ctx.A.logic.imageProcessFile;
+  let rescaleCall = null;
+  ctx.A.logic.imageProcessFile = async (...args) => {
+    rescaleCall = args;
+    return original(...args);
+  };
+  const gray = $(rootA(ctx), ".img-gray");
+  gray.checked = !gray.checked;
+  gray.dispatchEvent(new ctx.domA.window.Event("change", { bubbles: true }));
+  await waitFor(() => rescaleCall !== null, "przełącznik szarości nie rozpoczął przeliczenia");
+  await waitFor(() => !gray.disabled, "przeliczenie szarości nie zakończyło się");
+  assert.deepEqual(rescaleCall[1], oldBytes, "przeliczenie musi używać bajtów starego finalu");
+  assert.equal(rescaleCall[2], "stary.png");
+  assert.equal(rescaleCall[3].rescale, true);
+});
+
+test("Parytet: widok ustawień zamyka sukces obrazu, a błąd go zachowuje", async () => {
+  const ios = makeFakeIos({ decodeShouldThrow: (bytes) => bytes[0] === 9 });
+  const ctx = await setupPaired({ ios });
+  $(rootA(ctx), ".gear-btn").click();
+  assert.ok($(rootA(ctx), ".hist .settings"));
+
+  await driveImageInput(ctx, [9], "bledny.png", "image/png");
+  assert.ok($(rootA(ctx), ".hist .settings"), "błąd nie może zamykać widoku ustawień");
+
+  await driveImageInput(ctx, [1], "dobry.png", "image/png");
+  assert.equal($(rootA(ctx), ".hist .settings"), null, "sukces publikuje podgląd w rozmowie");
+  assert.ok($(rootA(ctx), ".img-preview"));
 });

@@ -2494,9 +2494,6 @@ export function createArkszeptLogic(deps) {
     const c = contacts.get(hostName);
     if (!c) return { ok: false, reason: "Brak kontaktu" };
     if (vosStarting || vosRecording || vosPreview) return { ok: false, reason: "Zajęte" };
-    // K2 (dg L7135): nagrywanie/preview VoS wzajemnie rozlaczny z
-    // podgladem IoS — otwarty podglad obrazu przerywamy bez pytania
-    if (iosPreview) imageAbort();
     if (!c.encryptOut) {
       setStatus("Wiadomości głosowe wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
       return { ok: false, reason: "szyfrowanie wyłączone" };
@@ -2555,6 +2552,8 @@ export function createArkszeptLogic(deps) {
         });
       }, capMs);
       vosRecording = { mode: mode, timer: timer, capMs: capMs };
+      // Dopiero skuteczny start zastępuje stary obraz nową operacją VoS.
+      imageAbort();
       const capSecTxt = capMs % 1000 === 0 ? String(capMs / 1000) : (capMs / 1000).toFixed(1).replace(".", ",");
       const maxTxt = mode === "multi" && !diet ? "max " + capSecTxt + " s — wielu odbiorców" : "max " + capSecTxt + " s";
       setStatus(
@@ -2621,6 +2620,7 @@ export function createArkszeptLogic(deps) {
         caption: "",
         revision: 0,
       };
+      imageAbort();
       setStatus("");
       return { ok: true };
     })();
@@ -3014,6 +3014,7 @@ export function createArkszeptLogic(deps) {
       cut: capped.cut,
       cutToMs: vosCapMs,
     };
+    imageAbort();
     emitProcessing(); // fala 1.5.10: koniec stanu -> pelny podglad
     setStatus("");
     return { ok: true };
@@ -3095,9 +3096,6 @@ export function createArkszeptLogic(deps) {
     }
     const operation = captureCharacterOperation(c);
     if (!operation) return { ok: false, reason: "przerwane" };
-    // K2 (dg L6369/6644): podglad IoS wzajemnie rozlaczny z VoS —
-    // nagrywanie/podglad glosowy przerywamy bez pytania
-    if (vosRecording || vosPreview) voiceAbort();
     const rescale = !!(opts && opts.rescale);
     const rescaleGray = rescale && opts && typeof opts.gray === "boolean"
       ? opts.gray
@@ -3292,6 +3290,8 @@ export function createArkszeptLogic(deps) {
     }
     iosSyncMirror();
     if (!current()) return { ok: false, reason: "przerwane" };
+    // Dopiero opublikowany final zastępuje stary podgląd lub nagrywanie VoS.
+    voiceAbort();
     // Przy przeliczeniu szarosci najpierw persist, dopiero potem publiczny
     // stan gotowosci; stara generacja nie wykonuje skutkow w nowszym UI.
     const graySaved = rescale ? await saveIosGray(gray) : true;

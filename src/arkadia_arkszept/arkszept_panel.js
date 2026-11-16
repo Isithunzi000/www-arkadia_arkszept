@@ -3829,12 +3829,27 @@ export function createArkszeptPanel(opts) {
     }
   }
 
+  function closeViewsForMediaPreview() {
+    ttlOpen = false;
+    settingsOpen = false;
+    sasOpen = false;
+    helpOpen = false;
+    pickerOpen = false;
+  }
+
+  async function finishVoiceFromUi(renderAfter = true) {
+    const result = await logic.finishVoice();
+    if (result && result.ok) closeViewsForMediaPreview();
+    if (!destroyed && renderAfter) renderAll();
+  }
+
   async function voiceProcessPickedFile(file, contact) {
     const generation = ++voiceFileReadGeneration;
     const bytes = await readFileForCharacter(file, contact,
       () => generation === voiceFileReadGeneration);
     if (!bytes || generation !== voiceFileReadGeneration || destroyed) return;
-    await logic.voiceProcessFile(contact.name, currentVoiceTargets(), bytes, file.name);
+    const result = await logic.voiceProcessFile(contact.name, currentVoiceTargets(), bytes, file.name);
+    if (result && result.ok) closeViewsForMediaPreview();
     if (!destroyed) renderAll();
   }
 
@@ -3843,8 +3858,11 @@ export function createArkszeptPanel(opts) {
     const bytes = await readFileForCharacter(file, contact,
       () => generation === iosFileReadGeneration);
     if (!bytes || generation !== iosFileReadGeneration || destroyed) return;
-    imgLast = { bytes, name: file.name };
-    await logic.imageProcessFile(contact.name, bytes, file.name);
+    const result = await logic.imageProcessFile(contact.name, bytes, file.name);
+    if (result && result.ok) {
+      imgLast = { bytes, name: file.name };
+      closeViewsForMediaPreview();
+    }
     if (!destroyed) renderAll();
   }
 
@@ -3853,10 +3871,7 @@ export function createArkszeptPanel(opts) {
     void logic.startVoice(c.name, currentVoiceTargets()).then((r) => {
       if (r && r.ok) {
         recStartedAt = Date.now();
-        ttlOpen = false;
-        settingsOpen = false;
-        sasOpen = false;
-        helpOpen = false;
+        closeViewsForMediaPreview();
       }
       renderAll();
     });
@@ -3866,7 +3881,7 @@ export function createArkszeptPanel(opts) {
     const c = activeContact();
     if (!c) return;
     if (logic.voiceState().recording) {
-      void logic.finishVoice().then(() => renderAll());
+      void finishVoiceFromUi();
       return;
     }
     startVoiceFromUi(c);
@@ -4510,7 +4525,7 @@ export function createArkszeptPanel(opts) {
       }
       if (logic.voicePreview && (logic.voicePreview() || logic.voiceState().recording || logic.voicePending())) {
         if (!logic.voiceState().recording && logic.voicePending()) {
-          void logic.finishVoice().then(() => { if (isOpen) renderAll(); });
+          void finishVoiceFromUi(false);
         } else {
           logic.voiceAbort();
           renderAll();
@@ -4610,7 +4625,7 @@ export function createArkszeptPanel(opts) {
     if (logic.voicePtt()) {
       if (!logic.voiceState().recording) startVoiceFromUi(c);
     } else if (logic.voiceState().recording) {
-      void logic.finishVoice().then(() => renderAll());
+      void finishVoiceFromUi();
     } else {
       startVoiceFromUi(c);
     }
@@ -4666,7 +4681,7 @@ export function createArkszeptPanel(opts) {
       (bind.shift && (ev.code === "ShiftLeft" || ev.code === "ShiftRight"))
     )) {
       if (logic.voiceState().recording || logic.voicePending()) {
-        void logic.finishVoice().then(() => renderAll());
+        void finishVoiceFromUi();
       }
     }
   }
@@ -4683,7 +4698,7 @@ export function createArkszeptPanel(opts) {
   function onWinBlur() {
     if (!isOpen) return;
     if (logic.voiceState().recording || logic.voicePending()) {
-      void logic.finishVoice().then(() => renderAll());
+      void finishVoiceFromUi();
     }
   }
   if (doc.addEventListener && doc.defaultView && doc.defaultView.addEventListener) {
@@ -5249,7 +5264,7 @@ export function createArkszeptPanel(opts) {
     // Pending start jest abortem; aktywne nagranie kończy do podglądu.
     // Podglądy VoS/IoS i praca użytkownika zostają na reopen.
     if (logic.voiceState().recording || logic.voicePending()) {
-      void logic.finishVoice().then(() => { if (isOpen) renderAll(); });
+      void finishVoiceFromUi(false);
     }
     closeTransientLayers();
     bindCapturing = false;
