@@ -24,9 +24,9 @@ Założenia nadrzędne: spójność z konwencjami nowoczesnych komunikatorów (M
 
 - **Menu ⋮** (jedno źródło prawdy o akcjach, wg stanu):
   - niesparowany: Sparuj · Pomoc
-  - sparowany: Sparuj (re-pair) · Zweryfikuj · Wyczyść rozmowę · Usuń parowanie (czerwone, na dole) · Pomoc
-  - desync: Napraw szyfrowanie · Usuń parowanie · Pomoc
-- **Akcje destrukcyjne** (Wyczyść rozmowę / Usuń parowanie): tylko w ⋮, potwierdzenie inline („Na pewno? [Tak][Nie]"), pozycja na dole menu.
+  - sparowany: Sparuj (re-pair) · Zweryfikuj · Wyczyść rozmowę · Usuń parowanie · Usuń parowanie lokalnie (czerwone, na dole) · Pomoc
+  - desync: Napraw szyfrowanie · Usuń parowanie · Usuń parowanie lokalnie · Pomoc
+- **Akcje destrukcyjne** (Wyczyść rozmowę / Usuń parowanie / Usuń parowanie lokalnie): tylko w ⋮, potwierdzenie inline („Na pewno? [Tak][Nie]"), pozycja na dole menu. Zdalne usunięcie wysyła UNPAIR; lokalne nie wysyła żadnej komendy.
 - **Banner desync**: pełna szerokość, amber, przycisk „Napraw szyfrowanie" (v1: „Reset").
 
 ## 2. Przycisk „Sparuj"
@@ -74,6 +74,14 @@ Dark-first (wszystkie klienty docelowe są ciemne):
 Typografia: font systemowy klienta; SAS = monospace; dymki: promień 12px, „ogonki" pomijamy (zbyt kosztowne w Lua-renderingu — prostokąt z zaokrągleniem wystarcza); odstępy 4/8/12/16px siatka.
 
 Kontrast tekst/tło ≥ 4.5:1 dla wszystkich par powyżej (zweryfikować przy implementacji F3).
+
+Tabela powyżej to wartości referencyjne (jedna prawda semantyczna). W
+kliencie dg wartości tokenów rozstrzyga motyw klienta: ARKSZEPT_CSS_VARS w
+index.ts mapuje `--arkszept-*` na role `--popup-*` klienta (tło, sekcje,
+tekst, akcent, sukces, niebezpieczeństwo, border). Kontrast na obu
+skorach motywu klienta pilnuje audyt E2E na żywym buildzie klienta
+(audit-4-visual.spec.ts liczy z getComputedStyle), a nie statyczna tabela.
+Paleta awatarów kontaktów: kolory danych klienta `--popup-data-*`.
 
 ## 6. Ikony — uikit (jedna prawda dla wszystkich klientów)
 

@@ -1,8 +1,16 @@
 # ArkSzept v1 — protokół szyfrowanych rozmów w Arkadii (ToS + VoS + IoS)
 
-Wersja dokumentu: 1.8 (2026-10-01)
+Wersja dokumentu: 1.9 (2026-10-31)
 Status: zacommitowany i zamrożony — repo `arkadia-dargoth-arkszept`,
-plik `docs/ARKSZEPT-v1.md`. Zmiany v1.8 (2026-10-01, fala W — VoS-6linie):
+plik `docs/ARKSZEPT-v1.md`. Zmiany v1.9 (2026-10-31, fala 4.0.19 —
+VoS „jakość z budżetu”): drabinka końcowa Opus CBR per tier
+(12k/8k/6,4k solo/duo/trio, pkt. 16.5) z twardym cap czasu z budżetu
+(8 720 / 6 320 / 5 140 ms; N ≥ 4 i solo-tele: cap v1.8 30 s/10 s);
+tor plikowy w pełnym pasmie — dekodowanie w oryginalnej próbkowaniu,
+resampling windowed-sinc do 48 kHz z FIR antyaliasingu, zniesiony
+próg ~2,6 s dla Opusa; nagrywanie z bitrate'em tieru (MediaRecorder
+audioBitsPerSecond per N). Sufit ramki VOICE bez zmian
+(VOICE_MAX_DURATION_MS = 30 000). Zmiany v1.8 (2026-10-01, fala W — VoS-6linie):
 głosówka fragmentowana do L linii szeptu per liczba odbiorców (tier
 N→L: 1→6, 2→3, 3→2, ≥4→1; reguły V1–V3 pkt. 16.3 przeliczone, nowe
 reguły V5 cap czasu multicast i V6 cooldown globalny 120 s); reassembly
@@ -30,8 +38,8 @@ Zmiany v1.2 (2026-09-19): trzy formy imienia kontaktu
 gating brakujących form, dirty guard formularzy inline, nośnik
 telepatii — pkt. 19. Zmiany v1.3 (2026-09-19): komenda telepatii
 zweryfikowana na żywej grze — `pomysl do` (nie `w myslach do`);
-znalezione echo telepatii `Myslisz do X: ...` (dostarczenie sledzone
-jak szept, fallback „wysłano" wygaszony); błędy telepatii „Wydaje
+znalezione echo telepatii `Myslisz do X: ...` (korelacja techniczna;
+aktualny kontrakt lokalnego wyniku opisuje pkt. 3.1); błędy telepatii „Wydaje
 sie, ze nikt cie nie uslyszal." i „Pomysl sobie [co] ?" w oknie 3 s;
 linia wygasniecia euforii jako status info — pkt. 19. Zmiany v1.4
 (2026-09-20): reguły nośnika telepatia — przekaz telepatyczny ma
@@ -135,6 +143,46 @@ wysyła — jest regulaminowo neutralne.
   kontaktów są w pełni niezależne per imię.
 - Szept działa tylko na danej lokacji (nie globalnie) — ograniczenie
   gry, dotyczy obu modułów.
+- Tryb „wszyscy na lokacji" (v2, fala B1): dopasowanie po imieniu/części
+  z GMCP to świadoma heurystyka — Dargoth nie rozróżnia przedmiotów,
+  zwłok ani graczy spoza drużyny (ObjectManager: player/team/rest/
+  rest-noncombat), a nietrafione cele odrzuca ścieżka błędów gry
+  (szept nie dochodzi).
+
+### 3.1. Lokalny wynik świadomej wysyłki
+
+Sukces oznacza świadomie przekazaną operację, dla której serwer nie
+zwrócił rozpoznanego błędu. Nie oznacza odbioru, odczytania ani
+obecności rozmówcy. ACK i potwierdzenia odbioru nie występują. Brak
+echa nie jest błędem i nie zmienia wyniku; echo służy wyłącznie do
+technicznej korelacji notki. Nie ma automatycznych odpowiedzi, ponowień
+ani zdarzeń transportowych w tle. Błędna ramka przychodząca kończy się
+lokalną notą, nigdy odpowiedzią na drut.
+
+Multipart ma trzy wyniki:
+
+- wszystkie linie przekazane = `wyslano`;
+- co najmniej jedna linia przekazana i co najmniej jedna nieprzekazana =
+  `wyslano-czesciowo`;
+- zero skutecznie przekazanych linii = `nie-wyslano`.
+
+Każda wykonana linia ma jedną próbę. Po błędzie wysyłka zatrzymuje się
+przed kolejną linią, bez automatycznego ponowienia; szkic pozostaje
+dostępny do świadomej, nowej operacji. Rollback dotyczy wyłącznie
+rzeczywistego lokalnego niepowodzenia i nie cofa przekazanych linii.
+
+Każda noga multicastu ma niezależny transport, szyfrowanie, wynik i TTL;
+błąd jednej nie wycofuje pozostałych. Mieszane wyniki nóg dają
+`wyslano-czesciowo`. Brak echa lub odpowiedzi odbiorcy nie zmienia
+wyniku jego nogi.
+
+TTL nadawcy startuje po pełnym, pomyślnym wysłaniu, a TTL odbiorcy po poprawnym złożeniu i odszyfrowaniu.
+Częściowa wysyłka nie startuje TTL jako pełny sukces. Wygaśnięcie jest
+lokalne, bez synchronizacji TTL i bez zgłaszania wygaśnięcia. Operacje
+WIPE_HISTORY, DELETE, REACTION i UNPAIR nie mają ACK. Zdalny skutek jest
+best-effort po odszyfrowaniu przez zgodnego odbiorcę; klient
+zmodyfikowany może go zignorować. Lokalne usunięcie parowania nie
+wysyła UNPAIR, a błąd zdalnego UNPAIR przed pełną wysyłką zachowuje klucze.
 
 ## 4. Opancerzenie
 
@@ -165,10 +213,13 @@ wysyła — jest regulaminowo neutralne.
   (deterministycznie). Dla ramek spoza sesji (PAIR_*, RESET_NOTIFY):
   `msgId = "AAA"`.
 - Reassembly: maszyna stanu (pierwszy fragment ustawia partCount,
-  duplikaty ignorowane, timeout kasuje bufor, klucz bufora =
-  nadawca+msgId) plus twardy cap 32 otwartych buforów na kontakt.
-  **Uwaga VoS (od v1.8): reassembly składa także VOICE — głosówka
-  wieloliniowa per tier (pkt. 16.1/16.3, partCount 1–6).**
+  duplikaty ignorowane, timeout kasuje bufor) plus twardy cap 32
+  otwartych buforów na kontakt. Klucz bufora = nadawca + właściciel postaci + epoka parowania + nośnik + msgId.
+  Zawinięcie msgId i ponowne użycie counterów po rekey/reset mogą
+  spowodować kolizję między epokami, dlatego epoka rozdziela bufory, a
+  jej zmiana unieważnia stare fragmenty. **Uwaga VoS (od v1.8):
+  reassembly składa także VOICE — głosówka wieloliniowa per tier
+  (pkt. 16.1/16.3, partCount 1–6).**
 
 ## 5. Ramki
 
@@ -181,6 +232,7 @@ przed base32-decode):
 | 0x02 | PAIR_ACCEPT | pub akceptującego (32B) ‖ echo (8B) ‖ **caps (1B)** | nie |
 | 0x03 | MSG | licznik (8B BE) ‖ ciphertext ‖ tag GCM (16B) | tak |
 | 0x04 | RESET_NOTIFY | pusty | nie |
+| 0x05 | PAIR_REJECT | pusty | nie |
 
 **caps** — bajt capabilities (NOWOŚĆ w ArkSzept v1; zmiana formatu
 ramek PAIR_* względem WIRE-v2, pokryta twardą cesurą):
@@ -211,11 +263,20 @@ Ramki wewnętrzne (plaintext wewnątrz MSG, pierwszy bajt):
 Uwagi projektowe:
 
 - WIPE_HISTORY i UNPAIR są wewnątrz MSG — uwierzytelnione kluczem
-  sesji. Brak ACK: „wysłano" jest lokalnym wynikiem przekazania komend
-  do transportu. EchoTracker służy wyłącznie technicznej korelacji;
-  echo ani timeout nie oznaczają skutku u rozmówcy.
-- UNPAIR nie rusza historii. Kolejność nadawcy UNPAIR: szyfruje →
-  wysyła → potem kasuje lokalne klucze (z oknem grace, pkt. 6.6).
+  sesji. Brak ACK i statusu odbiorcy; wynik jest lokalny zgodnie z
+  pkt. 3.1, a echo służy wyłącznie technicznej korelacji.
+- **Usuń parowanie** wysyła UNPAIR i nie rusza historii. Kolejność
+  nadawcy: szyfruje i zapisuje → świadomie wysyła → dopiero po pomyślnej
+  wysyłce kasuje lokalne klucze (z oknem grace, pkt. 6.6). Błąd pozostawia
+  klucze bez zmian. Osobne **Usuń parowanie lokalnie** kasuje klucze bez
+  UNPAIR i bez wysyłania komendy.
+- PAIR_REJECT (fala B6, 2026-10-07) — jawne odrzucenie oferty
+  parowania: kasuje NADAWCY jego jedyną własną oczekującą ofertę
+  (stan O wraca do N); oferta przychodząca odrzucającego
+  (skrzyżowana) zostaje nietknięta — strona HI może dalej akceptować.
+  Bez wiszącej oferty → ignorowane (guard anty-spam), nigdy odpowiedź
+  na drut. Stary klient bez parsera 0x05 upuszcza ramkę cicho przez
+  regułę „nieznany typ" (pkt. 13, przypadek 11) — decyzja świadoma.
 - RESET_NOTIFY jest jawny, bo wysyła się go właśnie wtedy, gdy kluczy
   NIE MA. Fałszywy RESET_NOTIFY może wymusić ponowne parowanie
   (griefing), ale nie złamie poufności — akceptowalne.
@@ -281,7 +342,13 @@ Licznik jest jawnie w ramce — utrata wiadomości nie rozjeżdża stron.
   per klucz (także w oknie grace); po akceptacji zapisuje.
 - Licznik nigdy się nie cofa i nie resetuje, póki żyją klucze.
   Nowe parowanie = nowe klucze = liczniki od zera.
-- Limit: implementacja odmawia wysyłki przy przepełnieniu 2^63.
+- Nadawca może użyć counterów `0..0xffffffff`. Przy
+  `nextSend = 0x100000000` kolejny seal jest blokowany przed
+  szyfrowaniem, persist i transportem z dokładnym komunikatem: „Nie wysłano. Osiągnięto limit numerów wiadomości dla tego parowania. Sparuj ponownie, aby kontynuować."
+  Świadomy rekey przez ponowne parowanie ustawia `nextSend = 0` i
+  `lastRecv = -1`; nie ma automatycznego rekey ani zawijania countera.
+- DELETE/REACTION zachowują counter uint32 (4B BE), który pokrywa cały
+  dozwolony zakres bez zmiany formatu drutu.
 
 ### 6.5. Inwariant zmiany kluczy (reguła twarda)
 
@@ -320,12 +387,13 @@ włączyć głos").
 
 Brak trzeciej ramki, brak ACK. Reguły oczekujących ofert (twarde):
 
-- Oferta żyje do zaakceptowania, odrzucenia, świadomego anulowania
-  albo usunięcia stanu kontaktu (UNPAIR/RESET_NOTIFY).
-- Na kontakt wolno mieć najwyżej jedną własną oczekującą ofertę.
-  Wysłanie kolejnej wymaga świadomego anulowania poprzedniej; nie ma
-  automatycznego anulowania ani ponowienia.
-- PAIR_ACCEPT z nieznanym echem → ignoruj.
+- Na kontakt istnieje najwyżej jedna własna oczekująca oferta; jej priv
+  jest persistowany. Ponowny „Sparuj" przy oczekującej ofercie jest
+  odrzucany przed keygen, persist i transportem. Nowa oferta wymaga
+  świadomego, lokalnego anulowania poprzedniej; anulowanie nie wysyła
+  komendy. Awaria persist przywraca stan sprzed operacji.
+- PAIR_ACCEPT z nieznanym echem → ignoruj. Spóźniona akceptacja
+  anulowanej oferty nie odtwarza jej privu ani sesji.
 - Skrzyżowane oferty rozstrzyga pierwszeństwo strony LO: przy wiszącej
   własnej ofercie przychodzącą (skrzyżowaną) ofertę wolno zaakceptować
   wyłącznie stronie HI; strona LO czeka na akceptację własnej oferty.
@@ -405,12 +473,12 @@ najwyżej jedna własna oczekująca oferta (pub, priv).
 Klucze storage (Dargoth, localStorage — prefiks `arkszept.`):
 
 - `arkszept.contacts` — lista kontaktów; rekord (v1.2):
-  `{name, genitive, dative, bearer}` — mianownik (identyfikator,
+  `{name, genitive, dative}` — mianownik (identyfikator,
   klucz snapshotu maszyny), dopełniacz (telepatia + indeks odwrotny
-  odbioru), celownik (komenda `szepnij`), nośnik (`szept`|
-  `telepatia`). Osobno per kontakt stan maszyny: pub rozmówcy, ctx,
+  odbioru) i celownik (komenda `szepnij`). Nośnik jest sesyjny i nie
+  trafia do storage. Osobno per kontakt stan maszyny: pub rozmówcy, ctx,
   klucze kierunkowe, liczniki, stan, flaga zweryfikowania, caps (1 B),
-  najwyżej jedną własną oczekującą ofertę. Bez wersji w nazwie (kontakty przetrwają bump
+  najwyżej jedna własna oczekująca oferta. Bez wersji w nazwie (kontakty przetrwają bump
   protokołu); wersjonowanie ewentualnie polem rekordu.
 - `arkszept.enter_sends` — preferencja „Enter wysyła" (UI,
   niezależna od wersji protokołu).
@@ -442,6 +510,7 @@ sparowany. Flaga `zweryfikowany` niezależna.
 |---|---|---|---|
 | PAIR_OFFER | pokaż ofertę; klik „Akceptuj" → PA(echo, caps) → P | skrzyżowana: akceptować może tylko strona HI (klik → PA z pubem własnej oferty → P); strona LO czeka | prośba o re-parowanie; klik „Akceptuj" → nowa sesja (liczniki 0, flaga kasowana, caps przepisywane, stary odbiorczy w grace); ignorowanie = stara sesja działa |
 | PAIR_ACCEPT | zignoruj (echo nieznane) | echo pasuje → licz klucze z właściwego privu → P; echo nieznane → zignoruj | jeśli re-parowanie w toku → wymień klucze, stare odbiorcze w grace; inaczej zignoruj |
+| PAIR_REJECT | zignoruj (guard anty-spam) | kasuj jedyną własną oczekującą ofertę → N | brak własnej oferty → zignoruj; inaczej kasuj jedyną własną oczekującą ofertę (re-pair), sesja nietknięta |
 | MSG | brak kluczy → UI „rozmówca ma nieaktualne klucze" + „Napraw szyfrowanie" | jak w N | deszyfruj (bieżący, potem grace); zły tag po obu próbach → UI desync + „Napraw szyfrowanie" |
 | RESET_NOTIFY | no-op | no-op (oferta wygasa) | skasuj sesję (odbiorcza w grace) → N + nota w UI |
 
@@ -458,6 +527,10 @@ Skrzyżowania „obaj naraz" — wszystkie zbieżne (jak w WIRE-v2):
 6. MSG⊗UNPAIR — grace zamyka; po oknie — ścieżka desync, zbieżna w N.
 7. MSG⊗rotacja — grace + inwariant 6.5.
 8. RESET_NOTIFY⊗RESET_NOTIFY — dwa no-opy → N.
+8a. PO⊗PAIR_REJECT — odrzucenie kasuje jedyną ofertę nadawcy (O → N);
+    oferta skrzyżowana odrzucającego zostaje do akceptacji u strony HI.
+    PR⊗PR — oba pending (dwie pojedyncze oferty) kasowane → oba w N;
+    guard-ignor tylko przy braku własnej oferty.
 9. RESET_NOTIFY⊗PAIR_OFFER — N + ewentualnie świeża oferta.
 10. Utrata fragmentów (ToS) — legalna dziura w liczniku; reguła
     `> ostatnio zaakceptowany` odrzuca replay i duplikaty.
@@ -646,7 +719,9 @@ podstawowy po porównaniu wizualnym z WebP — 2026-09-19.)
    zobaczy odbiorca), caption, liczba linii. [Wyślij] / [Anuluj].
 4. **Wyłącznie jeden odbiorca** (15.1); cooldown I2 (120 s, globalny)
    sprawdzany przed odblokowaniem „Wyślij".
-5. Zero auto-retry; status per fragment przez EchoTracker.
+5. Zero auto-retry; wynik całej operacji i zatrzymanie po błędzie linii
+   są zgodne z pkt. 3.1. Echo nie ustala wyniku, a podgląd pozostaje
+   dostępny do nowej, świadomej próby.
 
 ### 15.6. Odbiór — pipeline (normatywny)
 
@@ -732,7 +807,7 @@ codec_id:
 | 3 | Codec2 700C | 28 b / 40 ms | ~102 (odbiór i dekodowanie; nadawca poza drabinką — pkt. 16.5) |
 | 4 | (wycięty w v1.7 — legacy Opus w WebM, plugin ≤ 3.7.0) | — | — |
 | 5 | zarezerwowane (MELP — przyszłe porty cross-client) | — | — |
-| 6 | Opus SILK voip 6 kbps VBR w kontenerze diet | strumień | ~810 + narzut diet ~2 B/pakiet |
+| 6 | Opus SILK voip CBR per tier (12k/8k/6,4k N=1/2/3) w kontenerze diet | strumień | ramka 20 ms = bitrate/400 B (30/20/16 B) + narzut diet 2 B/pakiet |
 | 128+ | zarezerwowane | — | — |
 
 (Bitraty zmierzone na próbkach referencyjnych 2026-09-18/19, nie
@@ -748,9 +823,11 @@ c2enc/c2dec, Opus przez libopus `-application voip`.)
   VOICE) traktuje wielofragmentową głosówkę jako błąd protokołu z
   notką — twarda cesura bez bitu caps (precedens W7).
 - V2. **duration_ms ≤ 30 000 (solo), ≤ 10 000 (multicast, N ≥ 2).**
-  Nadawca twardo odcina nagranie (cap czasu 30 s / 10 s); odbiorca
-  odrzuca ramkę z większą wartością. Pole 2B LE mieści 65 s — sufit
-  bez zmiany ramki.
+  Nadawca twardo odcina nagranie — cap per tier diety z pkt. 16.5
+  (8 720 ms solo / 6 320 ms duo / 5 140 ms trio; N ≥ 4 i budżety bez
+  diety, np. solo-tele: 30 s solo / 10 s multicast jak v1.8);
+  odbiorca odrzuca ramkę z większą wartością. Pole 2B LE mieści
+  65 s — sufit ramki bez zmiany.
 - V3. **bitstream + caption ≤ L×2335 − 30 B** dla tieru L z V1
   (po odszyfrowaniu; nadawca gwarantuje konstrukcyjnie przez
   drabinkę 16.5).
@@ -778,7 +855,7 @@ wyszarzona, tooltip „Rozmówca ma starszą wersję pluginu bez głosu —
 sparujcie się ponownie po aktualizacji". Multicast pomija takie
 kontakty z notką w statusie.
 
-### 16.5. Drabinka auto-doboru kodeka (normatywna; hybryda Opus+Codec2, 2026-09-19)
+### 16.5. Drabinka auto-doboru kodeka (normatywna; hybryda Opus+Codec2, 2026-09-19; drabinka końcowa fala 4.0.19, 2026-10-31)
 
 Nośna ma budżet per tier (od v1.8), więc to kodek dopasowuje się
 do nagrania. Po nagraniu i trimie ciszy (16.6) plugin wybiera
@@ -789,37 +866,59 @@ kodeka:
 budżet(L) = L×2335 − 30          (pkt. 16.1)
 budżet_audio = budżet(L) − caption_len
 mieści_się(kodek) ⟺ ceil(duration_ms / frame_ms) · bytes_per_frame ≤ budżet_audio
-  (dla Opus: rozmiar faktycznego kontenera z nagrania ≤ budżet_audio;
-   diet liczony przed WebM — ten sam strumień, mniejszy narzut)
+  (dla Opus-diet: 2 + ramki·(bitrate/400 + 2) ≤ budżet_audio — CBR daje
+   deterministyczny rozmiar, dieta liczy się dla każdej długości)
 
-progi przy caption_len = 0, L = 1 (zaokrąglone w dół do 0,1 s):
-  ≤ 2,5 s  → Opus 6k voip    (jakość: komunikatorowa — najlepsza;
-            kontener diet przy caps bit5 = 1, inaczej WebM)
-  ≤ 5,7 s  → Codec2 3200     (jakość: dobra radiowa)
-  ≤ 7,6 s  → Codec2 2400     (jakość: radiowa)
-  ≤ 10,0 s → Codec2 1300     (jakość: radiowa taktyczna)
-  > 10 s   → niemożliwe w tierze L = 1 (wyższe tiery poniżej)
+Opus-diet (codec 6) — CBR per tier, ramka 20 ms = bitrate/400 B:
+  N = 1 → 12 000 bps (30 B/ramkę)
+  N = 2 →  8 000 bps (20 B/ramkę)
+  N = 3 →  6 400 bps (16 B/ramek)
+  N ≥ 4 → brak diety — fizyka budżetu (podłoga 5 s nie wchodzi
+          do 2 305 B); sam Codec2
+cap_ms(N) = 20 · floor((budżet − caption_len − 2) / (bitrate/400 + 2))
+  z podłogą 5 000 ms — poniżej dieta odpada (null → Codec2).
+  Przy caption pustym: solo 8 720 ms (436 ramek, 13 954 B ≤ 13 978 B),
+  duo 6 320 ms (316 ramek, 6 954 B ≤ 6 975 B), trio 5 140 ms
+  (257 ramek, 4 628 B ≤ 4 640 B).
 
 tiery (N = liczba odbiorców, twardy floor — pkt. 16.3 V1):
-  N = 1 → L = 6, budżet 13 980 B, cap czasu 30 s
-  N = 2 → L = 3, budżet  6 975 B, cap czasu 10 s (V5)
-  N = 3 → L = 2, budżet  4 640 B, cap czasu 10 s (V5)
-  N ≥ 4 → L = 1, budżet  2 305 B, cap czasu 10 s (V5)
+  N = 1 → L = 6, budżet 13 980 B, cap czasu 8 720 ms (Opus 12k CBR)
+  N = 2 → L = 3, budżet  6 975 B, cap czasu 6 320 ms (Opus 8k CBR)
+  N = 3 → L = 2, budżet  4 640 B, cap czasu 5 140 ms (Opus 6,4k CBR)
+  N ≥ 4 → L = 1, budżet  2 305 B, cap czasu 10 000 ms (V5; Codec2,
+          drabinka jak w v1.8)
 
-  zasada: multicast (N ≥ 2) nigdy nie skipuje z powodu budżetu —
-  10 s w najgorszym tierze (L = 1, 1300C ≈ 1760 B ≤ 2305 B) mieści
-  się zawsze; skip zostaje wyłącznie dla peerów bez caps bit0, jak
-  dotychczas (16.4). Przy ~10 s: N = 1 → Opus, N = 2/3 → Codec2
-  3200, N ≥ 4 → jak w v1.7.
+  zasada multicastu bez zmian: 10 s w najgorszym tierze (L = 1,
+  1300C ≈ 1760 B ≤ 2305 B) mieści się zawsze; skip zostaje wyłącznie
+  dla peerów bez caps bit0 (16.4).
 
-wyjątek: kontakt z caps bit5 = 0 (nie dekoduje diet) → szczebel Opus
-  pomijany, drabinka zaczyna się od Codec2 3200 (góra 16.9); przy
-  multicaście drabinka liczona per odbiorca (16.6 pkt 6, decyzja 26).
-  W v1.7 brak interopu wstecznego: peer bez bit5 (plugin ≤ 3.6.0)
-  od nadawcy 3.8.0+ dostaje po prostu wariant Codec2 — parowanie
-  działa (parser ramki PAIR bierze caps surawo), głosówki nie.
+wyjątki bez diety (cap i drabinka jak v1.8 — Codec2):
+  - N ≥ 4 (budżet 2 305 B — dieta fizycznie nie wchodzi),
+  - solo-telepatia: budżet 2 linie = 4 640 B — nawet 5 s @12k
+    (= 9 602 B) nie wchodzi; schody Codec2 3200/2400/1300 zostają.
+wyjątek per odbiorca: kontakt z caps bit5 = 0 (nie dekoduje diet) →
+  szczebel Opus pomijany, drabinka zaczyna się od Codec2 3200 (góra
+  16.9); przy multicaście drabinka liczona per odbiorca
+  (16.6 pkt 6, decyzja 26). Zero interopu wstecznego: peer bez bit5
+  dostaje wariant Codec2 — parowanie działa, głosówki nie.
 ```
 
+- **Jakość z budżetu (4.0.19)**: plik dekodowany jest w ORYGINALNEJ
+  próbkowaniu (`decodeAudioFile` nie resampluje); ścieżka Opus
+  resampluje windowed-sinc do 48 kHz (FIR Blackman, cutoff 90 %
+  Nyquista strony wejścia, antyaliasing w obie strony — zero-stuff
+  z ≤ 4.0.18 zostawiał obrazy widma przy wielokrotnościach 8 kHz)
+  i enkoduje CBR z bitrate'u tieru — pełne pasmo w diecie. Ścieżka
+  Codec2 resampluje do 8 kHz tym samym filtrem. Nagrywanie:
+  MediaRecorder z `audioBitsPerSecond` = bitrate tieru. Przed
+  4.0.19: sztywne 6 kbps na nagrywaniu, resample do 8 kHz przed
+  Opusem i próg ~2,6 s odcinający dłuższe pliki od Opusa — pełne
+  pasmo było niedostępne i pliki > 2,6 s spadały na Codec2.
+- **Opus na szczycie zawsze, gdy wchodzi do budżetu** (4.0.19):
+  CBR daje deterministyczny rozmiar ramki, więc próg 2,5–2,7 s
+  z <= 4.0.18 (VBR ~6 kbps) znika — dieta liczy się dla każdej
+  długości do cap_ms z budżetu. VBR 6 kbps zostaje na wektorze
+  złotym enkodera (kompatybilność toolchainu, pkt. 18).
 - **Codec2 700C — odbiór bez nadawczego auto-doboru.**
   Odbiorca akceptuje i dekoduje Codec2 700C (`codec_id 3`), ale nadawcza drabinka nigdy go nie wybiera.
   ID 3 jest znanym identyfikatorem
@@ -836,10 +935,6 @@ wyjątek: kontakt z caps bit5 = 0 (nie dekoduje diet) → szczebel Opus
   zmotywowana jakością: przy capie 10 s multicastu 1300C zawsze
   wystarcza (10 s ≈ 1760 B ≤ 2305 B nawet w tierze L = 1), więc
   mniejszy bitstream 700C nie zmniejsza liczby linii.
-- **Opus tylko na szczycie**: praktyczna podłoga ~6 kbps ≈ 810 B/s
-  z kontenerem → powyżej ~2,5–2,7 s nie mieści się w linii; poniżej
-  daje jakość wyraźnie lepszą niż Codec2 3200 (porównanie odsłuchowe
-  2026-09-19, próbki w deliverables).
 - Caption pochłania ten sam budżet (100 B podpisu ≈ 0,12 s mowy przy
   Opus, ≈0,25 s przy 3200) — dobór liczy budżet_audio po odjęciu
   caption. Kolejność: trim → caption → wybór kodeka.
@@ -856,23 +951,28 @@ wyjątek: kontakt z caps bit5 = 0 (nie dekoduje diet) → szczebel Opus
       8 kHz → int16.
    b. **Plik audio** („z pliku" przy Szeptofonie): dowolny format,
       który strawi `decodeAudioData` (mp3/wav/ogg/flac/m4a itd.) →
-      PCM → ten sam pipeline co nagranie: trim, cap 30 s/10 s
-      (cutVoiceCap per tryb), drabinka, podgląd. Ścieżka Codec2:
-      PCM 8 kHz mono do WASM identycznie
-      jak z mikrofonu. Ścieżka Opus (≤2,5 s): PCM przez
-      `MediaStreamDestination` do MediaRecordera (przegranie
-      real-time, ≤2,5 s — akceptowalne) albo WebCodecs
-      `AudioEncoder` bez real-time (wsparcie do zweryfikowania,
-      spike 11).
+      PCM w oryginalnej próbkowaniu (4.0.19) → ten sam pipeline
+      co nagranie: trim, cap per tier diety (16.5; cutVoiceCap z
+      jawny capMs — solo 8,72 s, duo 6,32 s, trio 5,14 s; N ≥ 4 i
+      solo-tele: 30 s/10 s jak v1.8), drabinka, podgląd. Ścieżka
+      Codec2: resample 8 kHz (FIR) do WASM identycznie jak PCM
+      z mikrofonu. Ścieżka Opus: czysto z WASM
+      (`encodeOpusWebm`: resampling windowed-sinc do 48 kHz +
+      enkoder CBR bitrate'em tieru + mux WebM, deterministycznie,
+      bez real-time — spike 11 + decyzja 23), liczona zawsze gdy
+      istnieje plan diety (przed 4.0.19 próg ~2,6 s).
 2. **Trim ciszy**: energy-gate na początku i końcu nagrania, próg
    konserwatywny z hiszterzą czasową ~150 ms (nie wolno uciąć
    szeptanego początku słowa). Trim może podnieść jakość o szczebel
    drabinki.
 3. **Enkodowanie**: wg drabinki 16.5 — Opus przez natywny
-   MediaRecorder (`audio/webm;codecs=opus`, audioBitsPerSecond = 6000,
-   nagranie idzie jednocześnie do toru PCM dla trimu i do
-   MediaRecorder jako kandydat Opus; wybór po trimie), Codec2 przez
-   WASM (Emscripten) dla dłuższych nagrań.
+   MediaRecorder (`audio/webm;codecs=opus`,
+   audioBitsPerSecond = bitrate tieru: 12k/8k/6,4k dla N = 1/2/3,
+   6000 domyślnie gdy planu diety nie ma; nagranie idzie
+   jednocześnie do toru PCM dla trimu i do MediaRecorder jako
+   kandydat Opus; wybór po trimie), Codec2 przez WASM (Emscripten)
+   dla wariantów bez diety; tor plikowy enkoduje Opus czysto z
+   WASM (pkt 1b) z CBR tieru.
 4. **Podgląd obowiązkowy**: lokalny odsłuch zdekodowanej głosówki
    (słyszysz dokładnie to, co usłyszy odbiorca — dekodowany bitstream,
    nie surowe nagranie), pole caption, wskazanie jakości, lista
@@ -888,12 +988,13 @@ wyjątek: kontakt z caps bit5 = 0 (nie dekoduje diet) → szczebel Opus
    samego nagrania (drabinka bez szczebla Opus). Nadawca enkoduje co
    najwyżej dwa warianty jednej głosówki i grupuje odbiorców wg
    wariantu; każdy rekord VOICE szyfrowany osobno per kontakt
-   (osobne klucze kierunkowe). Wysyłka sekwencyjna per odbiorca;
-   tempo domyślnie „na życzenie echa" jak w ToS (EchoTracker).
+   (osobne klucze kierunkowe). Nogi są wysyłane sekwencyjnie po
+   zakończeniu lokalnego transportu poprzedniej, nie na życzenie echa.
    Podgląd (pkt 4) pokazuje i daje odsłuch obu wariantów, gdy
    multicast rozszczepia kodeki.
-7. Zero auto-retry: nieudana wysyłka = status „failed" przy wpisie,
-   użytkownik decyduje o ponowieniu.
+7. Zero auto-retry: wynik nogi i całości jest zgodny z pkt. 3.1;
+   użytkownik decyduje o nowej, świadomej operacji. Brak echa nie jest
+   błędem, a błąd jednej nogi nie wycofuje pozostałych.
 
 ### 16.7. Odbiór — pipeline (normatywny)
 
@@ -1021,8 +1122,8 @@ L1–L11 + D1–D4 — bez zmian, dotyczą obu modułów:
 | L4 | Jawny szept (bez markera) → linia nietknięta; kontakt z checkbox-OFF → lustro do popupu |
 | L5 | Deszyfracja niedoszła → fail-open: oryginalne linie wracają na ekran (reprint) |
 | L6 | Timeout reassembly: ToS → zachowane części pokazywane; IoS → zero podglądu części, jeden wpis w historii: „Rozmówca wysyłał Ci obraz, ale nie dotarł w całości. Poproś o ponowne wysłanie."; VoS (od v1.8 składa — V1) → analogiczny wpis: „Rozmówca wysyłał Ci głosówkę, ale nie dotarła w całości. Poproś o ponowne wysłanie." |
-| L7 | Echo własne: jednoznaczne dopasowanie po kontekście operacji sprząta techniczną korelację + notka raz na wiadomość, linia znika. Echo nie zmienia lokalnego wyniku „wysłano" |
-| L8 | Echo kontrolki → ciche sprzątnięcie technicznej korelacji, linia znika, zero notki i zero informacji o skutku u odbiorcy |
+| L7 | Echo własne: dopasowanie po msgId i kontakcie → techniczna korelacja notki raz na wiadomość, linia znika; echo nie zmienia lokalnego wyniku |
+| L8 | Echo kontrolki → techniczna korelacja, linia znika, zero notki i zero zmiany wyniku |
 | L9 | Obce echo z markerem → zostaje widoczne, kolorowane całe |
 | L10 | Checkbox „Szyfruj szepty" per kontakt dotyczy tylko ToS; VoS i IoS zawsze szyfrowane — przy checkbox-OFF klik w kontrolkę VoS/IoS otwiera prompt włączenia (decyzja 27) |
 | L11 | Wpis „Historia wyczyszczona na żądanie rozmówcy (timestamp)" jako linia info |
@@ -1398,7 +1499,7 @@ Reguły (twarde):
 - **Edycja kontaktu** (menu ⋮ → Edytuj kontakt): edytowalne
   dopełniacz + celownik (MG może zmienić odmianę imienia — edycja
   zamiast usuń+dodaj, bo to drugie zabija parowanie). Mianownik jest
-  read-only: maszyna v2 jest snapshotowana pod imię, zmiana imienia =
+  nieedytowalny: maszyna v2 jest snapshotowana pod imię, zmiana imienia =
   nowy kontakt.
 - **Dirty guard**: opuszczenie brudnego formularza (przełączenie
   kontaktu, menu ⋮, Escape, zamknięcie okna) wyświetla pasek
@@ -1424,29 +1525,31 @@ Nośnik telepatii:
 - **Echo telepatii (v1.3)**: `Myslisz do <Dopełniacz>: <tresc>.` —
   gra kapitalizuje formę i dokleja kropkę, więc dopasowanie
   wyłącznie po markerze ramki na początku payloadu (jak szept).
-  Wpis telepatii jest śledzony identycznie jak szept: pending →
-  „wysłano" po przekazaniu komend do transportu bez lokalnego błędu
-  (notka „Telepatia do X: tajemnicza wiadomość"). Echo służy tylko
-  technicznej korelacji; timeout 5 s usuwa korelację i nie zmienia
-  wyniku operacji.
-- Błędy komend dopasowywane kontekstowo (okno 3 s po własnej
-  wysyłce, linia znika z ekranu, wpis od razu „nie wysłano";
-  poza oknem zero reakcji): `Szepnij komu co?` / `Slucham?` →
-  komunikat generyczny; `Wydaje sie, ze nikt cie nie uslyszal.` →
-  „rozmówca niedostępny (offline?)"; `Pomysl sobie [co] ?` →
-  „telepatia nieaktywna (euforia wygasła?)" (gra odpowiada tak samo
-  przy braku euforii i złej składni — v1.3, logi z gry).
+  Echo służy wyłącznie technicznej korelacji notki „Telepatia do X:
+  tajemnicza wiadomość" i usunięciu dopasowanej linii. Brak echa nie
+  jest błędem i nie zmienia wyniku; nie ma oczekiwania na odbiorcę.
+- Błędy komend rozpoznane przez serwer dopasowywane kontekstowo
+  (okno 3 s po własnej wysyłce; poza oknem zero reakcji): bieżąca
+  operacja kończy się lokalnym niepowodzeniem zgodnie z §3.1, linia
+  znika z ekranu, kolejne linie nie są wysyłane, a szkic pozostaje
+  dostępny. `Szepnij komu co?` / `Slucham?` → komunikat generyczny;
+  `Wydaje sie, ze nikt cie nie uslyszal.` → „serwer odrzucił przekaz";
+  `Pomysl sobie [co] ?` → „telepatia nieaktywna (euforia wygasła?)"
+  (gra odpowiada tak samo przy braku euforii i złej składni — v1.3,
+  logi z gry). Rozpoznany błąd serwera jest lokalnym niepowodzeniem
+  operacji, a nie pomiarem dostępności odbiorcy.
 - **Wygasniecie euforii** (v1.3): `Euforia mija, a twoj umysl znowu
   zamyka sie w sobie.` — linia asynchroniczna, NIE jest odpowiedzią
-  na wysyłkę: zostaje na ekranie, pendingi nietknięte, tylko status
-  informacyjny „Telepatia wygasła...".
+  na wysyłkę: zostaje na ekranie, nie zmienia wyników trwających ani
+  zakończonych operacji, pokazuje tylko status informacyjny
+  „Telepatia wygasła...".
 
 Limity przekazu telepatii (v1.4, twarde):
 
 - **Przekaz telepatyczny ma limit linii jak przekaz szeptu** (fakt
   z gry: w jednym przekazie mieszczą się ok. 3 linie; zasób
-  odnawia się sam — plugin nie modeluje many ani czasu; wynik zależy
-  od przekazania komend i skorelowanych błędów, nie od odpowiedzi odbiorcy).
+  odnawia się sam — plugin nie modeluje many ani czasu, a wynik
+  operacji jest lokalny i zgodny z §3.1; echo nie zmienia wyniku).
 - **ToS po telepatii: twardo ≤ 2 linie na wiadomość** (bufor
   bezpieczeństwa pod limit gry). Nadawca liczy ramki PRZED
   wysyłką; przekroczenie = odrzut bez wysyłania czegokolwiek,

@@ -91,8 +91,11 @@ Wiersz kontaktu:
   (jak v2).
 - **Tarcza stanu** — 4 stany bez zmian (UI-v2 pkt. 3), klik → SAS.
 - **Menu ⋮** — wyłącznie akcje rozmowy: Zweryfikuj, Wyczyść rozmowę,
-  Edytuj kontakt, Usuń kontakt, Usuń parowanie (czerwone, na dole),
-  Pomoc. Pozycje „Dodaj kontakt" i „Sparuj" znikają z menu (patrz
+  Edytuj kontakt, Usuń kontakt, Usuń parowanie, Usuń parowanie lokalnie
+  (czerwone, na dole), Pomoc. **Usuń parowanie** wysyła UNPAIR i kasuje
+  klucze dopiero po pomyślnej wysyłce; przy błędzie klucze zostają bez
+  zmian. **Usuń parowanie lokalnie** kasuje je wyłącznie lokalnie, bez
+  komendy. Pozycje „Dodaj kontakt" i „Sparuj" znikają z menu (patrz
   pkt. 3 i 5). W3b: bez aktywnego kontaktu menu było martwe — przycisk
   zamienia się wtedy w bezpośrednią Pomoc (ikona „?"), z kontaktem
   wraca ⋮.
@@ -100,7 +103,11 @@ Wiersz kontaktu:
 ## 5. Banery (warunkowe, pełna szerokość, pod nagłówkiem)
 
 - **Desync** — bez zmian (amber + „Napraw szyfrowanie").
-- **Oferta parowania / SAS do sprawdzenia** — bez zmian.
+- **Oferta parowania / SAS do sprawdzenia** — baner oferty w wariancie
+  aktywnym ma dwa CTA: [Akceptuj] [Odrzuć] (fala B6, 2026-10-07).
+  Odrzuć kasuje ofertę lokalnie i wysyła PAIR_REJECT — nadawca traci
+  oczekującą ofertę (print w oknie gry po obu stronach, teksty
+  neutralne płciowo). SAS bez zmian.
 - **Niesparowany z niepustą historią (NOWY):** amber,
   „⚠ Rozmowa niesparowana" + przycisk [Sparuj]. Uzasadnienie: stan
   bezpieczeństwa nie może wymagać otwarcia menu; ta sama rodzina
@@ -109,15 +116,32 @@ Wiersz kontaktu:
 
 ## 6. Historia
 
-Bez zmian z v2 (dymki, meta-wiersz, lokalne statusy transportu, TTL
-countdown, „nowe poniżej", zwijanie duplikatów). Dodatek multicast:
+Dymki, TTL countdown, „nowe poniżej" i zwijanie duplikatów zostają bez
+zmian. Meta-wiersz pokazuje lokalny wynik świadomej operacji, nie stan
+odbiorcy:
 
-- Dymek własny multicast ma zwijany wiersz statusu:
-  `✓ wysłano: Ala, Bob   ⏳ Cel   ✗ Eryk   [rozwiń]` — każdy odbiorca
-  ma własny wynik „wysłano", „wysłano częściowo" albo „nie wysłano";
-  klik rozwija listę per odbiorca z liczbą przekazanych linii i powodem
-  błędu. Echo służy tylko technicznej korelacji i nie zmienia tych
-  wyników na potwierdzenie odbioru.
+- wszystkie linie przekazane = `wyslano` (UI: „wysłano");
+- co najmniej jedna linia przekazana i co najmniej jedna nieprzekazana =
+  `wyslano-czesciowo` (UI: „wysłano częściowo");
+- zero skutecznie przekazanych linii = `nie-wyslano` (UI: „nie wysłano").
+
+Po błędzie wysyłka zatrzymuje się przed kolejną linią; nie ma
+automatycznego ponowienia, a szkic pozostaje dostępny do nowej,
+świadomej operacji. `pending` oznacza wyłącznie trwającą operację
+lokalną. Brak echa nie jest błędem i nie zmienia wyniku. Echo służy
+wyłącznie do technicznej korelacji notki. ACK i potwierdzenia odbioru nie
+występują; nie ma automatycznych odpowiedzi ani wysyłek w tle.
+
+Dymek multicast ma zwijany wynik per noga. Każda noga ma niezależny
+transport, wynik i TTL; błąd jednej nie wycofuje pozostałych. Mieszane
+wyniki nóg dają `wyslano-czesciowo`, wszystkie `wyslano` dają `wyslano`,
+a wszystkie `nie-wyslano` dają `nie-wyslano`.
+
+TTL nadawcy startuje po pełnym, pomyślnym wysłaniu, a TTL odbiorcy po poprawnym złożeniu i odszyfrowaniu.
+Częściowa wysyłka nie startuje TTL jako pełny sukces. Wygaśnięcie jest
+lokalne, bez synchronizacji TTL i bez komunikatu do rozmówcy. Odsłonięcie
+odbiorcy po odszyfrowaniu uruchamia jego lokalne odliczanie; nadawca
+widzi własną kopię do lokalnego wygaśnięcia.
 
 ## 7. Kompozer (przebudowa stopki)
 
@@ -142,7 +166,8 @@ countdown, „nowe poniżej", zwijanie duplikatów). Dodatek multicast:
   nagrywanie dodatkowo: czerwona kropka + czas przy textarei.
 - **Checkbox „Szyfruj szepty"** zostaje przy kompozerze (akcja rozmowy,
   per kontakt, RAM-only, domyślnie ON — semantyka bez zmian).
-- **Master toggle Telepatia** znika ze stopki → Ustawienia ⚙ (pkt. 9).
+- **Master toggle Telepatia** jest usunięty całkowicie; nośnik wybiera
+  się wyłącznie chipem w nagłówku (pkt. 4), nie w Ustawieniach.
 - **[Wyślij]** zostaje pełnoprawnym przyciskiem tekstowym po prawej
   (akcja główna — nie sama ikona).
 - Enter wysyła, Shift+Enter nowa linia — bez zmian.
@@ -224,7 +249,10 @@ Domyślnie bieżący kontakt. Klik rozwija picker:
 
 ## 10. Tokeny i ikony
 
-- **Zero nowych kolorów** — tokeny UI-v2 pkt. 5 obowiązują w całości.
+- **Zero nowych kolorów** — tokeny UI-v2 pkt. 5 obowiązują w całości
+  (semantycznie; w kliencie dg ich wartości bierze motyw klienta przez
+  mapowanie ARKSZEPT_CSS_VARS na role `--popup-*`; kontrast pilnuje
+  audyt E2E na żywym buildzie klienta).
 - Nowe ikony do uikita (SVG stroke 1.5, grid 24, currentColor, ta sama
   reguła PNG dla klientów Lua): mikrofon 🎤, obraz 🖼, zegar-TTL ⏱,
   telepatia (głowa/fale), checkbox, strzałka-wstecz-do-listy, ⚙
@@ -237,14 +265,31 @@ Domyślnie bieżący kontakt. Klik rozwija picker:
 - Wszystkie kontrolki z aria-label; lista kontaktów jako listbox z
   rozmowami; fokus klawiatury widoczny; nawigacja strzałkami po liście.
 - Cele dotyku ≥ 32 px (mobile).
+- Operacja przechwytuje wersję szkicu, wersję podglądu, kontakt, postać
+  i generację. Nowsza operacja unieważnia starą; spóźniona kontynuacja
+  nie zmienia nowszego stanu. Błąd lub częściowa wysyłka zachowuje
+  szkic, a anulowanie podglądu nie nadpisuje nowszego.
+- Stabilne klucze kontrolek i kontekst widoku przywracają fokus, karetkę
+  i zaznaczenie po renderze. Błąd nie przejmuje fokusu. Dialog ma focus
+  trap, Escape zamyka najwyższą warstwę, a zamknięcie przywraca fokus do
+  kontrolki otwierającej.
+- IME (`isComposing`, keyCode 229 i krótki stan po `compositionend`)
+  blokuje akcje klawiatury, więc kompozycja nie wysyła wiadomości.
+  Ctrl+Enter wysyła zawsze, Shift+Enter wstawia nową linię, a zwykły
+  Enter zależy od preferencji „Enter wysyła".
+- Menu obsługuje strzałki oraz Home/End; lista kontaktów obsługuje
+  strzałki i Enter bez przechwytywania natywnych przycisków. Bindowanie
+  nie zapisuje klawiszy zarezerwowanych dla interfejsu lub systemu.
+- Przetwarzanie obrazu i dźwięku ustawia `aria-busy`, blokuje tylko
+  właściwe kontrolki i ogłasza postęp przez `aria-live`; komunikat nie
+  przykrywa podglądu ani nie pozostaje po zmianie operacji.
 
 ## 12. Zachowania zachowane z v2 (nie ruszać)
 
 Dirty guard formularzy, formularze dodaj/edytuj (3 formy
 imienia), notki na ekranie gry, „nowe poniżej", znacznik „(jawnie)",
-wyniki „wysłano", „wysłano częściowo" i „nie wysłano" wraz z liczbą
-linii, onboarding pustego stanu, scroll do dołu przy otwarciu,
-persystencja kontaktów i parowań.
+timeout reassembly → brakujące części, onboarding pustego stanu,
+scroll do dołu przy otwarciu, persystencja kontaktów i parowań.
 
 ## 13. Mapowanie v2 → v3
 
@@ -252,7 +297,7 @@ persystencja kontaktów i parowań.
 |---|---|
 | select kontaktu | znika → lista kontaktów (pkt. 3) |
 | gwiazdka `*` unread lead | znika → badge liczbowy (pkt. 3) |
-| ☑ Telepatia (stopka) | → Ustawienia ⚙ (pkt. 8) |
+| ☑ Telepatia (stopka) | usunięty; nośnik wyłącznie w chipie (pkt. 4) |
 | ☑ Szyfruj szepty (stopka) | zostaje przy kompozerze (pkt. 7) |
 | ⋮ „Dodaj kontakt" | → lista, stały przycisk (pkt. 3) |
 | ⋮ „Sparuj" (niesparowany z historią) | → baner amber (pkt. 5) |
@@ -283,3 +328,62 @@ Kolejność twarda: U1 → U2 → U3 → (U4, U5 dowolnie po U2).
 Mudlet/WWW/mudlet-web wg decyzji 10 — po portach ToS; lista kontaktów
 i layout są renderer-agnostyczne, port to kwestia renderera, nie
 projektu.*
+
+## 15. Elementy własne bez natywnego odpowiednika (migracja 4.1.0)
+
+Kontrolki przeniesione na klasy natywne klienta: przyciski
+(`popup-btn`), pola tekstowe (`popup-input`), checkboxy (`popup-check`
+na labelce), select (`popup-input`). Poniższe elementy zostają własnymi
+komponentami, bo klient nie dostarcza dla nich odpowiednika albo pełnią
+rolę inną niż kontrolka formularza:
+
+- **menu rozmowy** (akcje wiadomości) — własne menu kontekstowe,
+- **picker emoji** — panel wyboru znaku, nie kontrolka formularza;
+  wyjątek: jego wyszukiwarka jest natywnym polem tekstowym,
+- **widok SAS** — ekran porównania kodów, nie kontrolka,
+- **elementy audio** (odbiornik VoS, odtwarzacz, pasek IoS) — odtwarzacze
+  multimedialne bez odpowiednika w specyfikacji UI klienta,
+- **wiersz `.arkszept-pick-item`** z checkboxem (picker wielokrotnego
+  wyboru odbiorców) — wiersz listy z własnymi stanami (nieaktywny,
+  zaznaczony), nie pojedyncza kontrolka formularza,
+- **ukryte inputy plikowe** (`arkszept-img-input`, `arkszept-audio-input`)
+  — niewidoczne wyzwalacze wyboru pliku.
+
+## 16. Mapowanie kolorystyczne 4.1.0
+
+Paleta pluginu nie ma własnych wartości: `ARKSZEPT_CSS_VARS` mapuje role
+semantyczne (`--arkszept-bg`, `-surface`, `-text`, `-accent`, `-danger`,
+`-border` itd.) bezpośrednio na zmienne motywu klienta (`--popup-*`).
+Kontrast i dobór barw w każdym motywie (w tym jasnym) pilnuje więc
+klient; weryfikacja liczbowa odbywa się audytem na żywym kliencie
+(`getComputedStyle`), a nie stałymi z arkusza. Zmienne pośredniczące
+zostają celowo — rola semantyczna pluginu jest stabilna, nawet gdyby
+mapowanie miało się zmienić.
+
+## 17. Atomowe podglądy VoS i IoS
+
+Nowa operacja multimedialna nie niszczy ostatniego finalu przed własnym
+sukcesem. Błąd, anulowanie albo timeout zachowuje poprzedni opublikowany
+podgląd i szkic. Prowizoryczny obraz jest wyłącznie postępem i nie odblokowuje
+wysyłki. Dopiero skuteczny start nagrania usuwa stary obraz; dopiero
+opublikowany podgląd VoS usuwa obraz lub unieważnia jego przetwarzanie;
+dopiero opublikowany final obrazu przerywa stary VoS.
+
+Każda operacja ma własną generację. Późny wynik starej generacji jest
+ignorowany, a porażka zamyka wyłącznie własną operację. Zmiana `imgLast`,
+widoku panelu i listy odbiorców następuje po sukcesie, nie po rozpoczęciu
+przetwarzania. Wszystkie workery, timery, strumienie i Blob URL są zwalniane
+także po błędzie, anulowaniu, zmianie postaci i wyładowaniu.
+
+## 18. Wycofanie lokalnego DELETE po błędzie gry
+
+Lokalne przekazanie DELETE może usunąć wpis optymistycznie. Skorelowany błąd
+gry przywraca wpis, zdejmuje oznaczenie `deleted` z właściwej nogi i przywraca
+ręczne ponowienie. Dla multicastu wpis jest przywracany także wtedy, gdy
+usunęła go wcześniej inna noga. Pozostałe nogi i ich korelacje pozostają
+niezależne.
+
+Nowsze WIPE unieważnia oczekujące przywrócenie. Późny błąd DELETE nie może
+przywrócić wpisu po WIPE. Echo i timeout echa pełnią wyłącznie rolę
+techniczną i nie potwierdzają wykonania operacji u rozmówcy.
+

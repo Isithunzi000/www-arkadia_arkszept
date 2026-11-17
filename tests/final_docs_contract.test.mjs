@@ -84,7 +84,14 @@ test("metadane parytetu wymieniaja tylko rzeczywiscie identyczne pliki", () => {
     "src/arkadia_arkszept/webm.js",
     "src/arkadia_arkszept/wire.js",
   ]);
-  assert.deepEqual(parity.byteIdenticalDocumentation, ["docs/ZASADY-TRANSPORTU.md"]);
+  assert.deepEqual(parity.byteIdenticalDocumentation, [
+    "docs/ARKSZEPT-v1.md",
+    "docs/PORT.md",
+    "docs/UI-v2.md",
+    "docs/UI-v3.md",
+    "docs/WIRE-v2.md",
+    "docs/ZASADY-TRANSPORTU.md",
+  ]);
 });
 
 test("opis nadawczego VOICE obejmuje Codec2 700C", () => {

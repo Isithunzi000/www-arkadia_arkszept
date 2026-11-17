@@ -100,9 +100,12 @@ kończy się komunikatem w UI, nigdy wysyłką.
   spoza sesji (PAIR_*, RESET_NOTIFY): `msgId = "AAA"`.
 - Reassembly: maszyna stanu jak v1 (pierwszy fragment ustawia
   partCount, duplikaty ignorowane, timeout kasuje bufor) plus **twardy
-  cap 32 otwartych buforów na kontakt** (anty-flood RAM). Klucz bufora
-  obejmuje nadawcę, właściciela, epokę, nośnik i msgId. Zawinięcie
-  msgId nie resetuje licznika ani nie dowodzi kolizji buforów.
+  cap 32 otwartych buforów na kontakt** (anty-flood RAM). Klucz bufora =
+  nadawca + właściciel postaci + epoka parowania + nośnik + msgId.
+  Zawinięcie msgId po 2^15 wiadomościach oraz ponowne użycie counterów
+  po rekey/reset nadal mogą spowodować kolizję między epokami, dlatego
+  epoka jest częścią klucza. Zmiana epoki unieważnia także stare bufory;
+  fragmenty różnych epok nigdy nie składają jednej wiadomości.
 
 ## 4. Ramki
 
@@ -132,13 +135,15 @@ Ramki wewnętrzne (plaintext wewnątrz MSG, pierwszy bajt):
 Uwagi projektowe:
 
 - WIPE_HISTORY i UNPAIR są wewnątrz MSG — uwierzytelnione kluczem
-  sesji, niesfałszowalne bez klucza. Brak ACK jak v1: „wysłano" jest
-  lokalnym wynikiem przekazania komend do transportu. EchoTracker służy
-  wyłącznie technicznej korelacji; echo ani timeout nie oznaczają
-  skutku u rozmówcy.
+  sesji, niesfałszowalne bez klucza. Nie ma ACK ani statusu dostarczenia
+  do rozmówcy; wynik oznacza świadomie wysłaną operację bez rozpoznanego
+  błędu serwera, a echo służy wyłącznie technicznej korelacji.
 - UNPAIR nie rusza historii — do czyszczenia historii służy
-  WIPE_HISTORY. Kolejność nadawcy UNPAIR: szyfruje → wysyła →
-  **potem** kasuje lokalne klucze (z oknem grace, pkt. 5.6).
+  WIPE_HISTORY. Kolejność nadawcy: poprawne seal i persist → rejestr
+  operacji → świadoma wysyłka → **dopiero** lokalne kasowanie kluczy
+  (z oknem grace, pkt. 5.6). Błąd seal, persist lub transportu zachowuje
+  aktywną sesję. Osobne „Usuń parowanie lokalnie” kasuje stan bez ramki,
+  komendy i oczekiwania na echo.
 - RESET_NOTIFY jest jawny, bo wysyła się go właśnie wtedy, gdy kluczy
   NIE MA. Fałszywy RESET_NOTIFY może wymusić ponowne parowanie
   (griefing), ale nie złamie poufności — akceptowalne, udokumentowane.
@@ -206,7 +211,15 @@ Licznik jest jawnie w ramce — utrata wiadomości nie rozjeżdża stron
   per klucz (także w oknie grace); po akceptacji zapisuje.
 - Licznik nigdy się nie cofa i nie resetuje, póki żyją klucze.
   Nowe parowanie = nowe klucze = liczniki od zera.
-- Limit: implementacja odmawia wysyłki przy przepełnieniu 2^63.
+- Nadawca może użyć counterów `0..0xffffffff`. Przy
+  `nextSend = 0x100000000` kolejny `seal` jest odrzucany przed AES,
+  persist i transportem z dokładnym komunikatem: „Nie wysłano. Osiągnięto limit numerów wiadomości dla tego parowania. Sparuj ponownie, aby kontynuować."
+  Limit obowiązuje per kontakt, kierunek i epoka parowania; restart go
+  nie resetuje. Świadomy rekey przez ponowne parowanie tworzy nowe klucze
+  oraz ustawia `nextSend = 0` i `lastRecv = -1`. Nie ma automatycznego rekey.
+- DELETE/REACTION zachowują counter uint32 (4B BE), który bez zawijania
+  obejmuje cały dozwolony zakres. Format MSG i pozostałych ramek nie
+  zmienia się.
 
 ### 5.5. Inwariant zmiany kluczy (reguła twarda)
 
@@ -245,14 +258,18 @@ przeciwnego** może dotrzeć po naszym przełączeniu kluczy. Dlatego:
 
 Brak trzeciej ramki, brak ACK. Reguły oczekujących ofert (twarde):
 
-- **Ofertę wolno świadomie anulować.** Żyje do zaakceptowania,
-  odrzucenia, anulowania albo usunięcia stanu kontaktu
-  (UNPAIR/RESET_NOTIFY). Anulowanie jest lokalne i nie wysyła ramki.
-- **Na kontakt wolno mieć najwyżej jedną własną oczekującą ofertę.**
-  Wysłanie kolejnej wymaga świadomego anulowania poprzedniej; nie ma
-  automatycznego anulowania ani ponowienia.
-- **PAIR_ACCEPT z nieznanym echem → ignoruj** (stara, dla odświeżonej
-  oferty, sfałszowana poza echem publicznym).
+- Na kontakt istnieje najwyżej jedna własna oczekująca oferta. Kolejny klik
+  „Sparuj" jest odrzucany przed keygen, persist i transportem. Nowa oferta
+  wymaga świadomego, lokalnego anulowania poprzedniej; anulowanie nie wysyła
+  komendy. Awaria persist przy tworzeniu lub anulowaniu przywraca stan.
+- **PAIR_ACCEPT z nieznanym echem → ignoruj** (stara, anulowana lub
+  sfałszowana poza echem publicznym oferta). Spóźniona akceptacja anulowanej
+  oferty nie tworzy sesji i nie uruchamia automatycznej naprawy; kolejne
+  parowanie jest świadome.
+- **PAIR_REJECT dotyczy jedynej oczekującej oferty.** Format ramki pozostaje
+  bez identyfikatora oferty, ale nie ma heurystyki wyboru spośród wielu
+  ofert. Duplikat reject jest ignorowany, a skrzyżowana oferta przychodząca
+  pozostaje do świadomej decyzji.
 - **Skrzyżowane oferty rozstrzyga pierwszeństwo strony LO**: przy
   wiszącej własnej ofercie przychodzącą (skrzyżowaną) ofertę wolno
   zaakceptować wyłącznie stronie HI; strona LO czeka na akceptację
@@ -429,8 +446,8 @@ Identyczne we wszystkich klientach; zweryfikowane w kodzie v1:
 | L4 | Jawny szept (bez markera) → linia nietknięta; jeśli nadawca to kontakt z wyłączonym szyfrowaniem → treść lustrzana do popupu (rozmowa w jednym miejscu) |
 | L5 | Deszyfracja niedoszła → fail-open: oryginalne linie wracają na ekran (reprint); nic nie ginie po cichu |
 | L6 | Timeout reassembly → zachowane części pokazywane, szept nie przepada bez śladu |
-| L7 | Echo własne z markerem: jednoznaczne dopasowanie po kontekście operacji sprząta techniczną korelację; notka „Szepczesz do X tajemniczą wiadomość" raz na wiadomość (pozostałe echa fragmentów tłumione TtlSet), linia znika. Echo nie zmienia lokalnego wyniku „wysłano" |
-| L8 | Echo kontrolki (WIPE_HISTORY, UNPAIR, PAIR_*, RESET_NOTIFY) → ciche sprzątnięcie technicznej korelacji, linia znika, zero notki i zero informacji o skutku u odbiorcy |
+| L7 | Echo własne z markerem: dopasowanie po msgId i kontakcie służy wyłącznie technicznej korelacji notki „Szepczesz do X tajemniczą wiadomość" raz na wiadomość; pozostałe echa fragmentów są tłumione, linia znika, a wyniku operacji echo nie zmienia |
+| L8 | Echo kontrolki (WIPE_HISTORY, UNPAIR, PAIR_*, RESET_NOTIFY) → techniczna korelacja i usunięcie linii, zero notki i zero zmiany wyniku |
 | L9 | Obce echo z markerem (nie z tej sesji) → zostaje widoczne, kolorowane całe — sygnał „czyjś szyfrowany ruch, nie nasz" |
 | L10 | Checkbox „Szyfruj szepty" per kontakt: OFF → wysyłka jawna przez grę (bez tunelu), wpis oznaczony „(jawnie)"; odbiór zaszyfrowanych działa niezależnie od checkboxa |
 | L11 | Wpis „Historia wyczyszczona na żądanie rozmówcy (timestamp)" jako linia info w popupie |
@@ -445,6 +462,42 @@ Delty v2 (rozszerzenia, nie zmiany):
 - D4: deszyfracja: najpierw kontakt po nadawcy (case-insensitive),
   fallback pętla po kontaktach z kluczem (jak v1), potem klucz
   z grace (pkt. 5.6).
+
+### 14.1. Lokalny wynik, multipart, multicast i TTL
+
+Wynik dotyczy świadomie przekazanej operacji, dla której serwer nie
+zwrócił rozpoznanego błędu. Nie opisuje dostępności, odbioru ani
+odczytania przez rozmówcę. ACK i potwierdzenia odbioru nie występują.
+Brak echa nie jest błędem i nie zmienia wyniku; echo koreluje technicznie
+notkę i steruje jej pojedynczym pokazaniem. Nie ma automatycznych
+odpowiedzi, ponowień ani zdarzeń transportowych w tle. Odebranie błędnej
+ramki kończy się lokalną notą, nigdy odpowiedzią na drut.
+
+Multipart ma trzy wyniki:
+
+- wszystkie linie przekazane = `wyslano`;
+- co najmniej jedna linia przekazana i co najmniej jedna nieprzekazana =
+  `wyslano-czesciowo`;
+- zero skutecznie przekazanych linii = `nie-wyslano`.
+
+Każda wykonana linia ma jedną próbę. Po błędzie wysyłka zatrzymuje się
+przed kolejną linią, bez automatycznego ponowienia; szkic pozostaje
+dostępny do świadomej, nowej operacji. Rollback dotyczy wyłącznie
+rzeczywistego lokalnego niepowodzenia operacji kontrolnej i nie cofa
+skutecznie przekazanych linii.
+
+Każda noga multicastu ma niezależny transport, szyfrowanie, wynik i TTL.
+Błąd jednej nogi nie wycofuje pozostałych. Mieszane wyniki nóg dają
+`wyslano-czesciowo`; wspólny `wyslano` wymaga pełnego sukcesu wszystkich
+nóg. Brak echa lub odpowiedzi jednego odbiorcy nie zmienia jego wyniku.
+
+TTL nadawcy startuje po pełnym, pomyślnym wysłaniu, a TTL odbiorcy po poprawnym złożeniu i odszyfrowaniu.
+Częściowa wysyłka nie startuje TTL jako pełny sukces. Wygaśnięcie jest
+lokalne, bez synchronizacji TTL i bez zgłaszania wygaśnięcia. Operacje
+WIPE_HISTORY, DELETE, REACTION i UNPAIR nie mają ACK; ich zdalny skutek
+jest wykonywany przez zgodnego odbiorcę po odszyfrowaniu, bez gwarancji
+wobec klienta zmodyfikowanego. Lokalny błąd przed pełnym UNPAIR zachowuje
+parowanie, a osobne usunięcie lokalne nie wysyła ramki.
 
 ## 15. Wektory testowe (known-answer)
 
