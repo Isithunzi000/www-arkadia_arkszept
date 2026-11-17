@@ -619,6 +619,11 @@ test("4.8: odrzucony transport REACTION cofa toggle i zamyka korelacje bez ponow
 test("4.8: rozpoznany blad gry REACTION cofa toggle bez sukcesu", OPTS, async () => {
   const { A } = await setupTwo();
   const { entry } = await setupReactionEntry(A, "reakcja z bledem gry");
+  assert.equal(
+    A.logic.onLine("Szepczesz do borii: " + payloadOf(A.sent[A.sent.length - 1])).action,
+    "mask",
+    "wiadomosc poprzedzajaca reakcje ma juz poprawne echo"
+  );
   const timerStart = A.timers.length;
   const observed = {};
   A.onSend = () => {

@@ -202,6 +202,8 @@ test("deleteRemote: późny błąd gry przywraca wpis i pozwala go ręcznie pono
     },
   });
   await A.logic.sendText("Boria", "pojedyncze delete z poznym bledem");
+  const initialWire = payloadOf(A.sent[A.sent.length - 1]);
+  assert.equal(A.logic.onLine("Szepczesz do borii: " + initialWire).action, "mask");
   const host = A.logic.getContact("Boria");
   const entry = host.history.find(
     (e) => e.dir === "out" && e.text === "pojedyncze delete z poznym bledem"
@@ -264,6 +266,51 @@ test("mcDeleteAll: wpis grupowy znika po lokalnych wynikach transportów", async
   assert.ok(!C.logic.getContact("Adal").history.some((e) => e.text === "multi do skasowania"));
 });
 
+test("multicast: późny błąd pierwszej nogi nie zmienia wyniku drugiej", async () => {
+  const statuses = [];
+  const { A } = await setupThree({
+    onEvent: (name, payload) => {
+      if (name === "status") statuses.push(payload);
+    },
+  });
+  const sentBefore = A.sent.length;
+  const result = await A.logic.sendMulticast("Boria", "blad pierwszej nogi", ["Boria", "Celia"]);
+  assert.equal(result.ok, true, "obie komendy przekazano przed odpowiedzia gry");
+  const bFrame = payloadOf(A.sent[sentBefore]);
+  const cFrame = payloadOf(A.sent[sentBefore + 1]);
+  const entry = A.logic.getContact("Boria").history.find(
+    (e) => e.dir === "out" && e.text === "blad pierwszej nogi"
+  );
+
+  assert.equal(A.logic.onLine("Szepnij komu co?").action, "mask");
+  const legB = entry.recipients.find((l) => l.name === "Boria");
+  const legC = entry.recipients.find((l) => l.name === "Celia");
+  assert.equal(legB.status, "nie-wyslano", "blad nalezy do pierwszej komendy");
+  assert.equal(legC.status, "wyslano", "blad pierwszej nogi nie cofa drugiej");
+  assert.equal(entry.status, "wyslano-czesciowo");
+  assert.match(statuses.at(-1).text, /Nie wysłano do Boria/);
+
+  assert.equal(A.logic.onLine("Szepczesz do celii: " + cFrame).action, "mask");
+  assert.equal(legB.status, "nie-wyslano");
+  assert.equal(legC.status, "wyslano", "pozne echo drugiej nogi nie zmienia ustalonego wyniku");
+  assert.equal(bFrame.startsWith("123ABD"), true, "kontrola testu: pierwsza ramka ma marker ArkSzeptu");
+});
+
+test("multicast: błędy obu nóg bez ech zachowują niezależne korekty", async () => {
+  const { A } = await setupThree();
+  const result = await A.logic.sendMulticast("Boria", "dwa bledy nog", ["Boria", "Celia"]);
+  assert.equal(result.ok, true);
+  const entry = A.logic.getContact("Boria").history.find(
+    (e) => e.dir === "out" && e.text === "dwa bledy nog"
+  );
+
+  assert.equal(A.logic.onLine("Szepnij komu co?").action, "mask");
+  assert.equal(A.logic.onLine("Szepnij komu co?").action, "mask");
+  assert.equal(entry.recipients.find((leg) => leg.name === "Boria").status, "nie-wyslano");
+  assert.equal(entry.recipients.find((leg) => leg.name === "Celia").status, "nie-wyslano");
+  assert.equal(entry.status, "nie-wyslano");
+});
+
 test("multicast: późny błąd ostatniej nogi koryguje zbiorczy status i widok", async () => {
   const statuses = [];
   const historyEvents = [];
@@ -273,14 +320,17 @@ test("multicast: późny błąd ostatniej nogi koryguje zbiorczy status i widok"
       if (name === "history") historyEvents.push(payload.name);
     },
   });
+  const sentBefore = A.sent.length;
   const result = await A.logic.sendMulticast("Boria", "multi z poznym bledem", ["Boria", "Celia"]);
   assert.equal(result.ok, true, "transport zakonczyl sie przed odpowiedzia gry");
+  const bFrame = payloadOf(A.sent[sentBefore]);
   const entry = A.logic.getContact("Boria").history.find(
     (e) => e.dir === "out" && e.text === "multi z poznym bledem"
   );
   assert.equal(entry.status, "wyslano");
-  const historyBeforeError = historyEvents.length;
 
+  assert.equal(A.logic.onLine("Szepczesz do borii: " + bFrame).action, "mask");
+  const historyBeforeError = historyEvents.length;
   assert.equal(A.logic.onLine("Szepnij komu co?").action, "mask");
   const legB = entry.recipients.find((l) => l.name === "Boria");
   const legC = entry.recipients.find((l) => l.name === "Celia");
@@ -305,7 +355,12 @@ test("mcDeleteAll: późny błąd ostatniej nogi przywraca wpis do ręcznego pon
   const { A } = await setupThree({
     onEvent: (name, payload) => { if (name === "history") historyEvents.push(payload.name); },
   });
+  const messageStart = A.sent.length;
   await A.logic.sendMulticast("Boria", "multi z poznym bledem delete", ["Boria", "Celia"]);
+  const messageB = payloadOf(A.sent[messageStart]);
+  const messageC = payloadOf(A.sent[messageStart + 1]);
+  assert.equal(A.logic.onLine("Szepczesz do borii: " + messageB).action, "mask");
+  assert.equal(A.logic.onLine("Szepczesz do celii: " + messageC).action, "mask");
   const host = A.logic.getContact("Boria");
   const entry = host.history.find(
     (e) => e.dir === "out" && e.text === "multi z poznym bledem delete"
@@ -316,6 +371,8 @@ test("mcDeleteAll: późny błąd ostatniej nogi przywraca wpis do ręcznego pon
   await A.logic.mcDeleteAll("Boria", entry);
   assert.equal(A.sent.length - sentBefore, 2, "obie komendy DELETE przekazano transportowi");
   assert.equal(host.history.includes(entry), false, "test obejmuje optymistyczne usuniecie przed odpowiedzia gry");
+  const deleteB = payloadOf(A.sent[sentBefore]);
+  assert.equal(A.logic.onLine("Szepczesz do borii: " + deleteB).action, "mask");
   const historyBeforeError = historyEvents.length;
 
   assert.equal(A.logic.onLine("Szepnij komu co?").action, "mask");

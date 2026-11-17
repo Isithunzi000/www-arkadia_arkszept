@@ -23,6 +23,7 @@ import {
   MACHINE_SNAPSHOT_VERSION,
   MARKER2,
   Reassembler,
+  SendErrorTracker,
   TtlSet,
   VOICE_TIER_MAX_LINES,
   armorPayload,
@@ -605,6 +606,10 @@ export function createArkszeptLogic(deps) {
 
   let lastSentAt = -1e15;
   let lastSentRef = null;
+  const sendErrors = new SendErrorTracker({
+    timeoutMs: SEND_ERROR_WINDOW_MS,
+    now: now,
+  });
   // fala rp 4.0.9/2: blad gry ("Szepnij komu co?") moze przyjsc W trakcie
   // await sendFrameLines — handleSendError robi wtedy rollback/wpis/status,
   // a pair/accept/reject po await widza te flage i nie nadpisuja sukcesem
@@ -1044,18 +1049,19 @@ export function createArkszeptLogic(deps) {
   }
 
   // --- kontekstowe bledy wysylki (okno po wlasnej wysylce) 1:1 ---
-  function handleSendError(errKind) {
-    if (!lastSentRef || now() - lastSentAt > SEND_ERROR_WINDOW_MS) return false;
-    const sentRef = lastSentRef;
+  function handleSendError(errKind, bearer) {
+    const sentRef = sendErrors.matchError(bearer);
+    if (!sentRef) return false;
+    lastSentRef = sentRef;
     sentRef.failed = true;
     const contactName = sentRef.contactName;
     const entry = sentRef.entry;
-    const mcLeg = lastSentRef.mcLeg;
-    const ctrl = lastSentRef.ctrl;
+    const mcLeg = sentRef.mcLeg;
+    const ctrl = sentRef.ctrl;
     const msgId = sentRef.msgId;
     const controlOperationId = sentRef.controlOperationId;
     const resolve = sentRef.resolve;
-    lastSentRef = null; // jednorazowe: kolejny blad w oknie = kolejna wysylka
+    lastSentRef = null;
     if (ctrl === "del-leg") {
       // C2: blad gry przy DELETE per noga — NIE ruszamy statusu nogi
       // wysylki (noga zostaje wyslano), tylko dedykowany status;
@@ -1168,7 +1174,7 @@ export function createArkszeptLogic(deps) {
     }
     let viewName = contactName;
     for (const [id, p] of pendingSends) {
-      if (p.entry === entry) {
+      if ((mcLeg && p.mcLeg === mcLeg) || (!mcLeg && p.entry === entry)) {
         D.clearTimeoutFn(p.timer);
         pendingSends.delete(id);
         if (p.viewName) viewName = p.viewName;
@@ -1187,6 +1193,7 @@ export function createArkszeptLogic(deps) {
   // --- echo nadawcy ("Szepczesz do X: ..." / "Myslisz do X: ...") 1:1 ---
   function handleEcho(tRaw, echoTargetRaw, bearer, originalLine) {
     const tRawT = trimEdges(tRaw);
+    sendErrors.matchEcho({ payload: tRawT, recipient: echoTargetRaw || "", bearer: bearer });
     const tUpper = tRawT.toUpperCase();
     if (tUpper.indexOf(MARKER2) !== 0) return { action: "pass" };
 
@@ -1324,10 +1331,10 @@ export function createArkszeptLogic(deps) {
     m = line.match(TELEPATHY_LOCAL_RE);
     if (m) return ingestIncomingLine(trimEdges(m[1]), m[2], "telepatia", line);
 
-    if (ERR_WHISPER_RE.test(line)) return handleSendError("generic") ? { action: "mask" } : { action: "pass" };
-    if (ERR_TELEPATHY_RE.test(line)) return handleSendError("generic") ? { action: "mask" } : { action: "pass" };
-    if (ERR_TELEPATHY_OFFLINE_RE.test(line)) return handleSendError("offline") ? { action: "mask" } : { action: "pass" };
-    if (ERR_TELEPATHY_INACTIVE_RE.test(line)) return handleSendError("inactive") ? { action: "mask" } : { action: "pass" };
+    if (ERR_WHISPER_RE.test(line)) return handleSendError("generic", "szept") ? { action: "mask" } : { action: "pass" };
+    if (ERR_TELEPATHY_RE.test(line)) return handleSendError("generic", "telepatia") ? { action: "mask" } : { action: "pass" };
+    if (ERR_TELEPATHY_OFFLINE_RE.test(line)) return handleSendError("offline", "telepatia") ? { action: "mask" } : { action: "pass" };
+    if (ERR_TELEPATHY_INACTIVE_RE.test(line)) return handleSendError("inactive", "telepatia") ? { action: "mask" } : { action: "pass" };
 
     return { action: "pass" };
   }
@@ -1368,14 +1375,24 @@ export function createArkszeptLogic(deps) {
     if (!characterOperationCurrent(operation)) return false;
     syncCharacterContext();
     if (!characterOperationCurrent(operation)) return false;
+    let errorCorrelation = null;
     try {
       if (sentRef) {
         lastSentRef = sentRef;
         lastSentAt = now();
+        const match = command.match(/^(szepnij|pomysl do) (\S+) ([\s\S]+)$/);
+        if (match) {
+          errorCorrelation = sendErrors.register(sentRef, {
+            bearer: match[1] === "pomysl do" ? "telepatia" : "szept",
+            recipient: match[2],
+            payload: match[3],
+          });
+        }
       }
       await D.sendCommand(command);
       return characterOperationCurrent(operation);
     } catch {
+      if (errorCorrelation) sendErrors.discard(errorCorrelation);
       return false;
     }
   }
@@ -3843,6 +3860,7 @@ export function createArkszeptLogic(deps) {
     contacts.clear();
     lastSentAt = -1e15;
     lastSentRef = null;
+    sendErrors.clear();
     pairCtrlSendFailed = false;
   }
 
