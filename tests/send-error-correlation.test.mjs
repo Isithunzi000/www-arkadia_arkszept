@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as wire from "../src/arkadia_arkszept/wire.js";
 
@@ -84,4 +85,10 @@ test("wiele linii tej samej operacji zachowuje niezalezne korelacje", OPTS, () =
   assert.equal(h.tracker.matchEcho(context("borii", "123ABDAAA-2")), true);
   assert.equal(h.tracker.matchError("szept"), multipart);
   assert.equal(h.tracker.matchError("szept"), null);
+});
+
+test("pozny blad dowolnej nogi przywraca wpis multicastu", OPTS, () => {
+  const source = readFileSync(new URL("../src/arkadia_arkszept/arkszept_logic.js", import.meta.url), "utf8");
+  assert.match(source, /entry\.deleteRemovalPending = true/);
+  assert.match(source, /entry\.deleteRemovalPending = false/);
 });

@@ -1069,11 +1069,12 @@ export function createArkszeptLogic(deps) {
       // DELETE i przywraca wpis tylko wtedy, gdy usunela go ta operacja.
       if (mcLeg) mcLeg.deleted = false;
       const host = sentRef.hostName ? contacts.get(sentRef.hostName) : null;
-      if (host && entry && sentRef.entryRemovedByDelete && !host.history.includes(entry)) {
+      if (host && entry && entry.deleteRemovalPending && !host.history.includes(entry)) {
         const originalIndex = Number.isInteger(sentRef.entryIndex) && sentRef.entryIndex >= 0
           ? Math.min(sentRef.entryIndex, host.history.length)
           : host.history.length;
         host.history.splice(originalIndex, 0, entry);
+        entry.deleteRemovalPending = false;
       }
       if (host) emitHistory(host.name);
       // ramki odrzucone przez gre nie dostana echa — kasujemy oczekiwanie
@@ -1916,7 +1917,10 @@ export function createArkszeptLogic(deps) {
         }
         return { ok: false, reason: sent.reason };
       }
-      for (const e of c.history) revokeImageUrl(e);
+      for (const e of c.history) {
+        e.deleteRemovalPending = false;
+        revokeImageUrl(e);
+      }
       c.history = [];
       vosPurgeContact(c.name);
       c.unseenCount = 0;
@@ -3536,7 +3540,10 @@ export function createArkszeptLogic(deps) {
     const completed = legs.every((l) => l.deleted || l.status !== "wyslano");
     if (completed) {
       const host = meta.hostName ? contacts.get(meta.hostName) : null;
-      if (host) removeEntry(host, meta.entry);
+      if (host && host.history.includes(meta.entry)) {
+        removeEntry(host, meta.entry);
+        meta.entry.deleteRemovalPending = true;
+      }
     }
     emitHistory(meta.hostName || (meta.entry && meta.viewName) || "");
     return completed;
