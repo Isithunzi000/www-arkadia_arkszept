@@ -397,6 +397,10 @@ test("W5.3: cooldown po wysyłce — mic disabled z odliczaniem", async () => {
   A.logic.onLine("Szepczesz do Boria: " + payloadOf(A.sent[A.sent.length - 1]));
   await tick();
   const mic = $(rootA(A), ".mic-btn");
+  await waitFor(
+    () => mic.disabled && /Kolejna wiadomość głosowa za/.test(mic.title),
+    "cooldown blokuje mic i pokazuje odliczanie",
+  );
   assert.equal(mic.disabled, true, "cooldown blokuje mic");
   assert.match(mic.title, /Kolejna wiadomość głosowa za/);
 });
