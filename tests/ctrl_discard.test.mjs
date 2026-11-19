@@ -97,7 +97,7 @@ test("mcDelLegSent: domknięcie grupy zależy od lokalnych wyników nóg", () =>
   const body = fnBody("mcDelLegSent");
   assert.notEqual(body, "", "brak mcDelLegSent");
   assert.ok(body.includes("meta.leg.deleted = true"));
-  assert.ok(body.includes('legs.every((l) => l.deleted || l.status !== "wyslano")'));
+  assert.ok(body.includes('legs.every((l) => l.deleted || l.status === "nie-wyslano")'));
   assert.ok(body.includes("removeEntry(host, meta.entry)"));
 });
 
@@ -105,4 +105,43 @@ test("komentarze bez nieprawdziwego stałego AAA dla ramek kasowania", () => {
   assert.ok(!SRC.includes('ramki DELETE mają msgId "AAA"'));
   assert.ok(!SRC.includes('ramki DELETE maja msgId "AAA"'));
   assert.ok(!WIRE.includes('rejestruje pod msgId "AAA"'));
+});
+
+
+test("mcDelLegSent: tabela stanow blokuje usuniecie dla nog nierozstrzygnietych", () => {
+  const body = fnBody("mcDelLegSent");
+  assert.notEqual(body, "", "brak mcDelLegSent");
+  const factory = new Function("deps", `
+    const { contacts } = deps;
+    const ui = null;
+    const activeContactName = "HostTest";
+    const mcAggregate = () => undefined;
+    const removeEntry = (host, entry) => {
+      host.history = host.history.filter((item) => item !== entry);
+    };
+    const emitHistory = () => undefined;
+    const isWindowOpen = () => false;
+    const renderHistory = () => undefined;
+    ${body}
+    return mcDelLegSent;
+  `);
+  const cases = [
+    { status: "pending", deleted: false, completed: false },
+    { status: "wyslano-czesciowo", deleted: false, completed: false },
+    { status: "nie-wyslano", deleted: false, completed: true },
+    { status: "wyslano", deleted: false, completed: false },
+    { status: "wyslano", deleted: true, completed: true },
+  ];
+  for (const item of cases) {
+    const first = { status: "wyslano", deleted: false };
+    const second = { status: item.status, deleted: item.deleted };
+    const entry = { recipients: [first, second] };
+    const host = { history: [entry] };
+    const contacts = new Map([["HostTest", host]]);
+    const complete = factory({ contacts });
+    assert.equal(complete({ hostName: "HostTest", entry, leg: first }), item.completed,
+      `${item.status}, deleted=${item.deleted}: bledny wynik domkniecia`);
+    assert.equal(host.history.includes(entry), !item.completed,
+      `${item.status}, deleted=${item.deleted}: bledny stan historii`);
+  }
 });

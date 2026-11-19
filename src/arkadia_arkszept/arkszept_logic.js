@@ -3549,17 +3549,17 @@ export function createArkszeptLogic(deps) {
     }
   }
 
-  // C2: po echu DELETE nogi — oznacz noga; jeśli wszystkie dostarczone
-  // nogi wpisu grupowego oznaczono, wpis znika lokalnie (razem ze statusem)
+  // C2: po wysłaniu DELETE nogi — oznacz żądanie jako wysłane; gdy obsłużono
+  // wszystkie wysłane nogi wpisu grupowego, wpis znika lokalnie. Noga pending
+  // lub częściowa blokuje usunięcie; noga niewysłana nie ma zdalnej kopii.
   function mcDelLegSent(meta) {
     if (!meta.leg || !meta.entry) return false;
     meta.leg.deleted = true;
     mcAggregate(meta.entry);
     const legs = meta.entry.recipients || [];
-    // fala B: domknięty = wszystkie dostarczone nogi oznaczone — wynik
-    // decyduje, czy echo nogi wolno komunikować jako sukces (pierwszeństwo
-    // błędu innej nogi)
-    const completed = legs.every((l) => l.deleted || l.status !== "wyslano");
+    // Domknięty = wszystkie wysłane nogi mają wysłane żądanie usunięcia;
+    // tylko noga niewysłana nie blokuje lokalnego sprzątania.
+    const completed = legs.every((l) => l.deleted || l.status === "nie-wyslano");
     if (completed) {
       const host = meta.hostName ? contacts.get(meta.hostName) : null;
       if (host && host.history.includes(meta.entry)) {
