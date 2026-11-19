@@ -504,3 +504,69 @@ test("5.10: pusty wynik kodera przechodzi wszystkie rungi bez podgladu", async (
   assert.equal(A.logic.imagePreview(), null);
   assert.equal(iosA.encodings.filter((entry) => entry.format === 3).length, 10);
 });
+
+
+function assertNoActiveImageTtl(A, entry) {
+  assert.equal(entry.expiresAt, undefined, "bledny obraz nie moze miec terminu wygasniecia");
+  assert.equal(
+    A.timers.filter((timer) => !timer.dead && timer.ms === 120000).length,
+    0,
+    "bledny obraz nie moze miec aktywnego licznika TTL",
+  );
+}
+
+test("TTL obrazu: termin startuje dopiero po pelnym sukcesie transportu", async () => {
+  const { A } = await setupPair({ ios: makeFakeIos({ size: 5000 }) });
+  A.storage.set(IOS_TTL_KEY, "120");
+  assert.equal((await A.logic.imageProcessFile("Boria", JPG, "ttl-sukces.png")).ok, true);
+  const observed = [];
+  A.setOnSend((command) => {
+    if (!command.startsWith("szepnij borii ")) return;
+    observed.push(A.logic.getContact("Boria").history.at(-1)?.expiresAt);
+  });
+  const before = Date.now();
+  const result = await A.logic.sendImage("Boria");
+  const after = Date.now();
+  assert.equal(result.ok, true);
+  assert.equal(observed.length, 3);
+  assert.ok(observed.every((value) => value === undefined), "transport w toku nie moze uruchamiac TTL");
+  const entry = A.logic.getContact("Boria").history.at(-1);
+  assert.equal(entry.status, "wyslano");
+  assert.ok(entry.expiresAt >= before + 120000 && entry.expiresAt <= after + 120000);
+});
+
+test("TTL obrazu: blad pierwszej linii nie zostawia terminu ani licznika", async () => {
+  const { A } = await setupPair({ ios: makeFakeIos({ size: 5000 }) });
+  A.storage.set(IOS_TTL_KEY, "120");
+  assert.equal((await A.logic.imageProcessFile("Boria", JPG, "ttl-blad-1.png")).ok, true);
+  let lines = 0;
+  A.setOnSend((command) => {
+    if (!command.startsWith("szepnij borii ")) return;
+    lines += 1;
+    if (lines === 1) assert.equal(A.logic.onLine("Szepnij komu co?").action, "mask");
+  });
+  const result = await A.logic.sendImage("Boria");
+  assert.equal(result.ok, false);
+  assert.equal(lines, 1);
+  const entry = A.logic.getContact("Boria").history.at(-1);
+  assert.equal(entry.status, "nie-wyslano");
+  assertNoActiveImageTtl(A, entry);
+});
+
+test("TTL obrazu: blad kolejnej linii nie zostawia terminu ani licznika", async () => {
+  const { A } = await setupPair({ ios: makeFakeIos({ size: 5000 }) });
+  A.storage.set(IOS_TTL_KEY, "120");
+  assert.equal((await A.logic.imageProcessFile("Boria", JPG, "ttl-blad-2.png")).ok, true);
+  let lines = 0;
+  A.setOnSend((command) => {
+    if (!command.startsWith("szepnij borii ")) return;
+    lines += 1;
+    if (lines === 2) assert.equal(A.logic.onLine("Szepnij komu co?").action, "mask");
+  });
+  const result = await A.logic.sendImage("Boria");
+  assert.equal(result.ok, false);
+  assert.equal(lines, 2);
+  const entry = A.logic.getContact("Boria").history.at(-1);
+  assert.equal(entry.status, "wyslano-czesciowo");
+  assertNoActiveImageTtl(A, entry);
+});

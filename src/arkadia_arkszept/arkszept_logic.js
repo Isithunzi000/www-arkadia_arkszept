@@ -3396,7 +3396,6 @@ export function createArkszeptLogic(deps) {
     if (ttlSec !== null) {
       entry.ttlSec = ttlSec;
       entry.revealed = true;
-      entry.expiresAt = now() + ttlSec * 1000;
     }
     appendHistory(c, entry);
     c.unseenCount = 0;
@@ -3416,6 +3415,12 @@ export function createArkszeptLogic(deps) {
     }
     await sendMulticastLeg(c, c, entry, leg, inner, undefined);
     entry.status = leg.status;
+    if (leg.status === "wyslano") {
+      if (ttlSec !== null) entry.expiresAt = now() + ttlSec * 1000;
+    } else {
+      delete entry.expiresAt;
+    }
+    emitHistory(c.name);
     const cooldownSaved = leg.status !== "nie-wyslano" ? await iosCooldownStart() : true; // F-7
     if (leg.status === "nie-wyslano") {
       setStatus("Nie wysłano do " + c.name + " (" + humanizeSealReason(leg.reason) + ")", "error");
