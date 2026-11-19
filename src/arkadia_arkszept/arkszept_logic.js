@@ -3421,6 +3421,14 @@ export function createArkszeptLogic(deps) {
       setStatus("Nie wysłano do " + c.name + " (" + humanizeSealReason(leg.reason) + ")", "error");
       return { ok: false, failed: [{ name: c.name, reason: leg.reason || "nie wysłano" }] };
     }
+    if (leg.status === "wyslano-czesciowo") {
+      const parts = ["Niepełny wynik: " + c.name + " (" + humanizeSealReason(leg.reason) + ")"];
+      if (!cooldownSaved) {
+        parts.push("Nie zapisano blokady czasowej obrazu — przed kolejną wysyłką odczekaj 120 sekund");
+      }
+      setStatus(parts.join(" · "), "error");
+      return { ok: false, failed: [{ name: c.name, reason: leg.reason || "nie wysłano" }] };
+    }
     if (!cooldownSaved) {
       setStatus("Nie zapisano blokady czasowej obrazu — przed kolejną wysyłką odczekaj 120 sekund", "error");
     }

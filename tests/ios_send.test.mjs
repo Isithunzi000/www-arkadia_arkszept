@@ -52,8 +52,12 @@ function makeLogic(charName, sharedStorage, opts = {}) {
   const sent = [];
   const timers = [];
   const statuses = [];
+  let onSend = null;
   const logic = createArkszeptLogic({
-    sendCommand: async (cmd) => { sent.push(cmd); },
+    sendCommand: async (cmd) => {
+      sent.push(cmd);
+      if (onSend) await onSend(cmd);
+    },
     printLine: () => {},
     storageGet: (k) => (storage.has(k) ? storage.get(k) : null),
     storageSet: (k, v) => { storage.set(k, String(v)); return true; },
@@ -67,7 +71,7 @@ function makeLogic(charName, sharedStorage, opts = {}) {
     ...opts,
   });
   logic.init();
-  return { logic, storage, sent, timers, statuses };
+  return { logic, storage, sent, timers, statuses, setOnSend: (fn) => { onSend = fn; } };
 }
 
 const lastStatus = (statuses) => (statuses.length ? statuses[statuses.length - 1].text : "");
@@ -277,6 +281,28 @@ test("W6.1: noga z brakiem form — failed, cooldown NIE startuje (F-7)", async 
   assert.equal(A.logic.imageCooldownLeft(), 0, "jedyna noga failed -> bez cooldownu");
   assert.equal(A.storage.has("arkszept.v3.ios.cooldown"), false);
   assert.equal(A.logic.getContact("Boria").history.filter((e) => e.dir === "out").at(-1).status, "nie-wyslano");
+});
+
+test("5.11: czesciowy multipart obrazu zwraca niepowodzenie i pelny status", async () => {
+  const { A } = await setupPair({ ios: makeFakeIos({ size: 5000 }) });
+  const processed = await A.logic.imageProcessFile("Boria", JPG, "trzy-linie.png");
+  assert.equal(processed.ok, true);
+  assert.equal(A.logic.imagePreview().lines, 3);
+  let lines = 0;
+  A.setOnSend((command) => {
+    if (!command.startsWith("szepnij borii ")) return;
+    lines += 1;
+    if (lines === 2) assert.equal(A.logic.onLine("Szepnij komu co?").action, "mask");
+  });
+  const result = await A.logic.sendImage("Boria");
+  assert.equal(lines, 2, "blad drugiej linii konczy multipart");
+  const entry = A.logic.getContact("Boria").history.at(-1);
+  assert.equal(entry.status, "wyslano-czesciowo");
+  assert.equal(result.ok, false, "czesciowy transport nie moze byc sukcesem");
+  assert.equal(result.failed.length, 1);
+  assert.equal(result.failed[0].name, "Boria");
+  assert.equal(result.failed[0].reason, "wysłano częściowo: 1 z 3 linii");
+  assert.match(lastStatus(A.statuses), /^Niepełny wynik: Boria \(/);
 });
 
 test("W6.1: cooldown 120 s blokuje kolejny obraz; persist globalny", async () => {
