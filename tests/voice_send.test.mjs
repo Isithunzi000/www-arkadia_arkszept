@@ -81,8 +81,12 @@ function makeLogic(charName, sharedStorage, opts = {}) {
   const sent = [];
   const timers = [];
   const statuses = [];
+  let onSend = null;
   const logic = createArkszeptLogic({
-    sendCommand: async (cmd) => { sent.push(cmd); },
+    sendCommand: async (cmd) => {
+      sent.push(cmd);
+      if (onSend) await onSend(cmd);
+    },
     printLine: () => {},
     storageGet: (k) => (storage.has(k) ? storage.get(k) : null),
     storageSet: (k, v) => { storage.set(k, String(v)); return true; },
@@ -96,7 +100,7 @@ function makeLogic(charName, sharedStorage, opts = {}) {
     ...opts,
   });
   logic.init();
-  return { logic, storage, sent, timers, statuses };
+  return { logic, storage, sent, timers, statuses, setOnSend: (fn) => { onSend = fn; } };
 }
 
 const fireTimers = (timers) => {
@@ -441,6 +445,29 @@ test("W5.1: noga z brakiem form — leg failed 'zla forma', cooldown i tak start
   assert.ok(A.logic.voiceCooldownLeft() > 0, "pierwsza noga (Boria) przeszła -> cooldown");
   const entry = A.logic.getContact("Boria").history.at(-1);
   assert.equal(entry.recipients.find((l) => l.name === "Celia").status, "nie-wyslano");
+});
+
+test("5.11: czesciowy multipart glosu zwraca niepowodzenie i pelny status", async () => {
+  const { A } = await setupThree();
+  const processed = await A.logic.voiceProcessFile(
+    "Boria", ["Boria"], new TextEncoder().encode("FAKEAUD:20000"), "dlugi-glos.aud"
+  );
+  assert.equal(processed.ok, true);
+  let lines = 0;
+  A.setOnSend((command) => {
+    if (!command.startsWith("szepnij borii ")) return;
+    lines += 1;
+    if (lines === 2) assert.equal(A.logic.onLine("Szepnij komu co?").action, "mask");
+  });
+  const result = await A.logic.sendVoice("Boria", ["Boria"]);
+  assert.equal(lines, 2, "blad drugiej linii konczy multipart");
+  const entry = A.logic.getContact("Boria").history.at(-1);
+  assert.equal(entry.status, "wyslano-czesciowo");
+  assert.equal(result.ok, false, "czesciowy transport nie moze byc sukcesem");
+  assert.equal(result.failed.length, 1);
+  assert.equal(result.failed[0].name, "Boria");
+  assert.match(result.failed[0].reason, /^wysłano częściowo: 1 z \d+ linii$/);
+  assert.match(lastStatus(A.statuses), /^Niepełny wynik: Boria \(/);
 });
 
 test("W5.1: tor plikowy — FAKEAUD dekoduje, cap duo diety tnie do 6,32 s z notka cut", async () => {

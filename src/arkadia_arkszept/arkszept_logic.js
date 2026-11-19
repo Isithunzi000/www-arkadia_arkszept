@@ -2916,14 +2916,23 @@ export function createArkszeptLogic(deps) {
         }
       }
       if (!characterOperationCurrent(operation)) return aborted();
+      failed.length = 0;
+      for (const { leg } of legsAll) {
+        if (leg.status !== "wyslano") failed.push({ name: leg.name, reason: leg.reason || "nie wysłano" });
+      }
       if (entry.recipients) mcAggregate(entry);
       else entry.status = legsAll[0].leg.status;
       emitHistory(host.name);
       const parts = [];
       if (plan.skipped.length)
         parts.push("Pominięto: " + plan.skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
-      if (failed.length)
-        parts.push("Nie wysłano do " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+      if (failed.length) {
+        const hasPartial = legsAll.some(({ leg }) => leg.status === "wyslano-czesciowo");
+        if (hasPartial)
+          parts.push("Niepełny wynik: " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+        else
+          parts.push("Nie wysłano do " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+      }
       if (vosCooldownSaveFailed)
         parts.push("Nie zapisano blokady czasowej wiadomości głosowej — przed kolejną wysyłką odczekaj 120 sekund");
       setStatus(parts.join(" · "), parts.length ? "error" : "info");
