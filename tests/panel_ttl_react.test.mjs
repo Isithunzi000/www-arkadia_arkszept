@@ -206,6 +206,44 @@ test("W7.2/U7c+C3: reactionIncoming — reakcja od rozmówcy ląduje na wpisie, 
   assert.ok(row && row.textContent.includes("🙂 Adal"), "wiersz 'emoji Imię': " + (row && row.textContent));
 });
 
+test("W7.2/U7c: reakcja przychodzaca pomija wlasny wpis o tym samym liczniku", async () => {
+  const { A, B } = await makePaired();
+  await B.logic.sendText("Adal", "wlasna wiadomosc odbiorcy");
+  const outgoing = B.logic.getContact("Adal").history.filter((e) => e.dir === "out").pop();
+  await A.logic.sendText("Boria", "wiadomosc przychodzaca");
+  await deliverLast(A, B);
+  const incoming = B.logic.getContact("Adal").history.filter((e) => e.dir === "in").pop();
+  assert.equal(outgoing.counter, incoming.counter, "oba kierunki maja niezalezne liczniki");
+  assert.ok(B.logic.getContact("Adal").history.indexOf(outgoing) < B.logic.getContact("Adal").history.indexOf(incoming));
+
+  const entryA = A.logic.getContact("Boria").history.filter((e) => e.dir === "out").pop();
+  await A.logic.sendReaction("Boria", entryA, 3);
+  await deliverLast(A, B);
+  await waitFor(
+    () => (incoming.reactions || []).some((r) => r.emoji === 3 && r.from === "Adal"),
+    "reakcja musi trafic do wiadomosci przychodzacej"
+  );
+  assert.deepEqual(incoming.reactions, [{ emoji: 3, from: "Adal" }]);
+  assert.deepEqual(outgoing.reactions || [], [], "wlasny wpis pozostaje bez reakcji rozmowcy");
+});
+
+test("W7.2/U7c: reakcja odbiorcy trafia we wlasny wpis nadawcy", async () => {
+  const { A, B } = await makePaired();
+  await A.logic.sendText("Boria", "wiadomosc nadawcy");
+  await deliverLast(A, B);
+  const outgoing = A.logic.getContact("Boria").history.filter((e) => e.dir === "out").pop();
+  const incoming = B.logic.getContact("Adal").history.filter((e) => e.dir === "in").pop();
+  await B.logic.sendReaction("Adal", incoming, 4);
+  const wire = payloadOf(B.sent[B.sent.length - 1]);
+  A.logic.onLine("Boria szepcze do ciebie: " + wire);
+  await tick();
+  await waitFor(
+    () => (outgoing.reactions || []).some((r) => r.emoji === 4 && r.from === "Boria"),
+    "reakcja odbiorcy musi trafic do wlasnej wiadomosci nadawcy"
+  );
+  assert.deepEqual(outgoing.reactions, [{ emoji: 4, from: "Boria" }]);
+});
+
 test("W7.2/U7a: canReact bramkuje przycisk — encryptOut OFF, wpis bez counter, stara epoka", async () => {
   const { B, ui, entry } = await setupTimedIncoming();
   entry.revealed = true;

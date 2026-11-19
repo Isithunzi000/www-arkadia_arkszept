@@ -101,33 +101,33 @@ async function setupPair() {
   return { A, B };
 }
 
-async function sendImageWire(A) {
+async function sendImageWire(A, recipient = "Boria") {
   const processed = await A.logic.imageProcessFile(
-    "Boria", new Uint8Array([1, 2, 3]), "obraz.png"
+    recipient, new Uint8Array([1, 2, 3]), "obraz.png"
   );
   assert.equal(processed.ok, true, JSON.stringify(processed));
   const before = A.sent.length;
-  const pending = A.logic.sendImage("Boria");
+  const pending = A.logic.sendImage(recipient);
   await waitSent(A.sent, before);
   const wire = payloadOf(A.sent.at(-1));
-  A.logic.onLine("Szepczesz do Boria: " + wire);
+  A.logic.onLine("Szepczesz do " + recipient + ": " + wire);
   const result = await pending;
   assert.equal(result.ok, true, JSON.stringify(result));
   return wire;
 }
 
-async function receiveImage(A, B) {
-  const wire = await sendImageWire(A);
-  B.logic.onLine("Adal szepcze do ciebie: " + wire);
+async function receiveImage(A, B, sender = "Adal", recipient = "Boria") {
+  const wire = await sendImageWire(A, recipient);
+  B.logic.onLine(sender + " szepcze do ciebie: " + wire);
   await waitFor(() => {
-    const entry = B.logic.getContact("Adal").history.at(-1);
+    const entry = B.logic.getContact(sender).history.at(-1);
     return entry && entry.dir === "in" && entry.image;
   }, "obraz musi byc w historii odbiorcy");
-  return B.logic.getContact("Adal").history.at(-1);
+  return B.logic.getContact(sender).history.at(-1);
 }
 
-function outgoingImage(A) {
-  const entry = A.logic.getContact("Boria").history.find(
+function outgoingImage(A, recipient = "Boria") {
+  const entry = A.logic.getContact(recipient).history.find(
     (candidate) => candidate.dir === "out" && candidate.image
   );
   assert.ok(entry, "obraz nadawcy musi byc w historii");
@@ -209,6 +209,26 @@ test("5.18: odbiorcze DELETE zwalnia adres przed tombstone i jest idempotentne",
   B.logic.onLine("Adal szepcze do ciebie: " + repeatedDelete);
   await waitFor(() => opens() === 2, "powtorzone DELETE musi zostac otwarte");
   assert.equal(revokeCount(url), 1, "tombstone nie moze zwalniac adresu drugi raz");
+});
+
+test("5.18: DELETE nie usuwa wlasnej wiadomosci odbiorcy o tym samym liczniku", async () => {
+  const { A, B } = await setupPair();
+  const received = await receiveImage(A, B);
+  await receiveImage(B, A, "Boria", "Adal");
+  const outgoingAtB = outgoingImage(B, "Adal");
+  const sentEntry = outgoingImage(A);
+  const opens = observeOpens(B, "Adal");
+
+  assert.equal(await A.logic.deleteRemote("Boria", sentEntry), true);
+  B.logic.onLine("Adal szepcze do ciebie: " + payloadOf(A.sent.at(-1)));
+  await waitFor(() => opens() === 1, "DELETE musi zostac otwarte");
+
+  assert.equal(B.logic.getContact("Adal").history.includes(received), false);
+  assert.equal(
+    B.logic.getContact("Adal").history.includes(outgoingAtB), true,
+    "wlasna wiadomosc odbiorcy nie jest celem zdalnego DELETE"
+  );
+  assert.equal(outgoingAtB.dir, "out");
 });
 
 test("5.18: DELETE z innej epoki pozostawia obraz i adres bez zmian", async () => {

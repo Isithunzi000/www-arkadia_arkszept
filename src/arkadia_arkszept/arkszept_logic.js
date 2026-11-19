@@ -869,7 +869,7 @@ export function createArkszeptLogic(deps) {
       return;
     }
     if (r.kind === "reaction") {
-      reactionIncoming(contact, r.emoji, r.counter);
+      reactionIncoming(contact, r.emoji, r.counter, r.dir);
       return;
     }
     // nieznany typ wewnetrzny: cicho polkniety
@@ -881,7 +881,7 @@ export function createArkszeptLogic(deps) {
     const set = new Set(counters);
     let removed = 0;
     contact.history = contact.history.map((e) => {
-      if (e.counter === undefined || !set.has(e.counter)) return e;
+      if (e.dir !== "in" || e.counter === undefined || !set.has(e.counter)) return e;
       if (e.sessionFp !== fp) return e; // inna epoka sesji — cicho
       revokeImageUrl(e);
       removed++;
@@ -899,9 +899,10 @@ export function createArkszeptLogic(deps) {
 
   // odebrana reakcja: toggle na wpisie z biezacej epoki; brak wpisu = cicho
   // (idempotentne, replay-safe, zero odpowiedzi na drut - jak DELETE)
-  function reactionIncoming(contact, emoji, counter) {
+  function reactionIncoming(contact, emoji, counter, sourceDir) {
     const fp = fp8Hex(contact.machine.fp8);
-    const target = contact.history.find((e) => e.counter === counter && e.sessionFp === fp);
+    const targetDir = sourceDir === "in" ? "out" : sourceDir === "out" ? "in" : null;
+    const target = contact.history.find((e) => (targetDir === null || e.dir === targetDir) && e.counter === counter && e.sessionFp === fp);
     if (target) {
       toggleReactionLocal(target, emoji, contact.name);
       emitHistory(contact.name);
@@ -3660,7 +3661,7 @@ export function createArkszeptLogic(deps) {
     emitHistory(c.name);
     let sealed;
     try {
-      sealed = await c.machine.session.seal(buildReactionInner(emojiId, entry.counter));
+      sealed = await c.machine.session.seal(buildReactionInner(emojiId, entry.counter, entry.dir));
       if (!characterOperationCurrent(operation)) return false;
     } catch {
       if (!characterOperationCurrent(operation)) return false;
