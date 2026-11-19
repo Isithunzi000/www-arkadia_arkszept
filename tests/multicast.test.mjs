@@ -25,7 +25,10 @@ function makeLogic(charName, sharedStorage, opts = {}) {
   const sent = [];
   const timers = [];
   const logic = createArkszeptLogic({
-    sendCommand: async (cmd) => { sent.push(cmd); },
+    sendCommand: async (cmd) => {
+      sent.push(cmd);
+      if (opts.onSend) await opts.onSend(cmd);
+    },
     printLine: () => {},
     storageGet: (k) => (storage.has(k) ? storage.get(k) : null),
     storageSet: (k, v) => { storage.set(k, String(v)); return true; },
@@ -394,3 +397,76 @@ test("mcDeleteAll: późny błąd ostatniej nogi przywraca wpis do ręcznego pon
   assert.equal(legC.deleted, true);
 });
 
+
+
+test("deleteRemote: destroy podczas transportu uniewaznia pozny status", async () => {
+  const statuses = [];
+  let owner = null;
+  let invalidate = false;
+  const { A } = await setupThree({
+    onSend: () => { if (invalidate) owner.destroy(); },
+    onEvent: (name, payload) => { if (name === "status") statuses.push(payload); },
+  });
+  owner = A.logic;
+  await A.logic.sendText("Boria", "delete przerwane przez destroy");
+  const entry = A.logic.getContact("Boria").history.find(
+    (item) => item.dir === "out" && item.text === "delete przerwane przez destroy"
+  );
+  const statusCount = statuses.length;
+  const sentBefore = A.sent.length;
+  invalidate = true;
+  const result = await A.logic.deleteRemote("Boria", entry);
+  invalidate = false;
+  assert.equal(result, false);
+  assert.equal(A.sent.length - sentBefore, 1);
+  assert.equal(statuses.length, statusCount, "destroy nie moze powodowac poznego statusu");
+});
+
+test("deleteRemote: zmiana postaci podczas transportu uniewaznia pozny status", async () => {
+  const statuses = [];
+  let owner = null;
+  let character = "adal";
+  let invalidate = false;
+  const { A } = await setupThree({
+    currentChar: () => character,
+    onSend: () => {
+      if (!invalidate) return;
+      character = "inna-postac";
+      owner.syncCharacterContext();
+    },
+    onEvent: (name, payload) => { if (name === "status") statuses.push(payload); },
+  });
+  owner = A.logic;
+  await A.logic.sendText("Boria", "delete przerwane przez zmiane postaci");
+  const entry = A.logic.getContact("Boria").history.find(
+    (item) => item.dir === "out" && item.text === "delete przerwane przez zmiane postaci"
+  );
+  const statusCount = statuses.length;
+  invalidate = true;
+  const result = await A.logic.deleteRemote("Boria", entry);
+  invalidate = false;
+  assert.equal(result, false);
+  assert.equal(statuses.length, statusCount, "zmiana postaci nie moze powodowac poznego statusu");
+});
+
+test("mcDeleteAll: destroy po pierwszej nodze blokuje status i kolejna komende", async () => {
+  const statuses = [];
+  let owner = null;
+  let invalidate = false;
+  const { A } = await setupThree({
+    onSend: () => { if (invalidate) owner.destroy(); },
+    onEvent: (name, payload) => { if (name === "status") statuses.push(payload); },
+  });
+  owner = A.logic;
+  await A.logic.sendMulticast("Boria", "multi delete przerwane", ["Boria", "Celia"]);
+  const entry = A.logic.getContact("Boria").history.find(
+    (item) => item.dir === "out" && item.text === "multi delete przerwane"
+  );
+  const statusCount = statuses.length;
+  const sentBefore = A.sent.length;
+  invalidate = true;
+  await A.logic.mcDeleteAll("Boria", entry);
+  invalidate = false;
+  assert.equal(A.sent.length - sentBefore, 1, "po destroy nie powstaje DELETE drugiej nogi");
+  assert.equal(statuses.length, statusCount, "destroy nie moze powodowac poznego statusu multicastu");
+});

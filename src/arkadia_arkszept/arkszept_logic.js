@@ -3453,10 +3453,13 @@ export function createArkszeptLogic(deps) {
     const c = typeof name === "string" ? contacts.get(name) : name;
     if (!c || entry.counter === undefined || !c.machine.session.active) return false;
     if (deletingEntries.has(entry)) return false;
+    const operation = captureCharacterOperation(c);
+    if (!operation) return false;
     if (!gateForms(c, bearerOf(c), "usunięcie wiadomości")) return false;
     deletingEntries.add(entry);
     try {
       const sealed = await c.machine.session.seal(buildDeleteInner([entry.counter]));
+      if (!characterOperationCurrent(operation)) return false;
       if (!sealed.ok) {
         setStatus(sealErrorMessage(sealed.reason), "error");
         return false;
@@ -3473,6 +3476,7 @@ export function createArkszeptLogic(deps) {
       };
       lastSentRef = sentRef;
       const result = await sendFrameLines(c, sealed.frame, msgId, undefined, sentRef);
+      if (!characterOperationCurrent(operation)) return false;
       if (sentRef.failed) return false;
       if (!result.ok) {
         controlEcho.discard(ctlKey(msgId), controlOperationId);
@@ -3484,6 +3488,7 @@ export function createArkszeptLogic(deps) {
       setStatus("Wysłano żądanie usunięcia do " + c.name, "success");
       return true;
     } catch {
+      if (!characterOperationCurrent(operation)) return false;
       setStatus("Błąd wysyłki żądania", "error");
       return false;
     } finally {
@@ -3497,9 +3502,12 @@ export function createArkszeptLogic(deps) {
     if (leg.counter === undefined || leg.deleted) return false;
     const rc = contacts.get(leg.name);
     if (!rc || !rc.machine.session.active) return false;
+    const operation = captureCharacterOperation(rc);
+    if (!operation) return false;
     if (!gateForms(rc, bearerOf(rc), "usunięcie wiadomości")) return false;
     try {
       const sealed = await rc.machine.session.seal(buildDeleteInner([leg.counter]));
+      if (!characterOperationCurrent(operation)) return false;
       if (!sealed.ok) {
         setStatus(sealErrorMessage(sealed.reason), "error");
         return false;
@@ -3517,6 +3525,7 @@ export function createArkszeptLogic(deps) {
       };
       lastSentRef = sentRef;
       const result = await sendFrameLines(rc, sealed.frame, msgId, undefined, sentRef);
+      if (!characterOperationCurrent(operation)) return false;
       if (sentRef.failed) return false;
       if (!result.ok) {
         controlEcho.discard(ctlKey(msgId), controlOperationId);
@@ -3530,6 +3539,7 @@ export function createArkszeptLogic(deps) {
       if (completed || announce) setStatus("Wysłano żądanie usunięcia do " + rc.name, "success");
       return true;
     } catch {
+      if (!characterOperationCurrent(operation)) return false;
       setStatus("Błąd wysyłki żądania", "error");
       return false;
     }
