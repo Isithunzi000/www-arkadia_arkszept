@@ -8,7 +8,7 @@ Zakres: analiza statyczna kodu, zero zmian w repozytoriach.
 | | Dargoth (dg) | WWW |
 |---|---|---|
 | Repozytorium | `Isithunzi000/arkadia-dargoth-arkszept` | `Isithunzi000/www-arkadia_arkszept` |
-| HEAD (sprawdzony na żywo 2026-11-08) | `c0ed64393c0fe91674b20025dfc801410994fcbb` | `6effc0be6739475eaeb6b4df94c6f9da2982a8dc` |
+| HEAD (sprawdzony na żywo 2026-11-08) | `46e222aa630dcadd0c842a565dbac46885c30a96` | `58a0362c9823808df11cc66d2d98e7dae0f94e11` |
 | Wersja | 4.1.1 (release opublikowany) | 1.5.18 |
 | Norma produktu | `docs/ZASADY-TRANSPORTU.md` (2026-11-06) + audyt 53/53 zrealizowany | brak odpowiednika normy; model sprzed decyzji transportowych |
 

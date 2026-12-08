@@ -8,7 +8,7 @@ Plan wykonania: `docs/PLAN-CHROMIUM-www-1-6-0.md`
 
 | Pole | Wartość |
 |---|---|
-| Testowany HEAD: | `0cd800a8b3387fb6488cb904b9985378940a74c7` |
+| Testowany HEAD: | `752c70ce30abf45ab0620773f2314df94655b65c` |
 | SHA-256 paczki: | `434d7f107adbfa7ebad9b52859e9d12b308605714979067cf9303184fd97655a` |
 | Wersja manifestu: | `1.6.0` |
 | Node: | `v24.22.2` |
@@ -272,8 +272,8 @@ Kolumna „Komendy TAP” zawiera rzeczywiste wyniki TAP. „Łącznie” obejmu
 | Walidacja zawartości paczki i manifestu | ZALICZONA: 24 wpisy ZIP, manifest 1.6.0, zawartość zgodna bajtowo ze źródłami |
 | Zero komend zwrotnych przy odbiorze | ZALICZONE we wszystkich scenariuszach odbioru; brak automatycznych odpowiedzi i ponowień |
 | Zero komunikatów o dostarczeniu lub przeczytaniu | ZALICZONE: brak komunikatów o dostarczeniu lub przeczytaniu w pakiecie |
-| Higiena repo i zgodność zdalnego drzewa | ZALICZONA dla testowanego HEAD `0cd800a8b3387fb6488cb904b9985378940a74c7`; 294 pliki kodu, testów, skryptów i dokumentów bez niezgodności w bazowym drzewie |
-| Zielone wymagane CI na testowanym HEAD | ZALICZONE: Tests run `43373546454`, HEAD `0cd800a8b3387fb6488cb904b9985378940a74c7` |
+| Higiena repo i zgodność zdalnego drzewa | ZALICZONA dla testowanego HEAD `752c70ce30abf45ab0620773f2314df94655b65c`; 294 pliki kodu, testów, skryptów i dokumentów bez niezgodności w bazowym drzewie |
+| Zielone wymagane CI na testowanym HEAD | ZALICZONE: Tests run `43373546454`, HEAD `752c70ce30abf45ab0620773f2314df94655b65c` |
 | Osobna kontrola na żywo | OCZEKUJE — żadna z siedmiu kontroli nie została wykonana |
 
 ## 5. Decyzja
