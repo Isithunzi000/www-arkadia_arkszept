@@ -87,6 +87,7 @@ def main():
         raise SystemExit("BLAD: wersja ma byc w formacie X.Y.Z, dostalem: " + version)
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     out = os.path.join(here, "releases", PKG + "_" + version.replace(".", "_") + ".zip")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
     build(src_root, version, out)
 
 
