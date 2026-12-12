@@ -123,3 +123,15 @@ test('P9: manifest ma browser_specific_settings.gecko (id/update_url/min_version
   assert.equal(g.strict_min_version, '128.0', 'strict_min_version (root cert FF)');
 });
 
+test('P10: releases/*.xpi jest podpisanym artefaktem (META-INF, manifest w korzeniu)', () => {
+  const dir = join(ROOT, 'releases');
+  const xpis = readdirSync(dir).filter(f => f.endsWith('.xpi'));
+  assert.ok(xpis.length, 'brak podpisanego XPI w releases/');
+  const xpi = join(dir, xpis[0]);
+  const out = execSync(`unzip -Z1 "${xpi}"`, { encoding: 'utf8' });
+  assert.ok(out.split('\n').includes('manifest.json'),
+    'XPI bez manifest.json w KORZENIU archiwum');
+  for (const e of ['META-INF/mozilla.rsa', 'META-INF/mozilla.sf', 'META-INF/manifest.mf']) {
+    assert.ok(out.split('\n').includes(e), 'XPI bez ' + e + ' — niepodpisany');
+  }
+});
