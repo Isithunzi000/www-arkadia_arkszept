@@ -1,5 +1,5 @@
 // Sekcje README: Chrome i Firefox wyraznie oznaczone; link do najnowszego
-// wydania wskazuje to repo; aktualizacja FF opisana jako automatyczna.
+// XPI wskazuje GitHub Pages (jak zip Chrome); aktualizacja FF automatyczna.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -28,8 +28,8 @@ test('README: aktualizacja Firefox automatyczna przez updates.json', () => {
   assert.match(readme, /automatyczn/i, 'aktualizacja opisana jako automatyczna');
 });
 
-test('README: link do najnowszego wydania wskazuje to repo', () => {
+test('README: link do XPI wskazuje GitHub Pages (jak zip Chrome)', () => {
   assert.ok(
-    readme.includes(`https://github.com/Isithunzi000/www-arkadia_${PKG}/releases/latest`),
-    'link releases/latest z nazwa pakietu');
+    readme.includes(`https://isithunzi000.github.io/www-arkadia_${PKG}/arkadia_${PKG}.xpi`),
+    'plywajacy link XPI na Pages z nazwa pakietu');
 });

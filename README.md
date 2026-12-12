@@ -24,7 +24,7 @@ Rozszerzenie samo sprawdza dostępność nowej wersji i wyświetla powiadomienie
 
 ## Firefox
 
-1. Wejdź na [listę wydań](https://github.com/Isithunzi000/www-arkadia_arkszept/releases/latest) (pobieranie wymaga konta na GitHubie z dostępem do tego repozytorium) i pobierz najnowszy plik `arkadia_arkszept_*.xpi`
+1. Pobierz [arkadia_arkszept.xpi](https://isithunzi000.github.io/www-arkadia_arkszept/arkadia_arkszept.xpi) — zawsze najnowsza wersja
 2. Firefox: `about:addons` (Ctrl+Shift+A) → koło zębate ⚙ → **Zainstaluj dodatek z pliku…** → wskaż pobrany XPI
 3. Zatwierdź instalację — dodatek jest podpisany, działa bez trybu dewelopera
 

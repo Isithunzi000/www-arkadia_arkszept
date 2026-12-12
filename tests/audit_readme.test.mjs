@@ -24,12 +24,16 @@ test('R1: komplet sekcji per analogia www (6 naglowkow)', () => {
   }
 });
 
-test('R2: oba linki do zipa wskazuja alias Pages arkadia_arkszept.zip', () => {
+test('R2: linki Pages wskazuja stale aliasy zipa i xpi (najnowsza wersja)', () => {
   const links = readme.match(/https:\/\/isithunzi000\.github\.io\/www-arkadia_arkszept\/[^\s)\]]+/g) || [];
   assert.ok(links.length >= 2, `za malo linkow Pages (${links.length})`);
+  assert.ok(links.some(l => l.includes('arkadia_arkszept.zip')),
+    'brak stalego aliasu zipa: arkadia_arkszept.zip');
+  assert.ok(links.some(l => l.includes('arkadia_arkszept.xpi')),
+    'brak stalego aliasu xpi: arkadia_arkszept.xpi');
   for (const l of links) {
-    assert.ok(l.includes('arkadia_arkszept.zip'),
-      `link nie wskazuje stalego aliasu zipa: ${l}`);
+    assert.ok(l.includes('arkadia_arkszept.zip') || l.includes('arkadia_arkszept.xpi'),
+      `link nie wskazuje stalego aliasu (zip lub xpi): ${l}`);
   }
 });
 
