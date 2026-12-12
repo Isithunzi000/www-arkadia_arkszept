@@ -1,6 +1,6 @@
 # arkadia_arkszept
 
-Rozszerzenie Chrome: **szyfrowane szepty** między graczami dla oficjalnego
+Rozszerzenie do przeglądarki (Chrome i Firefox): **szyfrowane szepty** między graczami dla oficjalnego
 klienta [arkadia.rpg.pl](https://arkadia.rpg.pl). Serwer gry nie widzi
 treści — klucze sesji ustalane są automatycznie przy parowaniu (X25519),
 bez haseł do przepisywania; wystarczy porównać z rozmówcą kod
@@ -8,19 +8,31 @@ bezpieczeństwa poza grą. Drut w pełni zgodny z pluginem
 [ArkSzept dla Dargotha](https://github.com/Isithunzi000/arkadia-dargoth-arkszept)
 — obie wersje rozmawiają ze sobą wymiennie.
 
-## Instalacja
+## Instalacja (Chrome)
 
 1. Pobierz [arkadia_arkszept.zip](https://isithunzi000.github.io/www-arkadia_arkszept/arkadia_arkszept.zip)
 2. Rozpakuj ZIP — powstanie folder `arkadia_arkszept`
 3. Chrome: `chrome://extensions/` → włącz **Tryb deweloperski** → **Wczytaj rozpakowany** → wskaż folder `arkadia_arkszept`
 
-## Aktualizacja
+## Aktualizacja (Chrome)
 
 Rozszerzenie samo sprawdza dostępność nowej wersji i wyświetla powiadomienie.
 
 1. Pobierz nowy [arkadia_arkszept.zip](https://isithunzi000.github.io/www-arkadia_arkszept/arkadia_arkszept.zip)
 2. Rozpakuj do **tego samego folderu** `arkadia_arkszept` (nadpisz pliki)
 3. Chrome: `chrome://extensions/` → kliknij **↺** na rozszerzeniu arkadia_arkszept
+
+## Firefox
+
+1. Wejdź na [listę wydań](https://github.com/Isithunzi000/www-arkadia_arkszept/releases/latest) (pobieranie wymaga konta na GitHubie z dostępem do tego repozytorium) i pobierz najnowszy plik `arkadia_arkszept_*.xpi`
+2. Firefox: `about:addons` (Ctrl+Shift+A) → koło zębate ⚙ → **Zainstaluj dodatek z pliku…** → wskaż pobrany XPI
+3. Zatwierdź instalację — dodatek jest podpisany, działa bez trybu dewelopera
+
+Wymagania: **Firefox 128 lub nowszy**.
+
+### Aktualizacja (Firefox)
+
+Całkowicie automatyczna — co jakiś czas Firefox sprawdza `updates.json` na GitHub Pages i sam pobiera oraz instaluje nową wersję. Nic nie trzeba pobierać ani klikać; nową wersję widać na liście `about:addons`.
 
 ## Użycie
 
