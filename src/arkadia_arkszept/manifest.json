@@ -1,8 +1,18 @@
 {
   "manifest_version": 3,
   "name": "arkadia_arkszept",
-  "version": "1.7.2",
+  "version": "1.7.3",
   "description": "Prywatne, szyfrowane szepty między graczami (alias /arkszept)",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "arkadia_arkszept@isithunzi000",
+      "update_url": "https://isithunzi000.github.io/www-arkadia_arkszept/updates.json",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  },
   "content_scripts": [
     {
       "matches": [

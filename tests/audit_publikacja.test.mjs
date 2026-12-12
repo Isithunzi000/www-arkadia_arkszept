@@ -17,19 +17,20 @@
 // RED przed W8.1: P4, P5, P6, P8 (4/8).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { execSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = join(ROOT, 'src', 'arkadia_arkszept');
 // W23: release 1.1.0 — port 1:1 z dg rp 4.0.9 (fale W19-W22: audyt
 // tekstowy + wyparcie wynalazkow www)
-const RELEASE_VER = '1.7.2';
-const ZIP_NAME = 'arkadia_arkszept_1_7_2.zip';
+const RELEASE_VER = '1.7.3';
+const ZIP_NAME = 'arkadia_arkszept_1_7_3.zip';
 const ZIP_PATH = join(ROOT, 'releases', ZIP_NAME);
 
 const manifest = JSON.parse(readFileSync(join(SRC, 'manifest.json'), 'utf8'));
@@ -95,11 +96,30 @@ test('P7: LICENSE AGPL-3.0 w korzeniu repo', () => {
     'LICENSE nie wyglada na AGPL/GPL');
 });
 
-test('P8: smoke build Pages — node scripts/build.js daje exit 0 i index.json z wersja', () => {
-  const r = spawnSync('node', [join(ROOT, 'scripts', 'build.js')], { encoding: 'utf8' });
+test('P8: smoke build Pages — node scripts/build.js z XPI daje exit 0 i index.json z wersja', () => {
+  // Build wymaga podpisanego XPI (kanal FF) — P8 podaje fixture o znanych
+  // bajtach; tresc XPI nie jest interpretowana (kopia + hash do updates.json).
+  const fakeXpi = join(tmpdir(), 'p8-fake-signed.xpi');
+  writeFileSync(fakeXpi, 'p8-fake-xpi');
+  const r = spawnSync('node', [join(ROOT, 'scripts', 'build.js'), fakeXpi],
+    { encoding: 'utf8' });
   assert.equal(r.status, 0,
-    'build.js padl (ESM/CJS?):\n' + (r.stderr || '').slice(0, 600));
+    'build.js padl (ESM/CJS? brak XPI?):\n' + (r.stderr || '').slice(0, 600));
   const idx = JSON.parse(readFileSync(join(ROOT, 'dist', 'index.json'), 'utf8'));
   assert.equal(idx.version, RELEASE_VER, 'index.json: zla wersja');
   assert.equal(idx.zip, ZIP_NAME, 'index.json: zly zip');
 });
+
+// Fala FF (2026-12-12): kanal Firefoksa — gecko w manifestzie i podpisany
+// XPI w releases/. Bez tego Firefox nie zaktualizuje rozszerzenia, a
+// niepodpisany plik .xpi jest odrzucany jako "uszkodzony dodatek".
+test('P9: manifest ma browser_specific_settings.gecko (id/update_url/min_version)', () => {
+  const g = manifest.browser_specific_settings && manifest.browser_specific_settings.gecko;
+  assert.ok(g, 'brak browser_specific_settings.gecko w manifest.json');
+  assert.equal(g.id, 'arkadia_arkszept@isithunzi000', 'gecko.id');
+  assert.match(g.update_url || '',
+    /^https:\/\/isithunzi000\.github\.io\/www-arkadia_arkszept\/updates\.json$/,
+    'gecko.update_url ma wskazywac updates.json na Pages: ' + g.update_url);
+  assert.equal(g.strict_min_version, '128.0', 'strict_min_version (root cert FF)');
+});
+

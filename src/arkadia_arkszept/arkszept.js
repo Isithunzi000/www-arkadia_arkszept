@@ -1,4 +1,4 @@
-// arkadia_arkszept v1.7.2 | 20-11-2026
+// arkadia_arkszept v1.7.3 | 12-12-2026
 (function () {
   'use strict';
 
@@ -7,8 +7,12 @@
 
   if (typeof Input === 'undefined') return;
 
-  var EXT_VERSION  = '1.7.2';
-  var EXT_DATE     = '20-11-2026';
+  function isFirefox() {
+    try { return /firefox/i.test(navigator.userAgent); } catch (e) { return false; }
+  }
+
+  var EXT_VERSION  = '1.7.3';
+  var EXT_DATE     = '12-12-2026';
   var UPDATE_URL   = 'https://isithunzi000.github.io/www-arkadia_arkszept/index.json';
 
   var Z_UPDATE = 99999;
@@ -450,6 +454,7 @@
   }
 
   setTimeout(function () {
+    if (isFirefox()) return; // natywna aktualizacja FF z updates.json
     fetch(UPDATE_URL, { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (data) {

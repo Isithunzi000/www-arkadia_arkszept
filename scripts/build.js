@@ -70,6 +70,52 @@ console.log('Guard wersji OK: ' + version);
 fs.copyFileSync(path.join(RELEASES, latestZip), path.join(DIST, latestZip));
 fs.copyFileSync(path.join(RELEASES, latestZip), path.join(DIST, 'arkadia_arkszept.zip'));
 
+// Kanal Firefoksa: do dist/ trafia PODPISANY XPI (artefakt z joba podpisujacego;
+// AMO dopisuje sygnature, wiec nie jest bajtowo identyczny z zipa w releases/).
+// Bez XPI build pada — publikacja dist/ bez kanalu aktualizacji FF jest bledem.
+var crypto = require('crypto');
+var pkgName = 'arkadia_arkszept';
+var geckoId = (function () {
+  var m = unzipText(latestZip, pkgDir + '/manifest.json')
+    .match(/"id"\s*:\s*"([^"]+)"/);
+  return m && m[1];
+})();
+if (!geckoId) {
+  console.error('BLAD: brak browser_specific_settings.gecko.id w manifest.json');
+  process.exit(1);
+}
+
+var signedXpiArg = process.argv[2];
+if (!signedXpiArg) {
+  console.error('BLAD: brak sciezki podpisanego XPI (argv[2]) — dist/ bez kanalu FF nie wolno publikowac');
+  process.exit(1);
+}
+var signedXpi = path.resolve(process.cwd(), signedXpiArg);
+if (!fs.existsSync(signedXpi)) {
+  console.error('BLAD: podpisany XPI nie istnieje: ' + signedXpi);
+  process.exit(1);
+}
+
+var xpiVersioned = pkgName + '_' + vParts.join('_') + '.xpi';
+fs.copyFileSync(signedXpi, path.join(DIST, xpiVersioned));
+fs.copyFileSync(signedXpi, path.join(DIST, pkgName + '.xpi'));
+var xpiHash = crypto.createHash('sha256').update(fs.readFileSync(signedXpi)).digest('hex');
+
+// updates.json w formacie Mozilli dla self-hosted (id z manifestu):
+// https://extensionworkshop.com/documentation/manage/updating-your-extension/
+var updates = {
+  addons: {}
+};
+updates.addons[geckoId] = {
+  updates: [{
+    version: version,
+    update_link: 'https://isithunzi000.github.io/www-' + pkgName + '/' + xpiVersioned,
+    update_hash: 'sha256:' + xpiHash
+  }]
+};
+fs.writeFileSync(path.join(DIST, 'updates.json'), JSON.stringify(updates, null, 2));
+console.log('updates.json: ' + geckoId + ' -> ' + xpiVersioned + ' sha256:' + xpiHash.slice(0, 12) + '...');
+
 var index = {
   built:   new Date().toISOString(),
   version: version,

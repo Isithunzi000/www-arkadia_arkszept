@@ -24,7 +24,10 @@ function makeGoodZip(root, name) {
   }
   const v = ver.slice(1).join('.');
   const arkJs = `// ${PKG} v${v} | 01-01-2020\nvar EXT_VERSION  = '${v}';\nvar EXT_DATE     = '01-01-2020';\n`;
-  const man = JSON.stringify({ version: v });
+  const man = JSON.stringify({
+    version: v,
+    browser_specific_settings: { gecko: { id: PKG + '@isithunzi000' } },
+  });
   const r = spawnSync('python3', [
     '-c',
     'import sys, zipfile; zf = zipfile.ZipFile(sys.argv[1], "w"); ' +
@@ -49,7 +52,12 @@ function makeFixture(zipNames) {
 }
 
 function runBuild(root) {
-  const r = spawnSync('node', [path.join(root, 'scripts', 'build.js')], { encoding: 'utf8' });
+  // Build wymaga podpisanego XPI (kanal FF) — fixture o znanych bajtach;
+  // build ma go tylko kopiowac i liczyc hash, nie interpretowac.
+  const fake = path.join(root, 'signed.xpi');
+  fs.writeFileSync(fake, 'fake-signed-xpi');
+  const r = spawnSync('node', [path.join(root, 'scripts', 'build.js'), fake],
+    { encoding: 'utf8' });
   return { status: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
 
