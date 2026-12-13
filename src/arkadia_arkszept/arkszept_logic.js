@@ -1057,6 +1057,16 @@ export function createArkszeptLogic(deps) {
   }
 
   // --- kontekstowe bledy wysylki (okno po wlasnej wysylce) 1:1 ---
+  // L2-5: linia odmowy serwera nigdy nie wraca do gracza surowo. Echo
+  // konsumuje rejestrację wysyłki przed odmową serwera, więc werdykt mask
+  // jest bezwarunkowy; bez rejestracji zostaje status z rodzaju błędu.
+  function sendErrorVerdict(errKind, bearer) {
+    if (!handleSendError(errKind, bearer)) {
+      setStatus(SEND_ERROR_MSGS[errKind], "error");
+    }
+    return { action: "mask" };
+  }
+
   function handleSendError(errKind, bearer) {
     const sentRef = sendErrors.matchError(bearer);
     if (!sentRef) return false;
@@ -1209,15 +1219,23 @@ export function createArkszeptLogic(deps) {
     if (tUpper.length >= 9) {
       const msgId = tUpper.slice(6, 9);
       const echoTarget = echoTargetRaw || "";
+      const isCurrentCtrlEcho = (meta) => {
+        const host = contacts.get(meta.contactName);
+        return !!host && host.characterGeneration === meta.characterGeneration &&
+          host.machine.session.epoch === meta.epoch;
+      };
       const controlMatched = controlEcho.matchEcho(ctlKey(msgId), {
         payload: tUpper,
         recipient: trimEdges(echoTarget),
         bearer: bearer,
-      }, (meta) => {
-        const host = contacts.get(meta.contactName);
-        return !!host && host.characterGeneration === meta.characterGeneration &&
-          host.machine.session.epoch === meta.epoch;
-      });
+      }, isCurrentCtrlEcho) || controlEcho.matchEcho(ctlKey(msgId), {
+        // L2-8: echo gry niesie dopełniacz celu; rejestracja ramki kontrolnej
+        // trzyma miejscownik dla szeptu — przy imionach o różnych formach
+        // druga próba z miejscownikiem kontaktu rozpoznanego po dopełniaczu
+        payload: tUpper,
+        recipient: dativeByGenitive(echoTarget),
+        bearer: bearer,
+      }, isCurrentCtrlEcho);
       if (controlMatched) return { action: "mask" };
       const pKey = resolvePendingKey(msgId, echoTarget);
       const pending = pKey && !ambiguousPendingSends.has(pKey) ? pendingSends.get(pKey) : undefined;
@@ -1238,6 +1256,15 @@ export function createArkszeptLogic(deps) {
     // W3: flaga foreign — kolorowanie robi shim (colorWhole z index.ts);
     // zmiana UI-kontraktu, drut nietkniety.
     return { action: "replace", text: originalLine ?? tRawT, foreign: true };
+  }
+
+  // L2-8: miejscownik kontaktu rozpoznanego jednoznacznie po dopełniaczu
+  // z linii echa; pusty wynik = brak jednoznacznego kontaktu (druga próba
+  // korelacji echa kontrolnego po prostu nie trafia)
+  function dativeByGenitive(genitiveRaw) {
+    const cands = findByGenitive(trimEdges(genitiveRaw).toLowerCase());
+    if (cands.length !== 1) return "";
+    return cands[0].dative || "";
   }
 
   // A1: klucz pending dla msgId z echa. Najpierw próba rozpoznania właściciela
@@ -1340,10 +1367,10 @@ export function createArkszeptLogic(deps) {
     m = line.match(TELEPATHY_LOCAL_RE);
     if (m) return ingestIncomingLine(trimEdges(m[1]), m[2], "telepatia", line);
 
-    if (ERR_WHISPER_RE.test(line)) return handleSendError("generic", "szept") ? { action: "mask" } : { action: "pass" };
-    if (ERR_TELEPATHY_RE.test(line)) return handleSendError("generic", "telepatia") ? { action: "mask" } : { action: "pass" };
-    if (ERR_TELEPATHY_OFFLINE_RE.test(line)) return handleSendError("offline", "telepatia") ? { action: "mask" } : { action: "pass" };
-    if (ERR_TELEPATHY_INACTIVE_RE.test(line)) return handleSendError("inactive", "telepatia") ? { action: "mask" } : { action: "pass" };
+    if (ERR_WHISPER_RE.test(line)) return sendErrorVerdict("generic", "szept");
+    if (ERR_TELEPATHY_RE.test(line)) return sendErrorVerdict("generic", "telepatia");
+    if (ERR_TELEPATHY_OFFLINE_RE.test(line)) return sendErrorVerdict("offline", "telepatia");
+    if (ERR_TELEPATHY_INACTIVE_RE.test(line)) return sendErrorVerdict("inactive", "telepatia");
 
     return { action: "pass" };
   }

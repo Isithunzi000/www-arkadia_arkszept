@@ -149,15 +149,17 @@ test("jawny szept od kontaktu z wylaczonym szyfrowaniem: pass + lustrzany wpis",
   assert.equal(entry.text, "jawny tekst bez szyfrowania", "tresc lustrzana do historii");
 });
 
-test("blad gry w oknie wysylki: mask + wpis failed; poza oknem: pass", async () => {
+test("blad gry w oknie wysylki: mask + wpis failed; poza oknem: mask + status", async () => {
   const { A } = await makePaired();
   await A.logic.sendText("Boria", "kolejny tajny");
   const vIn = A.logic.onLine("Szepnij komu co?");
   assert.equal(vIn.action, "mask", "blad w oknie zjada linie");
   const entry = A.logic.getContact("Boria").history.filter((e) => e.dir === "out").pop();
   assert.equal(entry.status, "nie-wyslano", "wpis failed po kontekstowym bledzie");
+  // L2-5 (testy live 2026-12-13): echo konsumuje rejestracje wysylki przed
+  // odmowa serwera — werdykt mask jest bezwarunkowy, status z rodzaju bledu
   const vOut = A.logic.onLine("Szepnij komu co?");
-  assert.equal(vOut.action, "pass", "poza oknem zero reakcji");
+  assert.equal(vOut.action, "mask", "poza oknem: mask bezwarunkowy + status");
 });
 
 test("telepatia zdalna: rozbrzmiewa glos <dopelniacz> -> kontakt po indeksie odwrotnym", async () => {

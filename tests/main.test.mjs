@@ -47,7 +47,7 @@ test("main: modul montuje panel, shim dostaje werdyktownik, core widoczne", () =
   assert.ok(host(), "panel w DOM strony");
   assert.ok(host().shadowRoot, "shadow DOM");
   assert.equal(typeof captured.lineHandler, "function", "setLineHandler od shim");
-  assert.equal(captured.lineHandler("Szepnij komu co?").action, "pass", "werdyktownik zywy");
+  assert.equal(captured.lineHandler("Szepnij komu co?").action, "mask", "werdyktownik zywy (mask bezwarunkowy L2-5)");
   assert.ok(core && core.logic && core.panel, "core: logic + panel");
 });
 
