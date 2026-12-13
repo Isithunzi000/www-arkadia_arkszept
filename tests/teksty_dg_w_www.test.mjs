@@ -64,6 +64,15 @@ const OBSOLETE_TRANSPORT_LITERALS = new Set([
   "Wysyłanie odrzucenia oferty…",
 ]);
 
+// Literaly wycofane z obu produktow ustaleniami z testow live 2026-12-13
+// (pozycja menu „Usuń parowanie lokalnie" — parowanie kasuje wylacznie
+// zdalny UNPAIR). Pin mirrora w repo testow (4.2.2) jeszcze je niesie,
+// wiec guard nie moze wymuszac ich obecnosci w www; test
+// unpair_local_removal.test.mjs pilnuje, zeby nigdy nie wrocily.
+const REMOVED_UI_LITERALS = new Set([
+  "Parowanie usunięte lokalnie — nie wysłano żadnej komendy",
+]);
+
 // ---------------------------------------------------------------------------
 // ALLOWLIST — legalne braki w www, wyacznie KONSTRUKCJA klienta:
 // "Enter wysyła" — instrukcja binda kompozera dg (www nie renderuje jej
@@ -85,7 +94,8 @@ test("W25: guard odwrotnny wyciaga litery UI z dg", () => {
 test("W25: kazdy aktualny literal UI dg istnieje w www (minus allowlista)", () => {
   const allowed = new Set(ALLOWLIST.map((a) => a.lit));
   const missing = literals.filter((l) =>
-    !allowed.has(l) && !OBSOLETE_TRANSPORT_LITERALS.has(l) && !WWW.includes(l));
+    !allowed.has(l) && !OBSOLETE_TRANSPORT_LITERALS.has(l) &&
+    !REMOVED_UI_LITERALS.has(l) && !WWW.includes(l));
   assert.deepEqual(missing, [],
     "litery dg nieobecne w www: " + JSON.stringify(missing));
 });
@@ -93,6 +103,11 @@ test("W25: kazdy aktualny literal UI dg istnieje w www (minus allowlista)", () =
 test("3.5: przestarzale literaly transportu nigdy nie wystepuja w www", () => {
   const stale = [...OBSOLETE_TRANSPORT_LITERALS].filter((l) => WWW.includes(l));
   assert.deepEqual(stale, [], "przestarzale litery transportu: " + JSON.stringify(stale));
+});
+
+test("W25: wycofane litery UI nigdy nie wracaja do www", () => {
+  const back = [...REMOVED_UI_LITERALS].filter((l) => WWW.includes(l));
+  assert.deepEqual(back, [], "wycofane litery w www: " + JSON.stringify(back));
 });
 
 test("W25: allowlista konstrukcyjna — wpisy udokumentowane", () => {
