@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "arkadia_arkszept",
-  "version": "1.7.3",
+  "version": "1.7.4",
   "description": "Prywatne, szyfrowane szepty między graczami (alias /arkszept)",
   "browser_specific_settings": {
     "gecko": {
