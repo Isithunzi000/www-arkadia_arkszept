@@ -71,6 +71,11 @@ const OBSOLETE_TRANSPORT_LITERALS = new Set([
 // unpair_local_removal.test.mjs pilnuje, zeby nigdy nie wrocily.
 const REMOVED_UI_LITERALS = new Set([
   "Parowanie usunięte lokalnie — nie wysłano żadnej komendy",
+  // fala 7 (ustal. 7): obietnica "mniej linii" nie byla prawdziwa —
+  // drabinka gray miesci sie tam, gdzie kolor (pomiar 2026-12-14).
+  // Pin mirrora w repo testow (4.2.2) jeszcze ja niesie; test
+  // ios_gray_ladder.test.mjs pilnuje, zeby nigdy nie wrocila.
+  "Wyślij w skali szarości (mniej linii)",
 ]);
 
 // ---------------------------------------------------------------------------
