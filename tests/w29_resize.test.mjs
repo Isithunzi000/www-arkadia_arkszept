@@ -5,9 +5,9 @@
 // dg), zapis {w,h,left,top} do localStorage (klucz arkszept.win_geom,
 // konwencja jak arkszept.emoji_recent L1611) i przywrocenie przed RO,
 // zeby applyLayout od razu liczyl na docelowej szerokosci.
-// W31 (D1): domysl 360x560 — szerokosc 1:1 z dg (initialWidth 360,
-// useDockablePopup L139), wysokosc podbita z 480 (dg ma auto-height —
-// www musi miec liczbe, to rozjazd wymuszony klientem).
+// W31 (D1): domysl podniesiony do 480x680 ustaleniami z testow live
+// 2026-12-13 (360x560 dalo za waskie okno); zapisana geometria per
+// postac nadal wygrywa z domyslem.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -103,18 +103,18 @@ test("W29: grip .resize-grip istnieje w wrapie", async () => {
   assert.ok($(root, ".resize-grip"), "grip istnieje");
 });
 
-test("W29/W31: domyslny rozmiar 360x560 inline bez zapisu (1:1 dg szer. 360)", async () => {
+test("W29/W31: domyslny rozmiar 480x680 inline bez zapisu (live 2026-12-13)", async () => {
   storeMap.clear();
   const { root } = await fixture();
   const wrap = $(root, ".wrap");
-  assert.equal(wrap.style.width, "360px", "szerokosc domyslna 1:1 dg");
-  assert.equal(wrap.style.height, "560px", "wysokosc domyslna (dg: auto)");
+  assert.equal(wrap.style.width, "480px", "szerokosc domyslna");
+  assert.equal(wrap.style.height, "680px", "wysokosc domyslna");
 });
 
 test("W29: przeciaganie gripa zmienia rozmiar wrapu", async () => {
   storeMap.clear();
   const { dom, root } = await fixture();
-  const wrap = dragGrip(dom, root, 360, 560, 500, 640);
+  const wrap = dragGrip(dom, root, 480, 680, 500, 640);
   assert.equal(wrap.style.width, "500px", "szerokosc rosnie");
   assert.equal(wrap.style.height, "640px", "wysokosc rosnie");
 });
@@ -122,7 +122,7 @@ test("W29: przeciaganie gripa zmienia rozmiar wrapu", async () => {
 test("W29: clamp min 280x250", async () => {
   storeMap.clear();
   const { dom, root } = await fixture();
-  const wrap = dragGrip(dom, root, 360, 560, 100, 90);
+  const wrap = dragGrip(dom, root, 480, 680, 100, 90);
   assert.equal(parseInt(wrap.style.width, 10) >= 280, true, `min szerokosc 280 (jest ${wrap.style.width})`);
   assert.equal(parseInt(wrap.style.height, 10) >= 250, true, `min wysokosc 250 (jest ${wrap.style.height})`);
 });
@@ -130,7 +130,7 @@ test("W29: clamp min 280x250", async () => {
 test("W29: geometria zapisuje sie do localStorage (arkszept.win_geom)", async () => {
   storeMap.clear();
   const { dom, root } = await fixture();
-  dragGrip(dom, root, 360, 560, 500, 640);
+  dragGrip(dom, root, 480, 680, 500, 640);
   const raw = storeMap.get("arkszept.win_geom");
   assert.ok(raw, "klucz arkszept.win_geom zapisany");
   const geom = JSON.parse(raw);
@@ -144,7 +144,7 @@ test("W29: nowa instancja panelu przywraca zapisana geometrie", async () => {
   storeMap.clear();
   {
     const { dom, root } = await fixture(800, "adal");
-    dragGrip(dom, root, 360, 560, 560, 660);
+    dragGrip(dom, root, 480, 680, 560, 660);
   }
   // druga instancja (inny dom, ten sam storage): przywrocenie
   {
@@ -159,7 +159,7 @@ test("W29: przywrocenie dzieje sie w buildzie, przed open() i RO", async () => {
   storeMap.clear();
   {
     const { dom, root } = await fixture(800, "adal");
-    dragGrip(dom, root, 360, 560, 560, 660);
+    dragGrip(dom, root, 480, 680, 560, 660);
   }
   // nowa instancja BEZ open(): geometria ma byc juz na wrapie
   const dom2 = makeDom(800);

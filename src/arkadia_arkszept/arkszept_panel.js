@@ -712,10 +712,12 @@ export function createArkszeptPanel(opts) {
   // na koncu, zeby pierwszy applyLayout liczyl na docelowej szerokosci.
   const WIN_GEOM_KEY = "arkszept.win_geom";
   const WIN_MIN_W = 280, WIN_MIN_H = 250;
-  // W31 (D1): szerokosc 1:1 z dg (initialWidth 360, useDockablePopup);
-  // wysokosc 560 — dg ma auto-height popupu, www musi miec liczbe
-  // (rozjazd wymuszony klientem www), 480 zostawialo ~150px na historie.
-  const WIN_DEFAULT_W = 360, WIN_DEFAULT_H = 560;
+  // Domysl 480x680 (ustalenia z testow live 2026-12-13): wiekszy panel
+  // daje historyjke i kompozycje bez przewijania; 360x560 bylo 1:1 z dg
+  // (initialWidth 360), ale w praktyce za waskie. Wysokosc liczba —
+  // dg ma auto-height popupu, www musi miec liczbe (rozjazd wymuszony
+  // klientem www).
+  const WIN_DEFAULT_W = 480, WIN_DEFAULT_H = 680;
 
   // Jedna bramka geometrii dla restore, dragu, resize i zmiany viewportu.
   // Okno ma pozostać w całości osiągalne także po zmniejszeniu ekranu.
