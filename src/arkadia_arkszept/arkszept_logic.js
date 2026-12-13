@@ -971,7 +971,14 @@ export function createArkszeptLogic(deps) {
   // --- ramki kontrolne (PAIR_OFFER / PAIR_ACCEPT / RESET_NOTIFY) 1:1 ---
   async function handleControlFrame2(sender, frame, operation) {
     const c = sender !== "" ? findContactCi(sender) : null;
-    if (!c) return;
+    if (!c) {
+      // L1-3a: oferta od postaci spoza kontaktow — notka w konsoli gry
+      // (panel moze byc zamkniety); styl [nazwa] jak imperium_cal, ASCII
+      if (sender !== "" && frame.type === "offer" && frame.pub) {
+        printGame("[ArkSzept] " + sender + " zaprasza Cie do tajemniczej rozmowy - dodaj " + sender + " do kontaktow i sparujcie sie.");
+      }
+      return;
+    }
     if (frame.type === "offer" && frame.pub) {
       const r = c.machine.rxOffer(frame.pub, frame.caps);
       appendHistory(c, { ts: now(), dir: "info", kind: "info", text: "Oferta parowania od " + c.name });

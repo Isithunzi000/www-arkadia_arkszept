@@ -3552,6 +3552,43 @@ export function createArkszeptPanel(opts) {
     pairzone.style.display = "";
     const m = c.machine;
     const state = m ? m.state : "niesparowany";
+    // L1-6 (parity z dg renderBanner): obsługa oferty przychodzącej zawsze
+    // PRZED galezią sparowany — w stanie sparowanym nowa oferta rozmówcy
+    // to ponowne parowanie i musi być widoczna (testy live 2026-12-13)
+    if (canAcceptOffer(c)) {
+      // W19 1:1 z dg L3930
+      pairzone.appendChild(mkBtn("primary", "Akceptuj", "Akceptuj otrzymaną ofertę parowania", () => {
+        void runBusy(() => logic.accept(c.name));
+      }));
+      // B6 (rp 4.0.4): jawne odrzucenie — rozmówca dostaje PAIR_REJECT
+      pairzone.appendChild(mkBtn("danger", "Odrzuć", "Odrzucasz ofertę parowania — rozmówca dowie się o odrzuceniu", () => {
+        void runBusy(() => logic.reject(c.name));
+      }));
+      const note = doc.createElement("span");
+      // rp 4.0.9/1: jednolita fraza "Oferta parowania od X" (baner dg L3927)
+      note.textContent = "Oferta parowania od " + c.name + " — zaakceptuj, aby ustalić szyfrowane połączenie.";
+      note.title = note.textContent;
+      pairzone.appendChild(note);
+      return;
+    }
+    if (m.incoming) {
+      // W19 1:1 z dg L3944: skrzyżowane oferty u strony LO — tylko info,
+      // bez CTA (canAcceptOffer powyżej rozstrzygnął LO-priority)
+      const note = doc.createElement("span");
+      note.textContent = "Obie strony wysłały ofertę naraz — poczekaj, aż rozmówca zaakceptuje Twoją.";
+      note.title = note.textContent;
+      pairzone.appendChild(note);
+      // L1-3b: własna oferta nadal oczekuje — Anuluj dostępny także przy
+      // skrzyżowaniu LO z incoming (parity z dg renderBanner)
+      if (m.pendingCount > 0) {
+        pairzone.appendChild(mkBtn("", "Anuluj ofertę",
+          "Anuluje wyłącznie lokalną oczekującą ofertę — bez wysyłania komendy", () => {
+            const result = logic.cancelPairOffer(c.name);
+            if (result.ok) renderAll();
+          }));
+      }
+      return;
+    }
     if (state === "sparowany" && m.pendingCount > 0) {
       appendPendingPairOffer(c);
       return;
@@ -3610,31 +3647,7 @@ export function createArkszeptPanel(opts) {
       // potwierdzeniem "Na pewno? [Tak][Nie]" (dg L4050-4053, L4278-4284)
       return;
     }
-    if (canAcceptOffer(c)) {
-      // W19 1:1 z dg L3930
-      pairzone.appendChild(mkBtn("primary", "Akceptuj", "Akceptuj otrzymaną ofertę parowania", () => {
-        void runBusy(() => logic.accept(c.name));
-      }));
-      // B6 (rp 4.0.4): jawne odrzucenie — rozmówca dostaje PAIR_REJECT
-      pairzone.appendChild(mkBtn("danger", "Odrzuć", "Odrzucasz ofertę parowania — rozmówca dowie się o odrzuceniu", () => {
-        void runBusy(() => logic.reject(c.name));
-      }));
-      const note = doc.createElement("span");
-      // rp 4.0.9/1: jednolita fraza "Oferta parowania od X" (baner dg L3927)
-      note.textContent = "Oferta parowania od " + c.name + " — zaakceptuj, aby ustalić szyfrowane połączenie.";
-      note.title = note.textContent;
-      pairzone.appendChild(note);
-      return;
-    }
-    if (m.incoming) {
-      // W19 1:1 z dg L3944: skrzyżowane oferty u strony LO — tylko info,
-      // bez CTA (canAcceptOffer powyżej rozstrzygnął LO-priority)
-      const note = doc.createElement("span");
-      note.textContent = "Obie strony wysłały ofertę naraz — poczekaj, aż rozmówca zaakceptuje Twoją.";
-      note.title = note.textContent;
-      pairzone.appendChild(note);
-      return;
-    }
+    // (gałęzie canAcceptOffer / m.incoming przeniesione wyżej — L1-6)
     if (m.pendingCount > 0) {
       // Jedyna oferta pozostaje widoczna do swiadomej decyzji: akceptacji,
       // odrzucenia przez rozmowce albo lokalnego anulowania.
