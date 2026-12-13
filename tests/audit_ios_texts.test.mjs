@@ -89,8 +89,12 @@ test('A4: podgląd obrazu — nagłówek i anuluj 1:1 z rp; rozjazdy odnotowane'
     'label podpisu 1:1 rp L7248-7250 (nie placeholder)'
   );
   assert.ok(
-    panel.includes('Wyślij w skali szarości (mniej linii)'),
-    'toggle gray 1:1 rp L7245'
+    panel.includes('Wyślij w skali szarości'),
+    'toggle gray 1:1 rp L7245 (bez "mniej linii" — fala 7, ustal. 7)'
+  );
+  assert.ok(
+    !panel.includes('mniej linii'),
+    'etykieta gray bez nieprawdziwego "mniej linii" (ustal. 7)'
   );
   assert.ok(
     panel.includes('img.alt = "Podgląd obrazu po kompresji"'),

@@ -4130,7 +4130,7 @@ export function createArkszeptPanel(opts) {
       })();
     });
     grayRow.appendChild(gray);
-    grayRow.appendChild(doc.createTextNode(" Wyślij w skali szarości (mniej linii)"));
+    grayRow.appendChild(doc.createTextNode(" Wyślij w skali szarości"));
     view.appendChild(grayRow);
 
     const capRow = doc.createElement("div");

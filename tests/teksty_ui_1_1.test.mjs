@@ -129,7 +129,7 @@ const POPRAWKI = [
   // fala B4: meta przez imagePreviewLabel z ios_state.js (kontrakt:
   // final «AVIF · W×H · jakość Q»; stara konstrukcja «px q» wykarczowana)
   {id: "P21", forbidden: 'preview.maxDim + " px q" + preview.quality', required: 'imagePreviewLabel(preview, preview.lines, iosEta(preview.lines))'},
-  {id: "P22", forbidden: '"Skala szarości — mniejszy rozmiar"', required: 'Wyślij w skali szarości (mniej linii)'},
+  {id: "P22", forbidden: '"Skala szarości — mniejszy rozmiar"', required: 'Wyślij w skali szarości'},
   {id: "P23a", forbidden: 'capInput.placeholder = "podpis obrazu (opcjonalny)"', required: '"Podpis (opcjonalny):"'},
   // P23b: VOS zachowuje placeholder (dg L6704); wymagana etykieta VOS
   {id: "P23b", forbidden: null, required: 'className = "vos-caplabel"'},

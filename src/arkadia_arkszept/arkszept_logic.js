@@ -3258,9 +3258,13 @@ export function createArkszeptLogic(deps) {
     }
     // 7K-B1: adaptacyjny start — wolny enkoder (avg > 1200 ms) pomija
     // rungi > 640 px; pierwszy pomiar zawsze od pełnej drabinki.
+    // Ucinanie tylko świeżego picku: re-enkod skali szarości (rescale)
+    // jedzie zawsze pełną drabinką (ustal. 7 z testów live 2026-12-13 —
+    // ucinanie psuło dobór: kolor 5 linii → gray 3 → powrót koloru
+    // 3 zamiast 5).
     let presets = allPresets;
     const speed = iosSpeed[format];
-    if (speed && speed.n > 0 && speed.avg > 1200) {
+    if (!rescale && speed && speed.n > 0 && speed.avg > 1200) {
       const idx = allPresets.findIndex(([md]) => md <= 640);
       if (idx > 0) presets = allPresets.slice(idx);
     }
