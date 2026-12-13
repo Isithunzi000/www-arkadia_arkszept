@@ -186,31 +186,4 @@ test(scenarioName("U01"), async () => {
     expect(tapCommands(bartek, markerB)).toHaveLength(0);
   });
 });
-
-
-test(scenarioName("U02"), async () => {
-  await withPlayers(TWO, async (players) => {
-    const [adam, bartek] = players;
-    const peerA = normalizeName(bartek.name);
-    const peerB = normalizeName(adam.name);
-    await seedContacts(players);
-    await pair(adam, bartek);
-    await adam.page.clock.install();
-    const markerA = tapMarker();
-    const markerB = tapMarker();
-
-    await menuAction(adam, "unpair-local");
-    await adam.page.locator(`${PANEL} .menu-item[data-action="unpair-local-yes"]`).click();
-    await waitForSession(adam, peerA, false);
-    await waitForSession(bartek, peerB, true);
-    expect(tapCommands(adam, markerA)).toHaveLength(0);
-    expect(tapCommands(bartek, markerB)).toHaveLength(0);
-
-    await adam.page.clock.fastForward(10000);
-    await adam.page.clock.resume();
-    await waitForSession(adam, peerA, false);
-    await waitForSession(bartek, peerB, true);
-    expect(tapCommands(adam, markerA)).toHaveLength(0);
-    expect(tapCommands(bartek, markerB)).toHaveLength(0);
-  });
 });

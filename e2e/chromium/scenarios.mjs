@@ -11,7 +11,6 @@ export const SCENARIOS = Object.freeze([
   { id: "H02", title: "Usuniecie wlasciwego wpisu historii" },
   { id: "H03", title: "Dwie swiadome reakcje" },
   { id: "U01", title: "Zaszyfrowane rozlaczenie parowania" },
-  { id: "U02", title: "Lokalne rozlaczenie bez transportu" },
   { id: "V01", title: "Plik WAV, podglad i odtworzenie glosu" },
   { id: "V02", title: "Kontrolowane odrzucenie uszkodzonego audio" },
   { id: "V03", title: "Anulowanie gotowego podgladu glosu" },

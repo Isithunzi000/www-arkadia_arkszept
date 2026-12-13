@@ -12,7 +12,7 @@ const NODE = process.execPath;
 const EXPECTED_IDS = [
   "P01", "P02", "P03", "P04",
   "T01", "T02", "T03", "T04",
-  "H01", "H02", "H03", "U01", "U02",
+  "H01", "H02", "H03", "U01",
   "V01", "V02", "V03", "I01", "I02", "I03",
   "R01", "R02", "R03", "R04", "R05",
   "K01", "K02", "L01", "L02",
@@ -53,10 +53,10 @@ test("Playwright ma dokladnie jeden projekt Chromium i jednego workera", async (
   assert.ok(config.globalTeardown.endsWith("global-teardown.mjs"));
 });
 
-test("katalog scenariuszy zawiera komplet 28 unikalnych identyfikatorow", async () => {
+test("katalog scenariuszy zawiera komplet 27 unikalnych identyfikatorow", async () => {
   const { SCENARIOS } = await importE2e("scenarios.mjs");
   assert.deepEqual(SCENARIOS.map((entry) => entry.id), EXPECTED_IDS);
-  assert.equal(new Set(SCENARIOS.map((entry) => entry.id)).size, 28);
+  assert.equal(new Set(SCENARIOS.map((entry) => entry.id)).size, 27);
   for (const entry of SCENARIOS) {
     assert.ok(entry.title.length > 0, entry.id);
     assert.equal(/delivered|dostarczono|przeczytano/i.test(entry.title), false, entry.id);

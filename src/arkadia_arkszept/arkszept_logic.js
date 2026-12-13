@@ -1830,29 +1830,6 @@ export function createArkszeptLogic(deps) {
     return { ok: true };
   }
 
-  // Swiadome usuniecie wylacznie lokalnego parowania: bez bramki form,
-  // bez tworzenia ramki i bez jakiejkolwiek komendy do gry.
-  function unpairLocal(name) {
-    const c = typeof name === "string" ? contacts.get(name) : name;
-    if (!c) return { ok: false, reason: "Brak kontaktu" };
-    const removed = c.machine.removePairingLocally();
-    if (!removed.ok) {
-      setStatus("Nie usunięto parowania: " + humanizeSealReason(removed.reason), "error");
-      emitPair(c.name);
-      return { ok: false, reason: removed.reason };
-    }
-    appendHistory(c, {
-      ts: now(),
-      dir: "info",
-      kind: "info",
-      text: "Parowanie usunięte lokalnie — nie wysłano żadnej komendy",
-    });
-    setStatus("Parowanie usunięte lokalnie — nie wysłano żadnej komendy", "info");
-    c.desync = false;
-    emitPair(c.name);
-    return { ok: true };
-  }
-
   // B4/SAS (rp doVerifyClick L4570): uzytkownik potwierdzil zgodnosc
   // kodu bezpieczenstwa poza gra — flage trzyma maszyna (reset parowania
   // kasuje ja po obu stronach, wire.js 1:1)
@@ -3996,7 +3973,6 @@ export function createArkszeptLogic(deps) {
     accept: accept,
     reject: reject,
     unpair: unpair,
-    unpairLocal: unpairLocal,
     repair: repair,
     // B4/SAS (rp doVerifyClick): reczne potwierdzenie zgodnosci kodu
     // bezpieczenstwa — flage verified trzyma maszyna (snapshot 1:1)

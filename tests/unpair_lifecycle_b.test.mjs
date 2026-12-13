@@ -283,22 +283,7 @@ test("blad zapisu po wyslaniu UNPAIR zachowuje stan i ma osobny komunikat", OPTS
     "nie udało się zapisać stanu sesji — spróbuj ponownie");
 });
 
-test("lokalne usuniecie parowania nie wymaga form i wysyla zero komend", OPTS, async () => {
-  const { A } = await logicPair();
-  const contact = A.logic.getContact("Boria");
-  contact.genitive = "";
-  contact.dative = "";
-  const before = A.sent.length;
-  const removed = A.logic.unpairLocal("Boria");
-  assert.deepEqual(removed, { ok: true });
-  assert.equal(A.sent.length, before);
-  assert.equal(contact.machine.state, "niesparowany");
-  assert.equal(contact.machine.session.active, false);
-  assert.equal(A.statuses.at(-1).text, "Parowanie usunięte lokalnie — nie wysłano żadnej komendy");
-  assert.equal(contact.history.at(-1).text, "Parowanie usunięte lokalnie — nie wysłano żadnej komendy");
-});
-
-test("panel rozroznia zdalne i lokalne usuniecie z osobnym potwierdzeniem", OPTS, async () => {
+test("panel: zdalne usuniecie parowania z osobnym potwierdzeniem (lokalnej pozycji brak)", OPTS, async () => {
   const { A } = await logicPair();
   const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://arkadia.local/" });
   const panel = createArkszeptPanel({ logic: A.logic, doc: dom.window.document });
@@ -308,23 +293,11 @@ test("panel rozroznia zdalne i lokalne usuniecie z osobnym potwierdzeniem", OPTS
   const root = panel._root;
   root.querySelector(".menu-btn").click();
   const remote = root.querySelector('[data-action="unpair"]');
-  const local = root.querySelector('[data-action="unpair-local"]');
   assert.ok(remote, "zdalne usuniecie jest dostepne");
   assert.equal(remote.title, "Wysyła UNPAIR i kasuje klucze dopiero po pomyślnej wysyłce");
-  assert.ok(local, "lokalne usuniecie jest dostepne");
-  assert.equal(local.title, "Kasuje klucze wyłącznie u Ciebie — bez wysyłania komendy");
-  local.click();
-  const yes = root.querySelector('[data-action="unpair-local-yes"]');
-  assert.ok(yes, "lokalna operacja ma wlasne potwierdzenie");
-  const before = A.sent.length;
-  yes.click();
-  await tick();
-  assert.equal(A.sent.length, before);
-  assert.equal(A.logic.getContact("Boria").machine.state, "niesparowany");
-  assert.equal(root.querySelector(".status").textContent,
-    "Parowanie usunięte lokalnie — nie wysłano żadnej komendy");
+  assert.ok(!root.querySelector('[data-action="unpair-local"]'),
+    "lokalnej pozycji nie ma (ustalenia z testow live 2026-12-13)");
 });
-
 
 test("4.6: awaria zapisu RESET_NOTIFY zachowuje sesje i blokuje ramke", OPTS, async () => {
   let fail = false;

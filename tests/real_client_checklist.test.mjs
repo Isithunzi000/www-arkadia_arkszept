@@ -15,12 +15,12 @@ function linkedDocument(path) {
 
 const required = [
   "P01", "P02", "P03", "P04", "T01", "T02", "T03", "T04",
-  "H01", "H02", "H03", "U01", "U02", "V01", "V02", "V03",
+  "H01", "H02", "H03", "U01", "V01", "V02", "V03",
   "I01", "I02", "I03", "R01", "R02", "R03", "R04", "R05",
   "K01", "K02", "L01", "L02",
 ];
 
-test("syntetyczna checklista obejmuje wszystkie 28 scenariuszy", () => {
+test("syntetyczna checklista obejmuje wszystkie 27 scenariuszy", () => {
   const doc = linkedDocument(CHECKLIST);
   assert.deepEqual(required.filter((id) => !doc.includes(`### ${id}`)), []);
   assert.match(doc, /Playwright/);
