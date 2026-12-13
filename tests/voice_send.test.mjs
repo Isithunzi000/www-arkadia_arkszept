@@ -29,7 +29,10 @@ function makeFakeAudio(opts = {}) {
     encoded: [],
     silence: false,
     durationMs: opts.durationMs ?? 1500,
-    withWebm: opts.withWebm ?? false,
+    // fala 3: dieta mic z deterministycznego enkodera — fake z Opusem
+    // zwraca webm z muxa (demux 1:1); domyslnie enkoder rzuca (diet null,
+    // drabinka Codec2) — stop() nie niesie webm (MediaRecorder wykreslony)
+    withOpus: opts.withOpus ?? false,
     async start() { this.started += 1; },
     async stop() {
       this.stopped += 1;
@@ -39,12 +42,7 @@ function makeFakeAudio(opts = {}) {
       if (!this.silence) {
         for (let i = 0; i < n; i++) pcm[i] = Math.round(8000 * Math.sin((2 * Math.PI * 440 * i) / sr));
       }
-      let webm = null;
-      if (this.withWebm) {
-        const payload = new Uint8Array(Math.round(this.durationMs * 0.81)).fill(0x4f);
-        webm = new Uint8Array(muxOpusWebM([payload]));
-      }
-      return { pcm, sampleRate: sr, webm };
+      return { pcm, sampleRate: sr };
     },
     async encodeCodec2(pcm, codecId) {
       const frame = codecId === 2 ? 320 : 160;
@@ -60,7 +58,13 @@ function makeFakeAudio(opts = {}) {
     },
     async playPcm() {},
     async playWebm() {},
-    async encodeOpusWebm() { throw new Error("brak opus w fake"); },
+    async encodeOpusWebm(pcm, fromRate, bitrateBps) {
+      if (!this.withOpus) throw new Error("brak opus w fake");
+      const payload = new Uint8Array(Math.round(this.durationMs * 0.81)).fill(0x4f);
+      this.opusCalls = this.opusCalls || [];
+      this.opusCalls.push({ fromRate, bitrateBps });
+      return new Uint8Array(muxOpusWebM([payload]));
+    },
     async decodeAudioFile(bytes) {
       // kontrakt dg 4.0.19 (fala 1.5.9): {pcm, sampleRate} w PELNEJ
       // probkowaniu zrodla (resampling do 8k dopiero na sciezce Codec2)
@@ -223,17 +227,9 @@ test("5.4: mikrofon odrzuca PCM krotszy niz jedna ramka", async () => {
   assert.match(lastStatus(A.statuses), /za krótkie lub niekompletne/);
 });
 
-test("5.4: mikrofon odrzuca WebM bez kompletnej diety", async () => {
-  const audio = makeFakeAudio();
-  const stop = audio.stop.bind(audio);
-  audio.stop = async () => ({ ...await stop(), webm: new Uint8Array([1, 2, 3]) });
-  const { A } = await setupThree({ audio });
-  await A.logic.startVoice("Boria", ["Boria"]);
-  const result = await A.logic.finishVoice();
-  assert.equal(result.ok, false);
-  assert.equal(A.logic.voicePreview(), null);
-  assert.match(lastStatus(A.statuses), /za krótkie lub niekompletne/);
-});
+// fala 3: kontrakt "webm MediaRecorder bez kompletnej diety -> odrzut"
+// wykreslony — awaria diety = diet null i spadek na Codec2 (pinuje to
+// voice_mic_diet.test.mjs: "awaria enkodera = diet null, podglad ok")
 
 test("5.4: plik odrzuca PCM krotszy niz jedna ramka", async () => {
   const { A } = await setupThree();
@@ -362,7 +358,7 @@ test("W5.1: multicast 2 odbiorcow — nogi szeregowe, agregat, jeden dymek z rec
 });
 
 test("W5.1: rozjazd kodekow — bit5=1 dostaje Opus-diet (6), bit5=0 dostaje Codec2", async () => {
-  const audio = makeFakeAudio({ withWebm: true });
+  const audio = makeFakeAudio({ withOpus: true });
   const { A, C } = await setupThree({ audio });
   // Celia bez bit5 (0x17): diet odpada, drabinka bierze Codec2
   A.logic.getContact("Celia").machine.peerCaps = 0x17;

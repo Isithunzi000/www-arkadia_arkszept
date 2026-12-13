@@ -32,19 +32,15 @@ function makeFakeAudio(opts = {}) {
     releasePlay() { for (const r of this.playWaiters.splice(0)) r(); },
     failDecode: false,
     durationMs: opts.durationMs ?? 1200,
-    withWebm: opts.withWebm ?? false,
+    // fala 3: dieta mic z deterministycznego enkodera (zob. voice_send)
+    withOpus: opts.withOpus ?? false,
     async start() { this.started += 1; },
     async stop() {
       const sr = 8000;
       const n = Math.round((this.durationMs * sr) / 1000);
       const pcm = new Int16Array(n);
       for (let i = 0; i < n; i++) pcm[i] = Math.round(8000 * Math.sin((2 * Math.PI * 440 * i) / sr));
-      let webm = null;
-      if (this.withWebm) {
-        const payload = new Uint8Array(Math.round(this.durationMs * 0.81)).fill(0x4f);
-        webm = new Uint8Array(muxOpusWebM([payload]));
-      }
-      return { pcm, sampleRate: sr, webm };
+      return { pcm, sampleRate: sr };
     },
     async encodeCodec2(pcm, codecId) {
       const frame = codecId === 2 ? 320 : 160;
@@ -66,7 +62,11 @@ function makeFakeAudio(opts = {}) {
       this.played.push({ kind: "webm", bytes: bytes.length });
       if (this.holdPlay) await new Promise((r) => this.playWaiters.push(r));
     },
-    async encodeOpusWebm() { throw new Error("brak opus w fake"); },
+    async encodeOpusWebm(pcm, fromRate, bitrateBps) {
+      if (!this.withOpus) throw new Error("brak opus w fake");
+      const payload = new Uint8Array(Math.round(this.durationMs * 0.81)).fill(0x4f);
+      return new Uint8Array(muxOpusWebM([payload]));
+    },
     async decodeAudioFile() { throw new Error("fake decode: nieznany format"); },
   };
 }
@@ -280,7 +280,7 @@ test("W5.2: wipe zdalny (dispatchInner) tez czysci kolejke odtwarzania", async (
 });
 
 test("W5.2: diet (codec 6) odtwarzany przez playWebm z repackowanego WebM", async () => {
-  const { A, B, audioB } = await setupPair({ audio: makeFakeAudio({ withWebm: true }) });
+  const { A, B, audioB } = await setupPair({ audio: makeFakeAudio({ withOpus: true }) });
   await sendVoiceToB(A, B, "opusowa");
   const entry = B.logic.getContact("Adal").history.at(-1);
   assert.equal(entry.voice.codecId, 6);

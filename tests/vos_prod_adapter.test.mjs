@@ -331,6 +331,14 @@ function makeLogic(charName, opts = {}) {
   return { logic, storage, sent, events };
 }
 
+// fala 3: symulacja klienta bez Opusa (enkoder rzuca) — dieta mic
+// niedostepna, drabinka schodzi na Codec2 jak przedtem
+function noOpusAudio() {
+  const a = createWebVosAdapter();
+  a.encodeOpusWebm = async () => { throw new Error("brak Opusa (symulacja)"); };
+  return a;
+}
+
 async function setupProd(optsA = {}, optsB = {}) {
   const kitA = makeKit(optsA.kit || {});
   const kitB = makeKit(optsB.kit || {});
@@ -426,7 +434,7 @@ function lastStatusText(inst, re) {
 // ---------------- testy (1:1 z twinem Dargotha) ----------------
 
 test("mikrofon -> PCM int16 -> codec2 -> drut -> odtwarzanie u B; constraints i sprzatanie", async () => {
-  const { A, B } = await setupProd();
+  const { A, B } = await setupProd({ deps: { audio: noOpusAudio() } });
   // 1,024 s sinusa 440 Hz @ 8k (2 klatki po 4096 probek)
   const micFrames = [A.kit.sine(4096), A.kit.sine(4096)];
   await recordFrames(A, micFrames);
@@ -462,7 +470,7 @@ test("mikrofon -> PCM int16 -> codec2 -> drut -> odtwarzanie u B; constraints i 
 });
 
 test("przegladarka ignoruje sampleRate 8000 -> stop() resampluje do 8k", async () => {
-  const { A, B } = await setupProd({ kit: { honorRate: false } });
+  const { A, B } = await setupProd({ kit: { honorRate: false }, deps: { audio: noOpusAudio() } });
   // 1 s sinusa @ 48k (12 klatek po 4096)
   const frames = Array.from({ length: 12 }, () => A.kit.sine(4096, 0.5, 440, 48000));
   await recordFrames(A, frames);
@@ -516,7 +524,7 @@ test("firefox: ctx 8k honorowany, ale connect MediaStreamSource rzuca NotSupport
   // 44.1k do grafu 8k rzuca NotSupportedError (FF nie resampluje miedzy
   // rate). Na starym kodzie start() rzucalo i UI pokazywalo "Brak dostepu
   // do mikrofonu" - glosowki byly zlamane na calym Firefoksie.
-  const { A, B } = await setupProd({ kit: { ffConnectThrows: true } });
+  const { A, B } = await setupProd({ kit: { ffConnectThrows: true }, deps: { audio: noOpusAudio() } });
   // ~1,02 s sinusa 440 Hz w natywnym rate urzadzenia (11 klatek po 4096 @44.1k)
   const frames = Array.from({ length: 11 }, () => A.kit.sine(4096, 0.5, 440, 44100));
   await recordFrames(A, frames);
@@ -583,39 +591,30 @@ test("plik: decodeAudioData rzuca -> status bledu, zero podgladu i wysylki", asy
   assert.equal(A.sent.length, sentBefore, "zero wysylki");
 });
 
-test("MediaRecorder: chunki webm sklejane w stop(); drut = diet (codec 6); B dekoduje natywnie", async () => {
-  // W7: legacy codec 4 wyciety - nagranie MUSI przejsc demux (dietFromWebm),
-  // wiec fake MediaRecorder dostaje prawdziwy webm z webm.js (2 pakiety,
-  // payload z markerem). Drut niesie diet (codec 6); B odpakowuje diet,
-  // muxuje z powrotem do webm i dekoduje natywnie - marker musi przezyc
-  // demux -> packOpusDiet -> drut -> unpackOpusDiet -> mux w calosci.
-  const payload1 = new TextEncoder().encode("FAKEWEBM-CHUNK");
-  const payload2 = new TextEncoder().encode("-TAIL");
-  const realWebm = new Uint8Array(muxOpusWebM([payload1, payload2]));
+test("fala 3: dieta z deterministycznego enkodera; drut = diet (codec 6); B dekoduje natywnie", async () => {
+  // W7 + fala 3: MediaRecorder wykreslony — dieta mic powstaje z
+  // encodeOpusWebm(capped.pcm) w finishVoice (WebKit-safe). Drut niesie
+  // diet (codec 6); B odpakowuje diet, muxuje z powrotem do WebM i
+  // dekoduje natywnie. Bitrate tieru pina voice_mic_diet.test.mjs.
   const pcm48 = new Float32Array(24000).fill(0.1);
-  let markerSeen = false;
+  let decodeCalls = 0;
   const kitB = {
     decodeBehaviors: [
       (ab) => {
-        const txt = new TextDecoder().decode(new Uint8Array(ab));
-        markerSeen = txt.includes("FAKEWEBM-CHUNK");
+        decodeCalls += 1;
         return { numberOfChannels: 1, length: 24000, sampleRate: 48000, getChannelData: () => pcm48 };
       },
     ],
   };
-  const { A, B } = await setupProd(
-    { kit: { mediaRecorder: true, recorderBytes: realWebm } },
-    { kit: kitB });
+  const { A, B } = await setupProd({}, { kit: kitB });
   await recordFrames(A, [A.kit.sine(4096), A.kit.sine(4096)]);
-  assert.equal(A.kit.recorderOpts.mimeType, "audio/webm;codecs=opus");
-  // fala 1.5.9 (dg 4.0.19): nagrywanie pod diet-Opus bierze bitrate tieru
-  // (solo = 12 kbps); bez planu diety zostaje 6000 (N >= 4 / fallback)
-  assert.equal(A.kit.recorderOpts.audioBitsPerSecond, 12000);
+  assert.equal(A.kit.recorderOpts, undefined, "MediaRecorder nie istnieje (fala 3)");
   const plan = A.logic.voicePlan("Boria", ["Boria"]);
   assert.equal(plan.variants[0].codecId, 6, "drabinka bierze diet-Opus z nagrania");
   const p = await sendAndDeliver(A, B, "szept");
-  assert.equal(markerSeen, true, "payload nagrania przezyl tor diet w calosci");
+  assert.ok(decodeCalls > 0, "B zdekodowal webm z repackowanej diety");
   assert.equal(p.sampleRate, 48000, "B odtworzyl natywnie");
+  assert.ok(B.kit.rms(p.ch0) > 0.02, "nie cisza");
 });
 
 test("nagranie solo-tele 20.5 s: drabinka schodzi do codec2 1300; drut = referencja WASM", async () => {
@@ -652,7 +651,7 @@ test("sekwencja cross-mode w jednej instancji (3200 potem 1300): brudny modul de
   // 3200 produkuje dla 1300 minimalnie inne (ale w pelni poprawne) bity.
   // Ten test pina, ze taka sekwencja w JEDNEJ instancji A konczy sie u B
   // audio zgodnym ze swieza referencja z tolerancja szumu (<= 1e-3).
-  const { A, B } = await setupProd();
+  const { A, B } = await setupProd({ deps: { audio: noOpusAudio() } });
   await recordFrames(A, [A.kit.sine(4096), A.kit.sine(4096)]); // 1.024 s -> 3200
   let plan = A.logic.voicePlan("Boria", ["Boria"]);
   assert.equal(plan.variants[0].codecId, 0, "szczebel 3200 (dobra radiowa)");

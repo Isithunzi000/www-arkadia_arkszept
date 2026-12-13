@@ -21,7 +21,6 @@ function wasmFromB64(b64) {
 
 export function createWebVosAdapter(options = {}) {
   const flushTimeoutMs = options.flushTimeoutMs ?? 2000;
-  const recorderTimeoutMs = options.recorderTimeoutMs ?? 2000;
   let session = null;
   let generation = 0;
   let startPromise = null;
@@ -128,8 +127,6 @@ export function createWebVosAdapter(options = {}) {
     s.closed = true;
     if (session === s) session = null;
     settleFlush(s, abortError());
-    if (s.recorderStopCancel) s.recorderStopCancel();
-    try { if (s.recorder && s.recorder.state !== "inactive") s.recorder.stop(); } catch { /* best effort */ }
     try { if (s.source) s.source.disconnect(); } catch { /* best effort */ }
     try { if (s.processor) s.processor.disconnect(); } catch { /* best effort */ }
     if (s.processor && s.processor.port) s.processor.port.onmessage = null;
@@ -179,33 +176,6 @@ export function createWebVosAdapter(options = {}) {
     });
   }
 
-  async function stopRecorder(s) {
-    if (!s.recorder || s.recorder.state === "inactive") return;
-    const recorder = s.recorder;
-    await new Promise((resolve, reject) => {
-      let timer = null;
-      const finish = (error) => {
-        // Jedna operacja ma jedno rozstrzygniecie; pozne zdarzenia sa puste.
-        if (s.recorderStopCancel !== cancel) return;
-        if (timer !== null) clearTimeout(timer);
-        timer = null;
-        s.recorderStopCancel = null;
-        recorder.onstop = null;
-        recorder.onerror = null;
-        if (error) reject(error);
-        else resolve();
-      };
-      const cancel = () => finish(abortError());
-      s.recorderStopCancel = cancel;
-      recorder.onstop = () => finish(null);
-      recorder.onerror = (event) => finish(
-        event && event.error ? event.error : new Error("MediaRecorder onerror"),
-      );
-      timer = setTimeout(() => finish(new Error("MediaRecorder onstop timeout")), recorderTimeoutMs);
-      try { recorder.stop(); } catch (error) { finish(error); }
-    });
-  }
-
   async function buildStopResult(s) {
     const sr = s.ctx ? s.ctx.sampleRate : 8000;
     const total = s.pcmChunks.reduce((n, chunk) => n + chunk.length, 0);
@@ -224,17 +194,13 @@ export function createWebVosAdapter(options = {}) {
         pcm[i] = Math.round(value * 32767);
       }
     }
-    const webm = s.webmChunks.length > 0
-      ? new Uint8Array(await new Blob(s.webmChunks, { type: "audio/webm" }).arrayBuffer())
-      : null;
     ensureActive(s);
-    return { pcm, sampleRate: 8000, webm };
+    // fala 3: wynik bez webm — dieta powstaje deterministycznie z tego
+    // PCM przez encodeOpusWebm (logic), nie przez MediaRecorder
+    return { pcm, sampleRate: 8000 };
   }
 
-  function start(options = {}) {
-    // fala 1.5.9 (dg 4.0.19): bitrate nagrania z tieru diety (solo 12k/
-    // duo 8k/trio 6.4k); domyslnie 6000 bps = dotychczasowe zachowanie 1.5.8
-    const bitrateBps = options.bitrateBps ?? 6000;
+  function start() {
     if (startPromise || session) return Promise.reject(new Error("Nagrywanie juz trwa"));
     const s = {
       id: ++generation,
@@ -242,15 +208,12 @@ export function createWebVosAdapter(options = {}) {
       ctx: null,
       source: null,
       processor: null,
-      recorder: null,
       pcmChunks: [],
-      webmChunks: [],
       flushId: 1,
       flushed: false,
       flushTimer: null,
       flushResolve: null,
       flushReject: null,
-      recorderStopCancel: null,
       cleanupPromise: null,
       closed: false,
     };
@@ -306,16 +269,8 @@ export function createWebVosAdapter(options = {}) {
           }
         }
         ensureActive(s);
-        if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) {
-          s.recorder = new MediaRecorder(s.stream, {
-            mimeType: "audio/webm;codecs=opus",
-            audioBitsPerSecond: bitrateBps,
-          });
-          s.recorder.ondataavailable = (event) => {
-            if (!s.closed && session === s && event.data.size > 0) s.webmChunks.push(event.data);
-          };
-          s.recorder.start();
-        }
+        // fala 3: MediaRecorder wykreslony — PCM z workleta to jedyny tor
+        // nagrania; dieta powstaje w logic z encodeOpusWebm (WebKit-safe)
       } catch (error) {
         await cleanupSession(s);
         throw error;
@@ -331,8 +286,6 @@ export function createWebVosAdapter(options = {}) {
   async function performStop(s) {
     try {
       if (startPromise) await startPromise;
-      ensureActive(s);
-      await stopRecorder(s);
       ensureActive(s);
       await requestFlush(s);
       ensureActive(s);

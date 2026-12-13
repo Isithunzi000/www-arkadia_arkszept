@@ -2217,7 +2217,7 @@ export function createArkszeptLogic(deps) {
   let vosProcessingFile = false; // dekod/trim/enkod pliku audio w toku
   let vosSendPending = null; // jedna wysylka danego zrodlowego podgladu
 
-  let vosRecording = null; // { mode: "solo"|"multi", timer }
+  let vosRecording = null; // { mode: "solo"|"multi", timer, capMs, dietBps }
   let vosStarting = null; // { aborted, abortPromise } — gate przed await audio.start()
   let vosStopping = null; // { generation, promise } — wspólny finish-to-preview
   let vosGeneration = 0;
@@ -2512,7 +2512,7 @@ export function createArkszeptLogic(deps) {
   }
 
   // fala 1.5.9 (dg 4.0.19, pkt 16.5): drabinka jakosci diety per liczba
-  // odbiorcow — bitrate MediaRecorder/enkodera pliku + twardy cap nagrania
+  // odbiorcow — bitrate deterministycznego enkodera (mic/plik) + twardy cap nagrania
   // z budzetu linii. null = brak diety (N >= 4 albo budzet, w ktorym
   // dieta fizycznie nie wchodzi — np. solo-tele cap 2 linie: schody
   // Codec2 zostaja, cap 1.5.8). Cap liczony dla pustego captiona: caption
@@ -2561,8 +2561,9 @@ export function createArkszeptLogic(deps) {
     const generation = vosGeneration;
     const pending = { aborted: false, abortPromise: null };
     vosStarting = pending;
-    // plan diety PRZED startem adaptera: bitrate nagrywania i cap musza
-    // byc znane zanim MediaRecorder wystartuje (dg startVosRecording)
+    // plan diety PRZED startem adaptera: cap i bitrate musza byc znane
+    // przed startem (bitrate trafia do enkodera przy finishVoice —
+    // fala 3: dieta z deterministycznego encodeOpusWebm, nie MediaRecorder)
     const dietTargets = voiceTargets(targetNames).targets;
     const dietN = dietTargets.length;
     const diet = dietN > 0 ? vosDietPlan(dietN, voiceBudgetBytes(vosDietLines(dietN, dietTargets))) : null;
@@ -2575,9 +2576,7 @@ export function createArkszeptLogic(deps) {
       // renderer i test palil 45-min timeout.
       const startWatchdogMs = 10000;
       let startWatchdogId = null;
-      const startPromise = vosAudio().start({
-        bitrateBps: diet ? diet.bitrateBps : 6000,
-      }).finally(() => {
+      const startPromise = vosAudio().start().finally(() => {
         if (startWatchdogId !== null) D.clearTimeoutFn(startWatchdogId);
       });
       await Promise.race([
@@ -2607,7 +2606,9 @@ export function createArkszeptLogic(deps) {
           if (r && r.ok && D.onEvent) D.onEvent("history", { name: hostName });
         });
       }, capMs);
-      vosRecording = { mode: mode, timer: timer, capMs: capMs };
+      // fala 3: bitrate diety zapamiętany przy starcie — finishVoice
+      // enkoduje dietę deterministycznie z capped.pcm (bez MediaRecorder)
+      vosRecording = { mode: mode, timer: timer, capMs: capMs, dietBps: diet ? diet.bitrateBps : null };
       // Dopiero skuteczny start zastępuje stary obraz nową operacją VoS.
       imageAbort();
       const capSecTxt = capMs % 1000 === 0 ? String(capMs / 1000) : (capMs / 1000).toFixed(1).replace(".", ",");
@@ -2642,6 +2643,8 @@ export function createArkszeptLogic(deps) {
     const recMode = vosRecording.mode; // V5: cap per tryb (przed zerowaniem stanu)
     // fala 1.5.9 (dg 4.0.19): cap per tier diety zapisany przy starcie
     const recCapMs = vosRecording.capMs;
+    // fala 3: bitrate planu diety zapisany przy starcie (null = brak diety)
+    const recDietBps = vosRecording.dietBps;
     D.clearTimeoutFn(vosRecording.timer);
     vosRecording = null;
     const operation = (async () => {
@@ -2663,8 +2666,20 @@ export function createArkszeptLogic(deps) {
       // mono Int16; wspolny cap przycina go przed kazdym kodekiem.
       const capped = cutVoiceCap(trimmed.pcm, res.sampleRate, "solo", recCapMs);
       const cappedDurationMs = Math.floor(capped.pcm.length * 1000 / res.sampleRate);
-      const micDiet = dietFromWebm(res.webm);
-      if (capped.pcm.length < voiceMinimumSamples(res.sampleRate) || (res.webm !== null && !micDiet)) {
+      // fala 3: dieta z deterministycznego enkodera WASM z capped.pcm —
+      // nie z webm MediaRecorder (niedostępny w WebKit, nondeterministyczny).
+      // Awaria enkodera = diet null i drabinka spada na Codec2 (jak przy
+      // demux w dietFromWebm), nigdy błąd "niekompletne".
+      let micDiet = null;
+      if (recDietBps !== null) {
+        try {
+          const dietWebm = await vosAudio().encodeOpusWebm(capped.pcm, res.sampleRate, recDietBps);
+          micDiet = dietFromWebm(dietWebm);
+        } catch {
+          micDiet = null;
+        }
+      }
+      if (capped.pcm.length < voiceMinimumSamples(res.sampleRate)) {
         setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
         return { ok: false, reason: "za krótkie lub niekompletne" };
       }
