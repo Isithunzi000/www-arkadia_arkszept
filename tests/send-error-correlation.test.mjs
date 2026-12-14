@@ -92,3 +92,19 @@ test("pozny blad dowolnej nogi przywraca wpis multicastu", OPTS, () => {
   assert.match(source, /entry\.deleteRemovalPending = true/);
   assert.match(source, /entry\.deleteRemovalPending = false/);
 });
+
+test("3.5: autokorekta gry: kropka echa szeptu zamyka wlasna korelacje", OPTS, () => {
+  const h = harness();
+  const whisper = { id: "szept" };
+  h.tracker.register(whisper, context("borii", "123ABDAAAOFFER9"));
+  assert.equal(h.tracker.matchEcho(context("Borii", "123ABDAAAOFFER9.")), true);
+  assert.equal(h.tracker.matchError("szept"), null, "echo z kropka juz zamkniete");
+});
+
+test("3.5: autokorekta gry: korelacja bez kropki nadal dziala", OPTS, () => {
+  const h = harness();
+  const whisper = { id: "szept" };
+  h.tracker.register(whisper, context("borii", "123ABDAAAOFFER8"));
+  assert.equal(h.tracker.matchEcho(context("Borii", "123ABDAAAOFFER8")), true);
+  assert.equal(h.tracker.matchError("szept"), null);
+});

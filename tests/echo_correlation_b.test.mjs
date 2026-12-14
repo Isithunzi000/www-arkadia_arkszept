@@ -252,3 +252,23 @@ test("3.5: multicast bez ech konczy sie po transporcie z wynikiem wyslano", OPTS
   assert.equal(entry.status, "wyslano");
   assert.ok(entry.recipients.every((leg) => leg.reason === undefined));
 });
+
+test("3.5: autokorekta gry - koncowa kropka echa nie psuje korelacji ramki kontrolnej", OPTS, () => {
+  const h = trackerHarness();
+  h.tracker.register("ctl:AAA", meta("123ABDAAAOFFER1", "Rozmowca"));
+  // gra z autokorekta ON kapitalizuje i dokleja kropke do echa szeptu;
+  // rejestracja trzyma czysty armor (base32 bez kropki) — kropka nie
+  // moze zablokowac korelacji (live: szyfrogram oferty na ekranie)
+  assert.equal(h.tracker.matchEcho("ctl:AAA", echo("123ABDAAAOFFER1.", "Rozmowca")), true);
+  assert.equal(h.matched.length, 1);
+});
+
+test("3.5: autokorekta gry - koncowa kropka echa telepatii nie psuje korelacji", OPTS, () => {
+  const h = trackerHarness();
+  h.tracker.register("ctl:AAA", meta("123ABDAAAOFFER2", "Rozmowca", { bearer: "telepatia" }));
+  assert.equal(
+    h.tracker.matchEcho("ctl:AAA", { payload: "123ABDAAAOFFER2.", recipient: "Rozmowca", bearer: "telepatia" }),
+    true,
+  );
+  assert.equal(h.matched.length, 1);
+});
