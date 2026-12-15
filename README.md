@@ -59,13 +59,6 @@ i musi być sparowany. Działa dla tekstu i głosu.
 - Klient nie ma znaczenia, może być oficjalny WWW lub Dargoth. Każdy gracz
   może używać dowolnego klienta. W przyszłości również Mudlet.
 
-## Licencje
-
-Rozszerzenie: **AGPL-3.0** (plik `LICENSE`). Komponenty osób trzecich
-(kodeki audio WASM): Codec2 na LGPL-2.1, libopus na BSD-3-Clause,
-glue Emscripten na MIT — pełne atrybucje i teksty licencji w
-`THIRD-PARTY-NOTICES.md` (plik trafia do paczki ZIP).
-
 ## Instalacja
 
 ### Chrome
@@ -93,3 +86,11 @@ Wymagania: **Firefox 128 lub nowszy**.
   1. Pobierz nowy [arkadia_arkszept.zip](https://isithunzi000.github.io/www-arkadia_arkszept/arkadia_arkszept.zip)
   2. Rozpakuj do **tego samego folderu** `arkadia_arkszept` (nadpisz pliki)
   3. Chrome: `chrome://extensions/` → kliknij **↺** na rozszerzeniu arkadia_arkszept
+
+## Licencje
+
+Rozszerzenie: **AGPL-3.0** (plik `LICENSE`). Komponenty osób trzecich
+(kodeki audio WASM): Codec2 na LGPL-2.1, libopus na BSD-3-Clause,
+glue Emscripten na MIT — pełne atrybucje i teksty licencji w
+`THIRD-PARTY-NOTICES.md` (plik trafia do paczki ZIP).
+

@@ -65,8 +65,10 @@ test('R5: alias /arkszept, kodeki WASM i neutralnosc klienta', () => {
 // R6 (marker 123ABD w „Znanych ograniczeniach") wykasowane 2026-12-15
 // razem z sekcja — na wyrazne polecenie wlaściciela.
 
+// 2026-12-15: Licencje stoja na SAMYM KONCU readme (dyrektywa ownera) —
+// lookahead musi dopuszczac rowniez koniec pliku, nie tylko kolejna sekcje.
 test('R7: licencje — AGPL-3.0 + THIRD-PARTY-NOTICES.md w sekcji Licencje', () => {
-  const m = readme.match(/## Licencje([\s\S]*?)(?=\n## )/);
+  const m = readme.match(/## Licencje([\s\S]*?)(?=\n## |$(?![\s\S]))/);
   assert.ok(m, 'brak sekcji Licencje');
   assert.ok(m[1].includes('AGPL-3.0'), 'Licencje: brak AGPL-3.0');
   assert.ok(m[1].includes('THIRD-PARTY-NOTICES.md'), 'Licencje: brak THIRD-PARTY-NOTICES.md');
