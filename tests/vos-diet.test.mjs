@@ -143,8 +143,8 @@ test("wire: caps 0x3f akceptowane (bit5 = diet), 0x40 odrzucane", () => {
 test("F-3: writeVint eksportowany, n <= 0 odrzucane", async () => {
     const { writeVint } = await import("../src/arkadia_arkszept/webm.js");
     assert.equal(typeof writeVint, "function", "writeVint musi byc eksportowany");
-    assert.throws(() => writeVint([], 0), /rozmiar/, "n = 0 odrzucane");
-    assert.throws(() => writeVint([], -5), /rozmiar/, "n < 0 odrzucane");
+    assert.throws(() => writeVint([], 0), /ASK_WEBM_VINT_SIZE/, "n = 0 odrzucane");
+    assert.throws(() => writeVint([], -5), /ASK_WEBM_VINT_SIZE/, "n < 0 odrzucane");
     // poprawne rozmiary nietknięte
     const out = [];
     writeVint(out, 1);

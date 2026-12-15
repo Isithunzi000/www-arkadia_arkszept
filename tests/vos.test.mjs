@@ -269,7 +269,7 @@ describe("W8 fala C (F-10): twardy cap 2 wariantow kodeka", () => {
                 ],
                 pickCodecFn: fakePick,
             }),
-            /warianty kodeka/
+            /ASK_MULTICAST_VARIANTS/
         );
     });
 

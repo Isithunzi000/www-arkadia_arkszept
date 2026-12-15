@@ -6,19 +6,22 @@ import { readFileSync } from "node:fs";
 const contract = JSON.parse(readFileSync(new URL("../docs/PARITY-v1.json", import.meta.url), "utf8"));
 const prefix = "src/arkadia_arkszept/";
 const expected = [
+    "arkszept_audio.js",
     "arkszept_audio_worklet.js",
     "arkszept_codec2.js",
+    "arkszept_opus.js",
     "avif_enc.js",
     "avif_wasm.js",
     "character_context.js",
     "emoji.js",
     "ios.js",
     "ios_state.js",
+    "profile.js",
     "storage.js",
     "vos.js",
     "vos_wasm.js",
     "webm.js",
-    "wire.js"
+    "wire.js",
   ];
 
 test("kontrakt wymienia wszystkie wspolne moduly", () => {

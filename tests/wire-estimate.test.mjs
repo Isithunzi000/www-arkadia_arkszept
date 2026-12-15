@@ -87,6 +87,6 @@ test("estimateInnerLines jest wspolnym licznikiem dla gotowego inner", async () 
         }
     }
     for (const invalid of [-1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
-        assert.throws(() => wire.estimateInnerLines(invalid), /nieprawidlowa dlugosc inner/);
+        assert.throws(() => wire.estimateInnerLines(invalid), /ASK_ESTIMATE_INNER_LEN/);
     }
 });

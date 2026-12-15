@@ -97,8 +97,8 @@ test("ratchetForward: 0 krokow = identycznosc, n krokow = SHA256^n", async () =>
 
 test("ratchetForward: kwestia liczby krokow (ujemna / niecalkowita) odrzucona", async () => {
     const k = new Uint8Array(32);
-    await assert.rejects(() => ratchetForward(k, -1), /krok/);
-    await assert.rejects(() => ratchetForward(k, 1.5), /krok/);
+    await assert.rejects(() => ratchetForward(k, -1), /ASK_RATCHET_STEPS/);
+    await assert.rejects(() => ratchetForward(k, 1.5), /ASK_RATCHET_STEPS/);
 });
 
 test("MAX_SKIP = 4096 (6.7.6)", () => {

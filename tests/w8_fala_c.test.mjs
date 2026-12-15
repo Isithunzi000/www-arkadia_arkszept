@@ -16,7 +16,7 @@ const YML = readFileSync(join(ROOT, '.github/workflows/tests.yml'), 'utf8');
 test('F-3: writeVint eksportowany i odrzuca n <= 0 (ebml: rozmiar >= 1)', () => {
   const i = WEBM.indexOf('export function writeVint');
   assert.ok(i >= 0, 'writeVint nieeksportowany z webm.js');
-  assert.ok(WEBM.includes('rozmiar'), 'writeVint bez komunikatu błędu');
+  assert.ok(WEBM.includes('ASK_WEBM_VINT_SIZE'), 'writeVint bez komunikatu błędu');
   assert.ok(WEBM.slice(i, i + 300).includes('throw'),
     'writeVint bez throw na niepoprawnym rozmiarze');
 });

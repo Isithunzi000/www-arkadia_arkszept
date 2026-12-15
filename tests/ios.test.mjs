@@ -89,8 +89,8 @@ describe("budzet linii IoS (15.3): cap 6 linii, narzut raz na wiadomosc", () => 
     test("imageBudgetBytes zwraca dokladny budzet calego inner IMAGE", () => {
         assert.equal(imageBudgetBytes(6), 13985);
         assert.equal(imageBudgetBytes(2), 4645);
-        assert.throws(() => imageBudgetBytes(0), /nieprawidlowa liczba linii/);
-        assert.throws(() => imageBudgetBytes(1.5), /nieprawidlowa liczba linii/);
+        assert.throws(() => imageBudgetBytes(0), /ASK_IMAGE_BUDGET_LINES/);
+        assert.throws(() => imageBudgetBytes(1.5), /ASK_IMAGE_BUDGET_LINES/);
     });
 
     test("imageLines przyjmuje gotowy inner i liczy narzut MSG dokladnie raz", () => {

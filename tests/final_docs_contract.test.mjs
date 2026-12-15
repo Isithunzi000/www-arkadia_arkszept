@@ -70,14 +70,17 @@ test("dokumentacja UI rozroznia wynik transportu od dostarczenia", () => {
 
 test("metadane parytetu wymieniaja tylko rzeczywiscie identyczne pliki", () => {
   assert.deepEqual(parity.byteIdenticalFiles.map((entry) => entry.www), [
+    "src/arkadia_arkszept/arkszept_audio.js",
     "src/arkadia_arkszept/arkszept_audio_worklet.js",
     "src/arkadia_arkszept/arkszept_codec2.js",
+    "src/arkadia_arkszept/arkszept_opus.js",
     "src/arkadia_arkszept/avif_enc.js",
     "src/arkadia_arkszept/avif_wasm.js",
     "src/arkadia_arkszept/character_context.js",
     "src/arkadia_arkszept/emoji.js",
     "src/arkadia_arkszept/ios.js",
     "src/arkadia_arkszept/ios_state.js",
+    "src/arkadia_arkszept/profile.js",
     "src/arkadia_arkszept/storage.js",
     "src/arkadia_arkszept/vos.js",
     "src/arkadia_arkszept/vos_wasm.js",
@@ -96,6 +99,6 @@ test("metadane parytetu wymieniaja tylko rzeczywiscie identyczne pliki", () => {
 
 test("opis nadawczego VOICE obejmuje Codec2 700C", () => {
   assert.equal(wire.includes("@param {number} codecId 0-3 Codec2, 6 Opus/diet"), true);
-  assert.equal(wire.includes("VOICE: codec_id nieznany (0-3 Codec2, 6 Opus/diet)"), true);
+  assert.equal(wire.includes("ASK_VOICE_CODEC: unknown codec_id (0-3 Codec2, 6 Opus/diet)"), true);
   assert.equal(wire.includes("3 reserved"), false);
 });

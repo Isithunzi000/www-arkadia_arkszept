@@ -36,7 +36,7 @@ test("TEXT_TIMED: serializer odrzuca wejscie spoza zakresu i typu number", async
     await t.test(label, () => {
       assert.throws(
         () => buildTextTimedInner(value, "x"),
-        /TEXT_TIMED: TTL poza zakresem 1\.\.3600/
+        /ASK_TIMED_TTL_RANGE/
       );
     });
   }

@@ -327,8 +327,8 @@ test("nonceFromCounter2: 12B BE licznika", () => {
     assert.equal(hexs(nonceFromCounter2(0)), "000000000000000000000000");
     assert.equal(hexs(nonceFromCounter2(7)), "000000000000000000000007");
     assert.equal(hexs(nonceFromCounter2(258)), "000000000000000000000102");
-    assert.throws(() => nonceFromCounter2(-1), /licznik/);
-    assert.throws(() => nonceFromCounter2(2 ** 53), /licznik/);
+    assert.throws(() => nonceFromCounter2(-1), /ASK_NONCE_COUNTER_RANGE/);
+    assert.throws(() => nonceFromCounter2(2 ** 53), /ASK_NONCE_COUNTER_RANGE/);
 });
 
 test("aadFromCounter2: 0x02 || 0x03 || licznik 8B BE", () => {
@@ -1026,12 +1026,12 @@ test("keygen: poprawny CSPRNG zwraca dokladnie 32 bajty i klucz publiczny", asyn
 });
 
 for (const [label, randomBytes, expected] of [
-    ["brak generatora", undefined, /CSPRNG niedostepny/],
-    ["generator zwraca null", () => null, /CSPRNG niedostepny/],
-    ["generator rzuca wyjatek", () => { throw new Error("brak entropii"); }, /CSPRNG niedostepny/],
-    ["wynik nie jest Uint8Array", () => [7, 7, 7], /CSPRNG musi zwrocic dokladnie 32 bajty|CSPRNG niedostepny/],
-    ["wynik ma 31 bajtow", () => new Uint8Array(31), /CSPRNG musi zwrocic dokladnie 32 bajty/],
-    ["wynik ma 33 bajty", () => new Uint8Array(33), /CSPRNG musi zwrocic dokladnie 32 bajty/],
+    ["brak generatora", undefined, /ASK_CSPRNG_UNAVAILABLE/],
+    ["generator zwraca null", () => null, /ASK_CSPRNG_UNAVAILABLE/],
+    ["generator rzuca wyjatek", () => { throw new Error("brak entropii"); }, /ASK_CSPRNG_UNAVAILABLE/],
+    ["wynik nie jest Uint8Array", () => [7, 7, 7], /ASK_CSPRNG_UNAVAILABLE/],
+    ["wynik ma 31 bajtow", () => new Uint8Array(31), /ASK_CSPRNG_LENGTH/],
+    ["wynik ma 33 bajty", () => new Uint8Array(33), /ASK_CSPRNG_LENGTH/],
 ]) {
     test("keygen: odrzuca " + label, async () => {
         const keygen = makeKeygen2({ randomBytes });
@@ -1050,7 +1050,7 @@ test("keygen: pula entropii nigdy nie zastepuje CSPRNG", async () => {
         error = err;
     }
     assert.equal(pool.draws, 0, "odmowa CSPRNG nie moze pobrac klucza z puli");
-    assert.match(error && error.message, /CSPRNG niedostepny/);
+    assert.match(error && error.message, /ASK_CSPRNG_UNAVAILABLE/);
 });
 
 // --- cap 32 buforow reassembly na kontakt (pkt. 3.1) ---
@@ -1159,7 +1159,7 @@ test("F9: applyInner TEXT_TIMED: granice ttl -> unknown; zwykly TEXT bez ttlSec"
     const { buildTextTimedInner } = await import("../src/arkadia_arkszept/wire.js");
     const A = makeMachine(makeGen([KP_A]));
     // ttl = 0 — bez sensu na drucie (wylaczone nie leci jako ramka)
-    assert.throws(() => buildTextTimedInner(0, "x"), /TTL poza zakresem/,
+    assert.throws(() => buildTextTimedInner(0, "x"), /ASK_TIMED_TTL_RANGE/,
                   "ttl 0 odrzucone przed zbudowaniem ramki");
     // ttl powyzej najdluzszego presetu (1 h) — poza kontraktem UI -> unknown
     const tooBig = new Uint8Array([0x05, 0x00, 0x00, 0x0E, 0x11, 0x78]); // 3601 + 'x'
@@ -1200,7 +1200,7 @@ test("F10: buildDeleteInner: [0x06, count, liczniki 4B BE] (v3) + roundtrip appl
 
 test("F10: buildDeleteInner: walidacja (pusto / >64 / licznik > 2^32-1)", async () => {
     const { buildDeleteInner } = await import("../src/arkadia_arkszept/wire.js");
-    assert.throws(() => buildDeleteInner([]), /pusta/);
+    assert.throws(() => buildDeleteInner([]), /ASK_DELETE_EMPTY/);
     assert.throws(() => buildDeleteInner(Array.from({ length: 65 }, (_, i) => i)), /64/);
     assert.throws(() => buildDeleteInner([0x100000000]), /32/);
 });

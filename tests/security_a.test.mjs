@@ -258,7 +258,7 @@ for (const [label, snapshot] of [
   test("3.11: EntropyPool2 odrzuca snapshot: " + label, () => {
     assert.throws(
       () => new EntropyPool2({ persist: () => true, snapshot }),
-      /EntropyPool2: nieprawidlowy snapshot/,
+      /ASK_ENTROPY_SNAPSHOT/,
     );
   });
 }

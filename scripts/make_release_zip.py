@@ -31,6 +31,7 @@ FILES = [
     "arkszept_logic.js",
     "storage.js",
     "character_context.js",
+    "profile.js",
     "arkszept_panel.js",
     "manifest.json",
     "wire.js",

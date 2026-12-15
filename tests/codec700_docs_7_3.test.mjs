@@ -54,10 +54,10 @@ test("700C: nadawca wybiera wylacznie 0/1/2/6, a brak wariantu daje null", () =>
 test("700C: komentarz drabinki nadawczej opisuje odbior i brak auto-doboru", () => {
     const source = read("../src/arkadia_arkszept/vos.js");
     const normalized = source.replace(/\s*\*\s*/g, " ").replace(/\s+/g, " ");
-    assert.match(normalized, /700C \(3\) ma odbior i dekodowanie/);
-    assert.match(normalized, /nadawcza drabinka go nie wybiera/);
-    assert.match(normalized, /odbiorca akceptuje go i dekoduje/);
-    assert.match(normalized, /wynikiem jest null zamiast wariantu 700C/);
+    assert.match(normalized, /700C \(3\) has receive and decode support/);
+    assert.match(normalized, /the sender ladder does not select it/);
+    assert.match(normalized, /the receiver accepts and decodes it/);
+    assert.match(normalized, /the result is null instead of the 700C variant/);
     assert.doesNotMatch(source, /700C \(id 3\) odrzucone na zawsze/);
     assert.doesNotMatch(source, /700C pozostaje martwe/);
 });
@@ -65,8 +65,8 @@ test("700C: komentarz drabinki nadawczej opisuje odbior i brak auto-doboru", () 
 test("700C: komentarz listy znanych kodekow nie nazywa ID 3 rezerwacja", () => {
     const source = read("../src/arkadia_arkszept/wire.js");
     assert.match(source, /0-3 = Codec2/);
-    assert.match(source, /3 = 700C, obslugiwany na drucie i przy dekodowaniu/);
-    assert.match(source, /nadawcza drabinka w vos\.js wybiera wylacznie 0\/1\/2/);
+    assert.match(source, /3 = 700C, supported on the wire and at decode/);
+    assert.match(source, /the sender ladder in vos\.js selects only 0\/1\/2/);
     assert.doesNotMatch(source, /3 = 700C reserved/);
     assert.doesNotMatch(source, /700C reserved, odrzucone na zawsze/);
 });
