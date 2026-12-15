@@ -89,6 +89,11 @@ test("5.8: rownolegle Codec2 korzysta z jednej inicjalizacji", async () => {
     const encoding = a.encodeCodec2(pcm, 0);
     const decoding = a.decodeCodec2(bits, 0);
     try {
+      // dynamiczny import modulu odklada wywolanie fabryki o co najmniej
+      // jeden tick; czekamy na nie, zanim sprawdzimy wspoldzielenie slotu
+      await within((async () => {
+        while (calls === 0) await new Promise((r) => setImmediate(r));
+      })());
       assert.equal(calls, 1);
     } finally {
       gate.resolve(codec2Module());
@@ -109,6 +114,9 @@ test("5.8: rownolegly Opus korzysta z jednej inicjalizacji", async () => {
     const first = a.encodeOpusWebm(opusPcm, 48000);
     const second = a.encodeOpusWebm(opusPcm, 48000);
     try {
+      await within((async () => {
+        while (calls === 0) await new Promise((r) => setImmediate(r));
+      })());
       assert.equal(calls, 1);
     } finally {
       gate.resolve(opusModule());
