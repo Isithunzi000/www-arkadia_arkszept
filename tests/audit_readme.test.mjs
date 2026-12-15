@@ -17,9 +17,12 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
 const lower = readme.toLowerCase();
 
-test('R1: komplet sekcji per analogia www (6 naglowkow)', () => {
-  for (const s of ['## Instalacja', '## Aktualizacja', '## Użycie',
-                   '## Znane ograniczenia', '## Licencje', '## Dla maintainera']) {
+// 2026-12-15: wlaściciel przepisal README na wspolny szablon z wersja
+// Dargotha — sekcje „Znane ograniczenia" i „Dla maintenera" znikaja
+// na jego wyrazne polecenie (zakres: oba repa).
+test('R1: komplet sekcji (4 naglowki)', () => {
+  for (const s of ['## Instalacja', '## Aktualizacja', '## Użycie w skrócie',
+                   '## Licencje']) {
     assert.ok(readme.includes(s), `brak sekcji: ${s}`);
   }
 });
@@ -50,18 +53,17 @@ test('R4: powiadomienie o aktualizacji — rozszerzenie samo sprawdza wersje', (
     'brak wzmianki o auto-sprawdzaniu aktualizacji (mechanizm Pages index.json)');
 });
 
-test('R5: roznice techniczne vs Dargoth pinezkowane (bootloader/moduly/WASM, zgodnosc drutu, /arkszept)', () => {
-  assert.ok(/zgodn(e|y|ą|osci|ości)[\s\S]{0,60}dargoth/i.test(readme),
-    'brak wzmianki o zgodnosci drutu 1:1 z pluginem Dargotha');
+// Szablon 2026-12-15 niesie komunikat gracza „klient nie ma znaczenia"
+// zamiast technicznej notki o zgodnosci drutu (notki maintenera wylecialy).
+test('R5: alias /arkszept, kodeki WASM i neutralnosc klienta', () => {
+  assert.ok(/[Kk]lient nie ma znaczenia/.test(readme),
+    'brak komunikatu o neutralnosci klienta');
   assert.ok(readme.includes('/arkszept'), 'brak aliasu /arkszept');
-  assert.ok(/WASM|wasm/.test(readme), 'brak wzmianki o kodekach WASM (roznica architektoniczna vs Dargoth');
+  assert.ok(/WASM|wasm/.test(readme), 'brak wzmianki o kodekach WASM');
 });
 
-test('R6: marker 123ABD w Znanych ograniczeniach', () => {
-  const m = readme.match(/## Znane ograniczenia([\s\S]*?)(?=\n## )/);
-  assert.ok(m, 'brak sekcji Znane ograniczenia');
-  assert.ok(m[1].includes('123ABD'), 'Znane ograniczenia: brak markera 123ABD');
-});
+// R6 (marker 123ABD w „Znanych ograniczeniach") wykasowane 2026-12-15
+// razem z sekcja — na wyrazne polecenie wlaściciela.
 
 test('R7: licencje — AGPL-3.0 + THIRD-PARTY-NOTICES.md w sekcji Licencje', () => {
   const m = readme.match(/## Licencje([\s\S]*?)(?=\n## )/);

@@ -10,14 +10,17 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
 const PKG = 'arkszept';
 
+// 2026-12-15: nowy szablon (wspolny z wersja Dargotha) zbiera instalacje
+// pod jednym naglowkiem, a aktualizacje w jednej sekcji z podzialem
+// Firefox/Chrome — straznicy dopasowane do nowej struktury.
 test('README: sekcje Chrome wyraznie oznaczone', () => {
-  assert.match(readme, /## Instalacja \(Chrome\)/, 'naglowek Instalacja (Chrome)');
-  assert.match(readme, /## Aktualizacja \(Chrome\)/, 'naglowek Aktualizacja (Chrome)');
+  assert.match(readme, /## Instalacja/, 'naglowek Instalacja');
+  assert.match(readme, /### Chrome/, 'podsekcja Chrome');
 });
 
 test('README: sekcja Firefox z instalacja', () => {
-  assert.match(readme, /## Firefox/, 'naglowek Firefox');
-  assert.match(readme, /### Aktualizacja \(Firefox\)/, 'naglowek Aktualizacja (Firefox)');
+  assert.match(readme, /### Firefox/, 'podsekcja Firefox');
+  assert.match(readme, /## Aktualizacja/, 'naglowek Aktualizacja');
   assert.match(readme, /about:addons/, 'instrukcja about:addons');
   assert.match(readme, /128/, 'wymaganie FF 128+');
   assert.match(readme, /podpis/i, 'informacja o podpisie');

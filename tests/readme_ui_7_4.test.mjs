@@ -38,20 +38,21 @@ test("7.4: telepatia uzywa pomysl do, ma dwie linie, a parowanie zawsze idzie sz
     assert.match(logic, /sendFrameLines\(c, frame, "AAA", "szept", sentRef\)/);
 });
 
-test("7.4: README opisuje chip nosnika i echo wylacznie jako korelacje techniczna", () => {
-    assert.match(readmeNormalized, /chip \*\*Szept ▾\*\* \/ \*\*Telepatia ▾\*\* w nagłówku/);
-    assert.match(readmeNormalized, /`pomysl do` zamiast `szepnij`/);
-    assert.match(readmeNormalized, /echo gry służy wyłącznie technicznej korelacji i nie potwierdza dostarczenia ani przeczytania/);
-    assert.match(readmeNormalized, /tekst max 2 linie na wiadomość/);
-    assert.match(readmeNormalized, /tylko 1:1/);
-    assert.match(readmeNormalized, /parowanie zawsze szeptem/);
+// 2026-12-15: README przepisane na wspolny szablon z wersja Dargotha —
+// opis nosnika uproszczony do komunikatow gracza (reczny, swiadomy wybor;
+// odbior zawsze). Kontrole produkcji (panel/logic powyzej) zostaja.
+test("7.4: README opisuje nosnik zgodnie ze szablonem", () => {
+    assert.match(readmeNormalized, /Domyślnym nośnikiem jest szept/);
+    assert.match(readmeNormalized, /Telepatię wybiera się ręcznie i świadomie/);
+    assert.match(readmeNormalized, /odbiór działa zawsze, niezależnie od wybranego nośnika/);
+    assert.match(readmeNormalized, /w przypadku telepatii tylko do jednej osoby/);
     assert.doesNotMatch(readme, /checkbox \*\*Telepatia\*\* w stopce/);
     assert.doesNotMatch(readme, /dostarczenie śledzone jak przy szepcie/);
 });
 
-test("7.4: README wskazuje pairzone, CTA pustej historii oraz Akceptuj i Odrzuc", () => {
-    assert.match(readmeNormalized, /\*\*Sparuj\*\* znajduje się w pasku parowania nad rozmową/);
-    assert.match(readmeNormalized, /przy pustej historii także jako przycisk onboardingu/);
-    assert.match(readmeNormalized, /\*\*Akceptuj\*\* albo \*\*Odrzuć\*\*/);
+test("7.4: README prowadzi przez parowanie i weryfikacje", () => {
+    assert.match(readmeNormalized, /\*\*Sparuj\*\* → rozmówca klika \*\*Akceptuj\*\*/);
+    assert.match(readmeNormalized, /kod bezpieczeństwa poza grą i kliknijcie \*\*Zweryfikuj\*\*/);
+    assert.match(readmeNormalized, /Okno: alias `\/arkszept`/);
     assert.doesNotMatch(readme, /Menu ⋮ → \*\*Sparuj\*\*/);
 });
