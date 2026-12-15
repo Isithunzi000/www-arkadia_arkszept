@@ -94,7 +94,7 @@ for (const line of ERR_LINES) {
     assert.equal(sb.__calls.gmcp.length, 0, 'bramkowane: oryginal nie dostaje ramki');
     assert.equal(sb.Output.buffer.length, 1);
     assert.equal(sb.Output.buffer[0].type, 'other', 'druk zachowuje typ ramki');
-    assert.equal(sb.Output.buffer[0].text, line);
+    assert.equal(sb.Output.buffer[0].text, line + '\n');
   });
 }
 
@@ -120,7 +120,7 @@ test('werdykt replace na other podmienia tresc', () => {
   withHandler(sb, () => ({ action: 'replace', text: 'odszyfrowane' }));
   sb.Gmcp.parse_option_subnegotiation(msgFrame('other', 'szyfrogram\n'));
   assert.equal(sb.Output.buffer.length, 1);
-  assert.equal(sb.Output.buffer[0].text, 'odszyfrowane');
+  assert.equal(sb.Output.buffer[0].text, 'odszyfrowane\n');
   assert.equal(sb.Output.buffer[0].type, 'other');
 });
 

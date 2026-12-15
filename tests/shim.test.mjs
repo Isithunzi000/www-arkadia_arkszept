@@ -121,7 +121,7 @@ test('bramkowanie: replay po rejestracji puszcza zbuforowane w kolejnosci', () =
   const lines = [...sb.__arkszept_shim.drainLines()];
   assert.deepEqual(lines, ['pierwsza', 'druga']);
   assert.equal(sb.Output.buffer.length, 1, 'klient klei ten sam typ comm');
-  assert.match(sb.Output.buffer[0].text, /pierwszadruga|pierwsza\ndruga/);
+  assert.equal(sb.Output.buffer[0].text, 'pierwsza\ndruga\n');
   assert.equal(sb.__calls.gmcp.length, 0, 'comm nadal nie do oryginalu');
 });
 
@@ -132,7 +132,7 @@ test('werdykt pass: linia do Output.buffer, oryginal nietkniety', () => {
   assert.equal(sb.__calls.gmcp.length, 0);
   assert.equal(sb.Output.buffer.length, 1);
   assert.equal(sb.Output.buffer[0].type, 'comm');
-  assert.equal(sb.Output.buffer[0].text, 'Ktos szepcze: czesc');
+  assert.equal(sb.Output.buffer[0].text, 'Ktos szepcze: czesc\n');
 });
 
 test('werdykt mask: linia zjedzona, nic w Output.buffer', () => {
@@ -149,7 +149,7 @@ test('werdykt replace: do Output.buffer idzie podmieniony tekst', () => {
   withHandler(sb, () => ({ action: 'replace', text: 'odszyfrowana wiadomosc' }));
   sb.Gmcp.parse_option_subnegotiation(msgFrame('comm', 'szyfrogram\n'));
   assert.equal(sb.Output.buffer.length, 1);
-  assert.equal(sb.Output.buffer[0].text, 'odszyfrowana wiadomosc');
+  assert.equal(sb.Output.buffer[0].text, 'odszyfrowana wiadomosc\n');
 });
 
 test('werdykt replace foreign: tekst kolorowany pomaranczowo (colorWhole)', () => {
@@ -159,7 +159,7 @@ test('werdykt replace foreign: tekst kolorowany pomaranczowo (colorWhole)', () =
   assert.equal(sb.Output.buffer.length, 1);
   assert.equal(
     sb.Output.buffer[0].text,
-    '\x1B[38;5;208mobce echo\x1B[0m',
+    '\x1B[38;5;208mobce echo\x1B[0m\n',
     'foreign = pomarancz jak colorWhole w index.ts',
   );
 });
@@ -168,7 +168,7 @@ test('werdykt replace bez flagi foreign: bez kolorowania', () => {
   const sb = makeSandbox();
   withHandler(sb, () => ({ action: 'replace', text: 'zwykla podmiana' }));
   sb.Gmcp.parse_option_subnegotiation(msgFrame('comm', 'szyfrogram\n'));
-  assert.equal(sb.Output.buffer[0].text, 'zwykla podmiana');
+  assert.equal(sb.Output.buffer[0].text, 'zwykla podmiana\n');
 });
 
 test('akumulacja: mid-line split (ramki comm sklejone w jedna linie)', () => {
@@ -234,7 +234,7 @@ test('stripAnsi: kody kolorow zdejmowane przed werdyktem, raw idzie do druku', (
   const colored = '\x1b[1;32mKvin szepce ci:\x1b[0m czesc';
   sb.Gmcp.parse_option_subnegotiation(msgFrame('comm', colored + '\n'));
   assert.equal(seen, 'Kvin szepce ci: czesc', 'matcher widzi bez ANSI');
-  assert.equal(sb.Output.buffer[0].text, colored, 'druk dostaje raw z ANSI');
+  assert.equal(sb.Output.buffer[0].text, colored + '\n', 'druk dostaje raw z ANSI');
 });
 
 test('komenda: handler zjada /arkszept (zero echa, zero wysylki)', () => {

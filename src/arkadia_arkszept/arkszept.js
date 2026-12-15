@@ -91,7 +91,8 @@
       // — port colorWhole z index.ts; reszta replace idzie bez koloru
       var repl = String(verdict.text == null ? '' : verdict.text);
       if (verdict.foreign) repl = '\x1B[38;5;208m' + repl + '\x1B[0m';
-      pushToOutput(repl, type);
+      // terminator jak w pass: podmiana nie wolna skleic linii
+      pushToOutput(repl + '\n', type);
       return;
     }
     completedLines.push(stripped);
@@ -99,9 +100,11 @@
   }
 
   // Kompletna linia ramki bramkowanej: strip ANSI do matche'a, werdykt
-  // logiki, raw (z ANSI) wpuszczany dalej dla pass.
+  // logiki, raw (z ANSI) wpuszczany dalej dla pass. Werdykt liczony z
+  // linii bez terminatora (matche wzorcow jak dotychczas); terminator
+  // zostaje w raw idacym do druku.
   function deliverLine(raw, type) {
-    var stripped = stripAnsi(raw);
+    var stripped = stripAnsi(raw).replace(/\n$/, '');
     if (lineHandler) {
       var verdict = null;
       try { verdict = lineHandler(stripped); } catch (e) { verdict = null; }
@@ -134,7 +137,11 @@
   function accumulate(type, decoded) {
     var parts = ((pendingMsgTails[type] || '') + decoded).split('\n');
     var rest = parts.pop();
-    for (var i = 0; i < parts.length; i++) deliverLine(parts[i], type);
+    // Koniec linii dokladany z powrotem: oryginalny klient przepuszcza
+    // ramke verbatim (z '\n'), a wpisy klei per typ — linia bez
+    // terminatora skleilaby sie z nastepna ramka w jeden wiersz
+    // (blad live 2026-12-15: cala gra drukowana bez koncow linii).
+    for (var i = 0; i < parts.length; i++) deliverLine(parts[i] + '\n', type);
     if (rest === '') delete pendingMsgTails[type];
     else pendingMsgTails[type] = rest;
   }
