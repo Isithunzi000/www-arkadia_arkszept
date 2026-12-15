@@ -19,17 +19,25 @@
 
   // =========================================================================
   // SHIM DRUTU (W1 akumulacja + W2 bramkowanie) — adapter IO www,
-  // zero logiki pluginu. Akumulacja per type = port semantyki
-  // flushMessageBuffer/pendingMsgTails Dargotha; bramkowane sa ramki
-  // gmcp_msgs type 'comm' I 'other' — 'other' to na zywym drucie klasa
-  // odpowiedzi-bledow komend ('Szepnij komu co?' itd., logi 2026-12-14);
-  // bez niego www nie widzial bledow wysylki, ktore dg widzi przez
-  // triggery typ-agnostic. Bramka = ramka NIE trafia do oryginalnego
-  // parsera — shim sklebia ja sam i drukuje werdykty logiki:
-  // pass = do Output.buffer z typem ramki (identycznie jak klient www),
-  // mask = zjedzona, replace = podmiana tresci. Bez handlera logiki
-  // (modul ESM laduje chwile po skrypcie klasycznym) ramki sa
-  // buforowane i puszczane fail-open z wierzkiem 200 ramek.
+  // zero logiki pluginu. Dwie sciezki per typ gmcp_msgs:
+  //
+  // 'comm' — bramkowany jak dotychczas (akumulacja per type = port
+  // semantyki flushMessageBuffer/pendingMsgTails Dargotha): ramka nie
+  // trafia do oryginalnego parsera, shim drukuje werdykty logiki
+  // (pass = Output.buffer z typem ramki, mask = zjedzona, replace =
+  // podmiana). Bez handlera logiki ramki buforowane, fail-open
+  // z wierzkiem 200 ramek.
+  //
+  // 'other' — OBSERWACJA bez konsumowania (blad live 2026-12-15,
+  // Firefox 1.7.7): kazda ramka leci do oryginalnego parsera bajtowo
+  // verbatim, klient drukuje ja atomicznie i klei wpisy per typ
+  // dokladnie jak bez pluginu. Shim skanuje tylko werdykty logiki:
+  // same pass = zero ingerencji; mask/replace dla dowolnej linii ramki
+  // = cala ramka zjedzona i wydrukowana przez shima (pass z
+  // terminatorami, replace podmiana, mask bez druku). Urwany koniec
+  // linii (brak '\n') czeka w otherHold na domkniecie; hold puszczany
+  // do oryginalu przy granicy paczki (inny typ/prompt) i na krawedzi
+  // wiadomosci WS (hook Output.flush_buffer).
   // =========================================================================
 
   var ANSI_RX = /\x1B\[[0-9;?]*[ -\/]*[@-~]/g;
@@ -38,11 +46,12 @@
     return String(s == null ? '' : s).replace(ANSI_RX, '');
   }
 
-  // Typy bramkowane: pelny pipeline jak w dg (triggery dg odpalaja na
-  // kazdej linii). 'other' = klasa odpowiedzi-bledow komend na zywym
-  // drucie — wyrzucenie jej poza bramke = www nie raportuje bledow
-  // wysylki (wada zywego testu 2026-12-14).
-  var GATED = { comm: true, other: true };
+  var GATED = { comm: true };
+  var OBSERVED = { other: true };
+
+  // otherHold: urwane konce linii 'other' (raw decoded) czekajace na
+  // domkniecie werdyktu; puszczane do oryginalu w kolejnosci.
+  var otherHold = [];
 
   var pendingMsgTails = {};   // type bramkowany -> resztka niepelnej linii (raw)
   var completedLines = [];    // diagnostyka: linie pass (stripped)
@@ -134,6 +143,83 @@
     });
   }
 
+  // --- Sciezka obserwacji dla 'other' (1.7.8) -----------------------------
+  // Ramka 'other' natywnie: verbatim do oryginalnego parsera; shim skanuje
+  // werdykty i konsumuje ramke WYLACZNIE przy mask/replace.
+
+  function buildMsgFrame(decoded) {
+    return '\xff\xfa' + '\xc9gmcp_msgs ' +
+      JSON.stringify({ type: 'other', text: btoa(decoded) }) + '\xff\xf0';
+  }
+
+  // Puszczenie zalegajacych fragmentow 'other' do oryginalnego parsera
+  // (w kolejnosci). Wywolywane na granicy paczki (inny typ/prompt) i na
+  // krawedzi wiadomosci WS (hook Output.flush_buffer).
+  function releaseOtherHold() {
+    if (!otherHold.length) return;
+    var frags = otherHold.slice();
+    otherHold.length = 0;
+    for (var i = 0; i < frags.length; i++) {
+      var raw = null;
+      try { raw = buildMsgFrame(frags[i]); } catch (e) { raw = null; }
+      if (raw !== null && _origGmcp) {
+        try { _origGmcp(raw); } catch (e) { /* shim nigdy nie wolno przerwac klienta */ }
+      } else {
+        // btoa odmowil (znaki spoza Latin-1): tekstu nie wolno zgubic
+        pushToOutput(frags[i], 'other');
+      }
+    }
+  }
+
+  // Zwraca true gdy ramka zjedzona (nie idzie do oryginalu).
+  function handleObserved(match, payload) {
+    if (!lineHandler) { releaseOtherHold(); return false; } // fail-open
+    var decoded;
+    try { decoded = atob(payload.text); } catch (e) { return false; }
+    var hadHold = otherHold.length > 0;
+    var content = hadHold ? otherHold.join('') + decoded : decoded;
+    var parts = content.split('\n');
+    var rest = parts.pop();
+    // Werdykty po kompletnych liniach (sklejonych z holdu) — handler
+    // widzi dokladnie to samo co przy bramkowaniu 1.7.7.
+    var verdicts = new Array(parts.length);
+    var anyAction = false;
+    for (var i = 0; i < parts.length; i++) {
+      var stripped = stripAnsi(parts[i]);
+      var v = null;
+      try { v = lineHandler(stripped); } catch (e) { v = null; }
+      verdicts[i] = v;
+      if (v && (v.action === 'mask' || v.action === 'replace')) anyAction = true;
+    }
+    if (!anyAction) {
+      // Parity z deliverLine: kazda kompletna linia widziana przez
+      // handler laduje w completedLines (diagnostyka drainLines).
+      for (var d = 0; d < parts.length; d++) completedLines.push(stripAnsi(parts[d]));
+    }
+    if (anyAction) {
+      // Cala sklejona zawartosc zjedzona: druk przez shima (pass z
+      // terminatorami, replace podmiana, mask bez druku).
+      for (var j = 0; j < parts.length; j++) {
+        applyVerdict(parts[j] + '\n', stripAnsi(parts[j]), verdicts[j], 'other');
+      }
+      otherHold.length = 0;
+      if (rest !== '') otherHold.push(rest);
+      return true;
+    }
+    if (hadHold) {
+      // Wszystko przechodzi: puszczamy zalegale fragmenty + biezaca
+      // ramke do oryginalu w kolejnosci; urwany koniec zostaje w holdzie.
+      otherHold.push(decoded);
+      releaseOtherHold();
+      if (rest !== '') otherHold.push(rest);
+      return true;
+    }
+    // Swieza ramka, same pass: verbatim do oryginalu; urwany koniec
+    // (brak '\n') czeka w holdu na domkniecie lub granice paczki.
+    if (rest !== '') { otherHold.push(decoded); return true; }
+    return false;
+  }
+
   function accumulate(type, decoded) {
     var parts = ((pendingMsgTails[type] || '') + decoded).split('\n');
     var rest = parts.pop();
@@ -222,9 +308,9 @@
   }
 
   // Hook GMCP (wzór cal.js): widzi surowa ramke IAC SB GMCP ... IAC SE.
-  // Ramki gmcp_msgs bramkowanych typow ('comm', 'other') nie trafiaja
-  // do oryginalnego parsera; wszystko inne — w tym prompt — przechodzi
-  // do oryginalu zawsze.
+  // Ramki gmcp_msgs bramkowanego typu 'comm' nie trafiaja do
+  // oryginalnego parsera; 'other' observowane (werdykty bez konsumowania);
+  // wszystko inne — w tym prompt — przechodzi do oryginalu zawsze.
   var _origGmcp = null;
   if (typeof Gmcp !== 'undefined' && Gmcp &&
       typeof Gmcp.parse_option_subnegotiation === 'function') {
@@ -253,17 +339,50 @@
             try { payload = JSON.parse(message.substring(spaceIdx + 1)); }
             catch (e) { payload = null; }
             if (payload) {
-              // granica paczki: cokolwiek innego spuszcza taili
-              // bramkowanych typów (prompt robi to we własnym handlerze)
-              if (payload.type !== 'prompt') flushGatedTailsExcept(payload.type);
-              handleGmcpMsgs(payload);
-              if (GATED[payload.type]) gated = true;
+              if (OBSERVED[payload.type]) {
+                // granica paczki: ramka 'other' spuszcza taili 'comm'
+                flushGatedTailsExcept(payload.type);
+                gated = handleObserved(match, payload);
+              } else {
+                // granica paczki: cokolwiek innego spuszcza taili
+                // bramkowanych typów (prompt robi to we własnym handlerze)
+                // oraz zalegajace fragmenty 'other' (kolejnosc druku)
+                releaseOtherHold();
+                if (payload.type !== 'prompt') flushGatedTailsExcept(payload.type);
+                handleGmcpMsgs(payload);
+                if (GATED[payload.type]) gated = true;
+              }
             }
           }
         }
       } catch (e) { /* shim nigdy nie wolno przerwac klienta */ }
-      if (gated) return; // zjedzona przez bramke
+      if (gated) return; // zjedzona przez bramke/obserwacje
       return _origGmcp(match);
+    };
+  }
+
+  // Krawedz paczki: klient wywoluje Output.flush_buffer() po przetworzeniu
+  // calej wiadomosci WS, a Output.send(e, type) przy KAZDYM druku (echo
+  // komendy, komunikaty) — po renderze bufor jest czyszczony, wiec oba
+  // sa granica, za ktora urwany koniec linii 'other' nie wolno nigdy
+  // przenosic (blad live 2026-12-15: tail przetrwal paczke i skleil
+  // prompt pagera z tekstem nastepnej paczki).
+  var _origFlush = null;
+  if (typeof Output !== 'undefined' && Output &&
+      typeof Output.flush_buffer === 'function') {
+    _origFlush = Output.flush_buffer;
+    Output.flush_buffer = function () {
+      try { releaseOtherHold(); } catch (e) { /* shim nigdy nie wolno przerwac klienta */ }
+      return _origFlush.apply(Output, arguments);
+    };
+  }
+  var _origOutputSend = null;
+  if (typeof Output !== 'undefined' && Output &&
+      typeof Output.send === 'function') {
+    _origOutputSend = Output.send;
+    Output.send = function () {
+      try { releaseOtherHold(); } catch (e) { /* shim nigdy nie wolno przerwac klienta */ }
+      return _origOutputSend.apply(Output, arguments);
     };
   }
 
@@ -321,6 +440,7 @@
   // widoczna tylko jako global, UI jej nie pokazuje.
   window.__arkszept_shim = {
     pendingCount: function () { return Object.keys(pendingMsgTails).length; },
+    otherHoldCount: function () { return otherHold.length; },
     drainLines: function () { var l = completedLines; completedLines = []; return l; },
     drainOutput: function () { var l = outputPushed; outputPushed = []; return l; },
     preModuleCount: function () { return preModuleBuffer.length; },
