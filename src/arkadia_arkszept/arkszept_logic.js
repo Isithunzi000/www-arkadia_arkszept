@@ -1219,23 +1219,23 @@ export function createArkszeptLogic(deps) {
     if (tUpper.length >= 9) {
       const msgId = tUpper.slice(6, 9);
       const echoTarget = echoTargetRaw || "";
-      const isCurrentCtrlEcho = (meta) => {
-        const host = contacts.get(meta.contactName);
-        return !!host && host.characterGeneration === meta.characterGeneration &&
-          host.machine.session.epoch === meta.epoch;
-      };
+      // Gag echa kontrolnego NIE zależy od epoki sesji, istnienia kontaktu
+      // ani generacji postaci: unpair/reset/relogin w oknie echa nie wolno
+      // przepuszczać własnego szyfrogramu (echo własnej komendy poznaje się
+      // po msgId+payload+odbiorcy; matchEcho i tak wymaga dokładnie 1 trafienia
+      // i konsumuje wpis, a wpisy wygasają timeoutem SEND_ECHO_TIMEOUT_MS).
       const controlMatched = controlEcho.matchEcho(ctlKey(msgId), {
         payload: tUpper,
         recipient: trimEdges(echoTarget),
         bearer: bearer,
-      }, isCurrentCtrlEcho) || controlEcho.matchEcho(ctlKey(msgId), {
+      }) || controlEcho.matchEcho(ctlKey(msgId), {
         // L2-8: echo gry niesie dopełniacz celu; rejestracja ramki kontrolnej
         // trzyma miejscownik dla szeptu — przy imionach o różnych formach
         // druga próba z miejscownikiem kontaktu rozpoznanego po dopełniaczu
         payload: tUpper,
         recipient: dativeByGenitive(echoTarget),
         bearer: bearer,
-      }, isCurrentCtrlEcho);
+      });
       if (controlMatched) return { action: "mask" };
       const pKey = resolvePendingKey(msgId, echoTarget);
       const pending = pKey && !ambiguousPendingSends.has(pKey) ? pendingSends.get(pKey) : undefined;
@@ -3916,7 +3916,9 @@ export function createArkszeptLogic(deps) {
     for (const p of pendingSends.values()) D.clearTimeoutFn(p.timer);
     pendingSends.clear();
     ambiguousPendingSends.clear();
-    controlEcho.clear();
+    // controlEcho celowo nietknięte: wpisy wygasają własnym timeoutem, a
+    // relogin w oknie echa ma nadal gaggować własną ramkę kontrolną
+    // (owner 2026-12-15: po reloginie nie chce widzieć szyfrogramów).
     noticedEchoes.clear();
     voiceAbort();
     imageAbort();
