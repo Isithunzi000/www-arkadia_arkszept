@@ -70,18 +70,26 @@ test("W7: brak bit5 -> NIE legacy (4 wyciety), spadek na Codec2", () => {
     );
 });
 
-test("W7: bit5 ale brak bitstreamu diet -> spadek na Codec2 (nie legacy)", () => {
+test("W7: bit5 — drabinka analityczna bierze Opus bez bitstreamu (1:1 z dg)", () => {
+    // drabinka 1.1.0: wybor czysto po caps i dlugosci (opusDietBytes),
+    // bitstream nie jest warunkiem — 2 s w rungu 8k: 100 x 22 + 2 = 2202
     assert.equal(
-        pickCodec({ durationMs: 2000, captionLen: 0, dietBytes: null, peerCaps: 0x29 }),
+        pickCodec({ durationMs: 2000, captionLen: 0, peerCaps: 0x29 }),
+        6
+    );
+    // bez bit5 spadek na Codec2 jak dotychczas
+    assert.equal(
+        pickCodec({ durationMs: 2000, captionLen: 0, peerCaps: 0x09 }),
         0
     );
 });
 
-test("drabinka: diet za duzy -> codec2", () => {
-    // powyzej budzetu 2305
+test("drabinka: za dlugie na kazdy rung Opus -> codec2", () => {
+    // 8 s przy budzecie 2305: rung 6k = 6802 B ponad budzetem ->
+    // Codec2 1300 (1400 B)
     assert.equal(
-        pickCodec({ durationMs: 2000, captionLen: 0, dietBytes: 4000, peerCaps: 0x29 }),
-        0
+        pickCodec({ durationMs: 8000, captionLen: 0, peerCaps: 0x29 }),
+        2
     );
 });
 

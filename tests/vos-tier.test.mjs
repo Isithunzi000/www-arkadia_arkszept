@@ -58,7 +58,9 @@ describe("W2: voiceBudgetBytes (pkt 16.1)", () => {
 });
 
 describe("W2: pickCodec zbudzetem per tier (16.5 v1.8)", () => {
-    test("20 s per tiery (caps 0x21, bez diet): 6 linii -> 3200, 3 -> 2400, 2 -> 1300, 1 -> null", () => {
+    test("20 s per tiery (caps 0x21): 6 linii -> 3200, 3 -> 2400, 2 -> 1300, 1 -> null", () => {
+        // drabinka 1.1.0: 20 s przerasta kazdy rung Opus nawet w 6 liniach
+        // (6k: 1000 x 17 + 2 = 17 002 > 13 980) — wybory jak na samym Codec2
         const caps = 0x21;
         assert.equal(codec2Bytes(0, 20000), 8000); // 1000 ramek x 8 B
         assert.equal(codec2Bytes(1, 20000), 6000);
@@ -76,12 +78,14 @@ describe("W2: pickCodec zbudzetem per tier (16.5 v1.8)", () => {
         assert.equal(pickCodec({ budgetBytes: voiceBudgetBytes(6), durationMs: 30001, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), null);
     });
 
-    test("diet na szczycie per tier: Opus gdy sie miesci w budzecie tieru", () => {
-        assert.equal(pickCodec({ budgetBytes: voiceBudgetBytes(6), durationMs: 20000, captionLen: 0, dietBytes: 1500, peerCaps: 0x21 }), 6);
-        // diet za duzy nawet w 6 liniach -> spadek na Codec2
-        assert.equal(pickCodec({ budgetBytes: voiceBudgetBytes(6), durationMs: 20000, captionLen: 0, dietBytes: 20000, peerCaps: 0x21 }), 0);
+    test("drabinka per tier: Opus gdy rung w budzecie, spadek gdy za dlugie", () => {
+        // drabinka 1.1.0: wybor analityczny — 8 s miesci sie w rungu 12k
+        // 6 linii (400 x 32 + 2 = 12 802 <= 13 980)
+        assert.equal(pickCodec({ budgetBytes: voiceBudgetBytes(6), durationMs: 8000, captionLen: 0, peerCaps: 0x21 }), 6);
+        // 20 s: kazdy rung Opus ponad budzetem 6 linii (6k: 17 002) -> Codec2 3200
+        assert.equal(pickCodec({ budgetBytes: voiceBudgetBytes(6), durationMs: 20000, captionLen: 0, peerCaps: 0x21 }), 0);
         // caption zjada budzet tieru
-        assert.equal(pickCodec({ budgetBytes: voiceBudgetBytes(3), durationMs: 20000, captionLen: 100, dietBytes: null, peerCaps: 0x21 }), 1);
+        assert.equal(pickCodec({ budgetBytes: voiceBudgetBytes(3), durationMs: 20000, captionLen: 100, peerCaps: 0x21 }), 1);
     });
 
     test("bez budgetBytes = budzet v1.7 (2305) — kompatybilnosc wywolan", () => {

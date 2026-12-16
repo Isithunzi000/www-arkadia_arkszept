@@ -56,6 +56,8 @@ function fixture(options = {}) {
   const contact = logic.getContact("Boria");
   contact.machine.session.kSend = new Uint8Array(32).fill(1);
   contact.machine.session.kRecv = new Uint8Array(32).fill(2);
+  // drabinka VoS: tor Opus wymaga bitu 0x20 w peerCaps (1:1 z dg 4.4.0)
+  contact.machine.peerCaps = 0x21;
   return {
     logic, contact, sent, events, timers, storage,
     setCurrent(name) {

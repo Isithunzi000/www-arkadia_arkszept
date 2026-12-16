@@ -435,6 +435,9 @@ function lastStatusText(inst, re) {
 
 test("mikrofon -> PCM int16 -> codec2 -> drut -> odtwarzanie u B; constraints i sprzatanie", async () => {
   const { A, B } = await setupProd({ deps: { audio: noOpusAudio() } });
+  // bez caps 0x20 plan bierze Codec2 analitycznie (drabinka 1.1.0) —
+  // awaria enkodera Opus nie jest warunkiem wyboru kodeka
+  A.logic.getContact("Boria").machine.peerCaps = 0x17;
   // 1,024 s sinusa 440 Hz @ 8k (2 klatki po 4096 probek)
   const micFrames = [A.kit.sine(4096), A.kit.sine(4096)];
   await recordFrames(A, micFrames);
@@ -471,6 +474,7 @@ test("mikrofon -> PCM int16 -> codec2 -> drut -> odtwarzanie u B; constraints i 
 
 test("przegladarka ignoruje sampleRate 8000 -> stop() resampluje do 8k", async () => {
   const { A, B } = await setupProd({ kit: { honorRate: false }, deps: { audio: noOpusAudio() } });
+  A.logic.getContact("Boria").machine.peerCaps = 0x17; // tor Codec2 w tescie
   // 1 s sinusa @ 48k (12 klatek po 4096)
   const frames = Array.from({ length: 12 }, () => A.kit.sine(4096, 0.5, 440, 48000));
   await recordFrames(A, frames);
@@ -525,6 +529,7 @@ test("firefox: ctx 8k honorowany, ale connect MediaStreamSource rzuca NotSupport
   // rate). Na starym kodzie start() rzucalo i UI pokazywalo "Brak dostepu
   // do mikrofonu" - glosowki byly zlamane na calym Firefoksie.
   const { A, B } = await setupProd({ kit: { ffConnectThrows: true }, deps: { audio: noOpusAudio() } });
+  A.logic.getContact("Boria").machine.peerCaps = 0x17; // tor Codec2 w tescie
   // ~1,02 s sinusa 440 Hz w natywnym rate urzadzenia (11 klatek po 4096 @44.1k)
   const frames = Array.from({ length: 11 }, () => A.kit.sine(4096, 0.5, 440, 44100));
   await recordFrames(A, frames);
@@ -652,6 +657,7 @@ test("sekwencja cross-mode w jednej instancji (3200 potem 1300): brudny modul de
   // Ten test pina, ze taka sekwencja w JEDNEJ instancji A konczy sie u B
   // audio zgodnym ze swieza referencja z tolerancja szumu (<= 1e-3).
   const { A, B } = await setupProd({ deps: { audio: noOpusAudio() } });
+  A.logic.getContact("Boria").machine.peerCaps = 0x17; // tor Codec2 w tescie
   await recordFrames(A, [A.kit.sine(4096), A.kit.sine(4096)]); // 1.024 s -> 3200
   let plan = A.logic.voicePlan("Boria", ["Boria"]);
   assert.equal(plan.variants[0].codecId, 0, "szczebel 3200 (dobra radiowa)");

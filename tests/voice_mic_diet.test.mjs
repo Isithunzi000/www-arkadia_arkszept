@@ -7,8 +7,8 @@
 // wykreslony z adaptera (www i dg 1:1). Kontrakt:
 //   * stop() bez webm w wyniku (WebKit-safe) — dieta NIE zalezy od
 //     MediaRecorder
-//   * enkoder dostaje bitrate tieru planu (solo 12000 / duo 8000 /
-//     trio 6400), nie domyslne 6000
+//   * enkoder dostaje bitrate best-fit rungu drabinki (solo 12k / duo 8k
+//     dla 5 s), nie domyslne 6000
 //   * awaria enkodera = diet null i spadek drabinki na Codec2, NIGDY
 //     blad "za krotkie lub niekompletne"
 //   * webm z MediaRecorder (gdyby byl) jest ignorowany — zrodlem diety
@@ -211,18 +211,21 @@ test("RED fala 3: WebKit (webm=null) — dieta z deterministycznego enkodera, ni
   assert.equal(enc[0].encode.fromRate, 8000, "enkoder dostaje probkowanie nagrania");
 });
 
-test("RED fala 3: bitrate enkodera = tier planu (solo 12000, duo 8000), nie domyslny 6000", async () => {
-  const audioSolo = makeEncoderAudio();
+test("RED fala 3: bitrate enkodera = best-fit rung drabinki (solo 12000, duo 8000), nie domyslny 6000", async () => {
+  // drabinka 1.1.0: rung Opus = najwyzszy mieszczacy nagranie w budzecie
+  // linii — 5 s: solo (6 linii, 13 980 B) bierze 12k (8 002 B),
+  // duo (3 linie, 6 975 B) schodzi do 8k (5 502 B)
+  const audioSolo = makeEncoderAudio({ durationMs: 5000 });
   const { A: A1 } = await setupPaired(audioSolo);
   await A1.startVoice("Boria", ["Boria"]);
   await A1.finishVoice();
   const encSolo = audioSolo.calls.filter((c) => c.encode);
   assert.equal(encSolo.length, 1, "enkoder wywolany przy mic solo");
-  assert.equal(encSolo[0].encode.bitrateBps, 12000, "solo: bitrate z planu diety");
+  assert.equal(encSolo[0].encode.bitrateBps, 12000, "solo 5 s: rung 12k drabinki");
 
-  const audioDuo = makeEncoderAudio();
+  const audioDuo = makeEncoderAudio({ durationMs: 5000 });
   // jeden harness, pelne parowanie A-Boria i A-Celia — bez aktywnej
-  // sesji Celia odpada z dietTargets i plan liczy N=1
+  // sesji Celia odpada z ladderTargets i plan liczy N=1
   const { mk, sent } = makeHarness();
   const A = mk("adal", audioDuo);
   const B = mk("boria");
@@ -233,7 +236,7 @@ test("RED fala 3: bitrate enkodera = tier planu (solo 12000, duo 8000), nie domy
   await A.finishVoice();
   const encDuo = audioDuo.calls.filter((c) => c.encode);
   assert.equal(encDuo.length, 1, "enkoder wywolany przy mic duo");
-  assert.equal(encDuo[0].encode.bitrateBps, 8000, "duo: bitrate z planu diety");
+  assert.equal(encDuo[0].encode.bitrateBps, 8000, "duo 5 s: rung 8k drabinki");
 });
 
 test("fala 3: awaria enkodera = diet null, podglad ok, bez bledu niekompletnosci (spadek na Codec2)", async () => {

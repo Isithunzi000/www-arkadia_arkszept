@@ -180,6 +180,9 @@ test("W5.3: gate micu — caps bit0=0 i encryptOut OFF blokują z powodem", asyn
 test("W5.3: klik mic -> nagrywanie (wskaźnik), drugi klik -> podgląd z Wyślij/Anuluj", async () => {
   const ctx = await setupPaired();
   const { A, audioA } = ctx;
+  // bez caps 0x20 drabinka bierze Codec2 (fake Opusa rzuca) — etykieta
+  // odbiorcy "dobra radiowa" jak przed zmiana
+  A.logic.getContact("Boria").machine.peerCaps = 0x17;
   const mic = $(rootA(A), ".mic-btn");
   mic.click();
   await tick();
@@ -228,6 +231,7 @@ test("W5.3: caption >100 B — licznik czerwony, Wyślij disabled", async () => 
 test("W5.3: Wyślij z podglądu — komenda na drut, dymek z replay data-vos-codec", async () => {
   const ctx = await setupPaired();
   const { A, B } = ctx;
+  A.logic.getContact("Boria").machine.peerCaps = 0x17; // tor Codec2 w tescie
   $(rootA(A), ".mic-btn").click();
   await tick();
   $(rootA(A), ".mic-btn").click();
@@ -386,6 +390,7 @@ test("W5.3: przełącznik — keydown toggle; klawisz bez modyfikatora w polu te
 test("W5.3: cooldown po wysyłce — mic disabled z odliczaniem", async () => {
   const ctx = await setupPaired();
   const { A } = ctx;
+  A.logic.getContact("Boria").machine.peerCaps = 0x17; // tor Codec2 w tescie
   $(rootA(A), ".mic-btn").click();
   await tick();
   $(rootA(A), ".mic-btn").click();
@@ -451,17 +456,18 @@ test("W5.5: twardy stop capu (timer) emituje zdarzenie — panel pokazuje podgl�
   $(panelA._root, ".mic-btn").click();
   await tick();
   assert.equal($(panelA._root, ".rec").style.display, "", "pasek rec widoczny podczas nagrywania");
-  // timer capu = NOWY timer 8720 ms zarejestrowany przez startVoice
-  // (fala 1.5.9 / dg 4.0.19: twardy stop per tier diety — solo 8,72 s;
-  // inne podsystemy też zakładają timery — bierzemy świeży po kliku)
-  const cap = timersA.slice(capMark).find((t) => t.ms === 8720 && !t.dead);
-  assert.ok(cap, "timer twardego stopu solo 8,72 s zarejestrowany");
+  // timer capu = NOWY timer 30 000 ms zarejestrowany przez startVoice
+  // (drabinka 1.1.0: twardy stop solo szept = min(30 s, cap najgorszego
+  // rungu) = 30 000 ms; inne podsystemy też zakładają timery — bierzemy
+  // świeży po kliku)
+  const cap = timersA.slice(capMark).find((t) => t.ms === 30000 && !t.dead);
+  assert.ok(cap, "timer twardego stopu solo 30 s zarejestrowany");
   cap.cb(); // twardy stop zegara
   await tick();
   await tick();
   assert.ok(eventsA.includes("history"), "twardy stop emituje zdarzenie do panelu (jak forwarder main.js)");
   assert.ok($(panelA._root, ".vos-preview"), "podgląd pojawia się bez kliku");
-  assert.ok($(panelA._root, ".vos-preview").textContent.includes("8,7 s"));
+  assert.ok($(panelA._root, ".vos-preview").textContent.includes("30,0 s"));
   assert.equal($(panelA._root, ".rec").style.display, "none", "pasek rec schowany");
 });
 
@@ -496,6 +502,7 @@ test("W5.5: ukryty input .audio-input w DOM kompozera — change trafia do logik
 test("1.5.2: cooldown VoS — odliczanie M:SS na OBU ikonach (mic + plik), obie zablokowane", async () => {
   const ctx = await setupPaired();
   const { A } = ctx;
+  A.logic.getContact("Boria").machine.peerCaps = 0x17; // tor Codec2 w tescie
   $(rootA(A), ".mic-btn").click();
   await tick();
   $(rootA(A), ".mic-btn").click();

@@ -127,6 +127,10 @@ async function setupThree(optsA = {}) {
   };
   await pairOne("Boria", B, "Boria");
   await pairOne("Celia", C, "Celia");
+  // drabinka 1.1.0: bez caps 0x20 plan bierze Codec2 analitycznie (fake
+  // Opusa rzuca) — wysylki w tych testach jada twardym torem Codec2
+  A.logic.getContact("Boria").machine.peerCaps = 0x17;
+  A.logic.getContact("Celia").machine.peerCaps = 0x17;
   return { A, B, C, audioA };
 }
 

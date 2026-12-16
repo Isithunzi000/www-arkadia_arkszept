@@ -54,15 +54,16 @@ import {
   x25519Base,
 } from "./wire.js";
 import {
-  VOICE_DIET_BITRATE_BPS,
   VOICE_HARD_STOP_MS,
   VOICE_HARD_STOP_SOLO_MS,
+  VOICE_OPUS_RUNGS,
   cutVoiceCap,
+  opusDietBytes,
   planMulticastVariants,
   resampleTo8k,
   trimSilence,
   voiceBitstreamComplete,
-  voiceDietCapMs,
+  voiceCapMs,
   voiceMinimumSamples,
   voiceTierLines,
 } from "./vos.js";
@@ -2194,7 +2195,7 @@ export function createArkszeptLogic(deps) {
   let vosProcessingFile = false; // dekod/trim/enkod pliku audio w toku
   let vosSendPending = null; // jedna wysylka danego zrodlowego podgladu
 
-  let vosRecording = null; // { mode: "solo"|"multi", timer, capMs, dietBps }
+  let vosRecording = null; // { mode: "solo"|"multi", timer, capMs, targetNames }
   let vosStarting = null; // { aborted, abortPromise } — gate przed await audio.start()
   let vosStopping = null; // { generation, promise } — wspólny finish-to-preview
   let vosGeneration = 0;
@@ -2488,18 +2489,25 @@ export function createArkszeptLogic(deps) {
     return voiceTargets(targetNames).targets.length >= 2 ? "multi" : "solo";
   }
 
-  // fala 1.5.9 (dg 4.0.19, pkt 16.5): drabinka jakosci diety per liczba
-  // odbiorcow — bitrate deterministycznego enkodera (mic/plik) + twardy cap nagrania
-  // z budzetu linii. null = brak diety (N >= 4 albo budzet, w ktorym
-  // dieta fizycznie nie wchodzi — np. solo-tele cap 2 linie: schody
-  // Codec2 zostaja, cap 1.5.8). Cap liczony dla pustego captiona: caption
-  // wpisany pozniej i tak schodzi z planu drabinki (voicePlan), cap to
-  // limit czasu.
-  function vosDietPlan(n, budgetBytes) {
-    const capMs = voiceDietCapMs(n, budgetBytes);
-    if (capMs === null) return null;
-    const bitrateBps = VOICE_DIET_BITRATE_BPS[n <= 1 ? 1 : n === 2 ? 2 : 3];
-    return { bitrateBps, capMs };
+  // drabinka 1.1.0 (pkt 16.5): jedna drabinka dla wszystkich nosnikow —
+  // rungi Opus CBR 12k/8k/6k (caps 0x20 odbiorcy), potem Codec2
+  // 3200/2400/1300. Cap nagrania = min(twardy stop trybu, cap najgorszego
+  // rungu dla budzetu linii): szept 1:1 -> 30 000 ms, multicast -> 10 000 ms,
+  // telepatia (2 linie, solo) -> 26 480 ms. Cap liczony dla pustego
+  // captiona: caption wpisany pozniej i tak schodzi z planu drabinki
+  // (voicePlan), cap to limit czasu.
+  function vosLadderPlan(budgetBytes, mode) {
+    return { capMs: voiceCapMs(budgetBytes, mode) };
+  }
+
+  // najlepszy (najwyzszy) rung Opus, w ktorym nagranie o zadanej dlugosci
+  // miesci sie w budzecie; null = za dlugie na kazdy rung Opus (drabinka
+  // spada na Codec2, a gdy nie miesci sie tez tam — odmowa wysylki)
+  function bestOpusRung(budgetBytes, durationMs) {
+    for (const bps of VOICE_OPUS_RUNGS) {
+      if (opusDietBytes(bps, durationMs) <= budgetBytes) return bps;
+    }
+    return null;
   }
 
   // fala 1.5.9 (dg 4.0.19): tor plikowy trzyma PCM w oryginalnej
@@ -2515,9 +2523,9 @@ export function createArkszeptLogic(deps) {
     return resampleTo8k(f32, p.sampleRate);
   }
 
-  // budzet linii glosowki dla planu diety: jak voicePlan — noga tele
+  // budzet linii glosowki dla planu drabinki: jak voicePlan — noga tele
   // solo capowana do TELEPATHY_MAX_LINES, reszta tier z liczby odbiorcow
-  function vosDietLines(n, targets) {
+  function vosBudgetLines(n, targets) {
     if (n === 0) return 1;
     const soloTele = n === 1 && bearerOf(targets[0]) === "telepatia";
     return soloTele ? Math.min(voiceTierLines(n), TELEPATHY_MAX_LINES) : voiceTierLines(n);
@@ -2538,12 +2546,14 @@ export function createArkszeptLogic(deps) {
     const generation = vosGeneration;
     const pending = { aborted: false, abortPromise: null };
     vosStarting = pending;
-    // plan diety PRZED startem adaptera: cap i bitrate musza byc znane
-    // przed startem (bitrate trafia do enkodera przy finishVoice —
-    // fala 3: dieta z deterministycznego encodeOpusWebm, nie MediaRecorder)
-    const dietTargets = voiceTargets(targetNames).targets;
-    const dietN = dietTargets.length;
-    const diet = dietN > 0 ? vosDietPlan(dietN, voiceBudgetBytes(vosDietLines(dietN, dietTargets))) : null;
+    // plan drabinki PRZED startem adaptera: cap nagrania musi byc znany
+    // przed startem stop-timera; rung Opus ustalany jest dopiero PO
+    // trimie w finishVoice — best-fit po faktycznej dlugosci,
+    // nie zalozonej (dawniej: bitrate tieru zapamietany przy starcie)
+    const ladderTargets = voiceTargets(targetNames).targets;
+    const ladderN = ladderTargets.length;
+    const startMode = ladderN >= 2 ? "multi" : "solo";
+    const ladder = ladderN > 0 ? vosLadderPlan(voiceBudgetBytes(vosBudgetLines(ladderN, ladderTargets)), startMode) : null;
     try {
       // Watchdog startu capture (1.5.11): zawieszony init getUserMedia /
       // AudioContext (stan OS audio, niestabilny stos przegladarki) nie
@@ -2569,12 +2579,12 @@ export function createArkszeptLogic(deps) {
         if (pending.abortPromise) await pending.abortPromise;
         return { ok: false, reason: "przerwane" };
       }
-      // V2/V5 (1.5.8) + fala 1.5.9 (dg 4.0.19): twardy stop per tier
-      // diety — solo 8,72 s (12 kbps), duo 6,32 s, trio 5,14 s;
-      // N >= 4 zostaje przy capach 1.5.8 (multi 10 s / solo 30 s) —
-      // z auto-podgladem; tryb z liczby celów pickera
-      const mode = dietN >= 2 ? "multi" : "solo";
-      const capMs = diet ? diet.capMs : mode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
+      // drabinka 1.1.0: twardy stop z planu — min ze stopu trybu i capu
+      // najgorszego rungu budzetu linii: solo szept 30 s, multicast 10 s,
+      // telepatia 26 480 ms; bez celow cap 1.5.8 (multi 10 s / solo 30 s);
+      // tryb z liczby celów pickera
+      const mode = startMode;
+      const capMs = ladder ? ladder.capMs : mode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
       const timer = D.setTimeoutFn(() => {
         // W5.5: twardy stop musi odświeżyć panel (podgląd + pasek rec) —
         // ścieżka klik-stop robi renderAll w handlerze micu, timer nie ma
@@ -2583,13 +2593,14 @@ export function createArkszeptLogic(deps) {
           if (r && r.ok && D.onEvent) D.onEvent("history", { name: hostName });
         });
       }, capMs);
-      // fala 3: bitrate diety zapamiętany przy starcie — finishVoice
-      // enkoduje dietę deterministycznie z capped.pcm (bez MediaRecorder)
-      vosRecording = { mode: mode, timer: timer, capMs: capMs, dietBps: diet ? diet.bitrateBps : null };
+      // drabinka 1.1.0: cele zapamietane przy starcie — finishVoice
+      // rozstrzyga rung best-fit po trimie na swiezym voiceTargets
+      // (stan kontaktu mogl sie zmienic), jak mcVoiceTargets po fakcie w dg
+      vosRecording = { mode: mode, timer: timer, capMs: capMs, targetNames: targetNames };
       // Dopiero skuteczny start zastępuje stary obraz nową operacją VoS.
       imageAbort();
       const capSecTxt = capMs % 1000 === 0 ? String(capMs / 1000) : (capMs / 1000).toFixed(1).replace(".", ",");
-      const maxTxt = mode === "multi" && !diet ? "max " + capSecTxt + " s — wielu odbiorców" : "max " + capSecTxt + " s";
+      const maxTxt = mode === "multi" && !ladder ? "max " + capSecTxt + " s — wielu odbiorców" : "max " + capSecTxt + " s";
       setStatus(
         loadVoicePtt()
           ? "Nagrywanie… puść klawisz, aby zakończyć (" + maxTxt + ")"
@@ -2618,10 +2629,10 @@ export function createArkszeptLogic(deps) {
     if (!vosRecording) return { ok: false, reason: "Brak nagrywania" };
     const generation = vosGeneration;
     const recMode = vosRecording.mode; // V5: cap per tryb (przed zerowaniem stanu)
-    // fala 1.5.9 (dg 4.0.19): cap per tier diety zapisany przy starcie
+    // drabinka 1.1.0: cap z planu zapisany przy starcie
     const recCapMs = vosRecording.capMs;
-    // fala 3: bitrate planu diety zapisany przy starcie (null = brak diety)
-    const recDietBps = vosRecording.dietBps;
+    // cele pickera zapisane przy starcie — swieze voiceTargets w finish
+    const recTargetNames = vosRecording.targetNames;
     D.clearTimeoutFn(vosRecording.timer);
     vosRecording = null;
     const operation = (async () => {
@@ -2643,17 +2654,26 @@ export function createArkszeptLogic(deps) {
       // mono Int16; wspolny cap przycina go przed kazdym kodekiem.
       const capped = cutVoiceCap(trimmed.pcm, res.sampleRate, "solo", recCapMs);
       const cappedDurationMs = Math.floor(capped.pcm.length * 1000 / res.sampleRate);
-      // fala 3: dieta z deterministycznego enkodera WASM z capped.pcm —
-      // nie z webm MediaRecorder (niedostępny w WebKit, nondeterministyczny).
-      // Awaria enkodera = diet null i drabinka spada na Codec2 (jak przy
-      // demux w dietFromWebm), nigdy błąd "niekompletne".
+      // drabinka 1.1.0: rung Opus wybierany analitycznie PO trimie —
+      // najlepszy rung mieszczacy nagranie w budzecie linii; enkodowanie
+      // tylko gdy ktorys obecny odbiorca ma caps 0x20 (bez 0x20 Opus i tak
+      // nie przeszedlby pickera). Enkod deterministyczny z capped.pcm —
+      // nie z webm MediaRecorder; awaria = diet null i spadek na Codec2,
+      // nigdy błąd "niekompletne".
       let micDiet = null;
-      if (recDietBps !== null) {
-        try {
-          const dietWebm = await vosAudio().encodeOpusWebm(capped.pcm, res.sampleRate, recDietBps);
-          micDiet = dietFromWebm(dietWebm);
-        } catch {
-          micDiet = null;
+      {
+        const nowTargets = voiceTargets(recTargetNames).targets;
+        const opusEligible = nowTargets.some((t) => ((t.machine?.peerCaps ?? 0) & 0x20) !== 0);
+        const rungBps = opusEligible && nowTargets.length > 0
+          ? bestOpusRung(voiceBudgetBytes(vosBudgetLines(nowTargets.length, nowTargets)), cappedDurationMs)
+          : null;
+        if (rungBps !== null) {
+          try {
+            const dietWebm = await vosAudio().encodeOpusWebm(capped.pcm, res.sampleRate, rungBps);
+            micDiet = dietFromWebm(dietWebm);
+          } catch {
+            micDiet = null;
+          }
         }
       }
       if (capped.pcm.length < voiceMinimumSamples(res.sampleRate)) {
@@ -2711,7 +2731,6 @@ export function createArkszeptLogic(deps) {
     const plan = planMulticastVariants({
       durationMs: preview ? preview.durationMs : 0,
       captionLen: capLen,
-      dietBytes: preview && preview.diet ? preview.diet.length : null,
       recipients: pre.targets.map((t) => ({ name: t.name, caps: t.machine.peerCaps })),
       budgetBytes: voiceBudgetBytes(budgetLines),
     });
@@ -2826,7 +2845,20 @@ export function createArkszeptLogic(deps) {
             return { ok: false, skipped: plan.skipped, failed: [], reason: "za krótkie lub niekompletne" };
           }
           if (v.codecId === 6) {
-            const diet = snapshot.preview.diet;
+            const fitBudget = voiceBudgetBytes(plan.lines) - capBytes.length;
+            let diet = snapshot.preview.diet;
+            // caption wpisany po nagraniu mogl zmniejszyc budzet ponizej
+            // rozmiaru rungu zakodowanego przy caption 0 — wtedy enkod
+            // ponownie na najlepszym rungu mieszczacym sie w budzecie
+            if (!diet || diet.length > fitBudget) {
+              const rungBps = bestOpusRung(fitBudget, durationMs);
+              if (rungBps === null) {
+                setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
+                return { ok: false, skipped: plan.skipped, failed: [], reason: "za krótkie lub niekompletne" };
+              }
+              const refitWebm = await vosAudio().encodeOpusWebm(snapshot.preview.pcm, snapshot.preview.sampleRate, rungBps);
+              diet = dietFromWebm(refitWebm);
+            }
             if (!voiceBitstreamComplete(6, diet)) {
               setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
               return { ok: false, skipped: plan.skipped, failed: [], reason: "za krótkie lub niekompletne" };
@@ -3016,14 +3048,12 @@ export function createArkszeptLogic(deps) {
       setStatus("Za cicho — plik nie zawiera słyszalnego dźwięku", "info");
       return { ok: false, reason: "za cicho" };
     }
-    // V5 (1.5.8) + fala 1.5.9 (dg 4.0.19): cap per tier diety — solo
-    // 8,72 s (12 kbps), duo 6,32 s, trio 5,14 s; N >= 4 / budzet bez
-    // diety: cap 1.5.8 (multi 10 s / solo 30 s)
+    // drabinka 1.1.0: cap z planu — min ze stopu trybu i najgorszego rungu
+    // budzetu linii: solo szept 30 s, multicast 10 s, telepatia 26 480 ms
     const fileTargets = voiceTargets(targetNames).targets;
-    const dietN = fileTargets.length;
-    const vosMode = dietN >= 2 ? "multi" : "solo";
-    const dietPlan = dietN > 0 ? vosDietPlan(dietN, voiceBudgetBytes(vosDietLines(dietN, fileTargets))) : null;
-    const vosCapMs = dietPlan ? dietPlan.capMs : vosMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
+    const fileN = fileTargets.length;
+    const vosMode = fileN >= 2 ? "multi" : "solo";
+    const vosCapMs = fileN > 0 ? vosLadderPlan(voiceBudgetBytes(vosBudgetLines(fileN, fileTargets)), vosMode).capMs : vosMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
     const capped = cutVoiceCap(trimmed.pcm, decoded.sampleRate, vosMode, vosCapMs);
     if (capped.pcm.length < voiceMinimumSamples(decoded.sampleRate)) {
       vosProcessingFile = false;
@@ -3035,15 +3065,19 @@ export function createArkszeptLogic(deps) {
       Math.round((capped.pcm.length / decoded.sampleRate) * 1000),
       vosCapMs
     );
-    // kandydat Opus dla pliku czysto z WASM (bez real-time) — ZAWSZE gdy
-    // jest plan diety (fala 1.5.9: przed fala prog ~2,6 s odcinal dluzsze
-    // pliki od Opusa i pchal je w Codec2 — glowna przyczyna fatalnej
-    // jakosci); awaria enkodera = diet null i drabinka spada na Codec2
+    // kandydat Opus dla pliku czysto z WASM (bez real-time) — gdy istnieje
+    // rung mieszczacy nagranie w budzecie (dawniej: tylko gdy byl plan
+    // diety — przed zmiana próg ~2,6 s odcinal dluzsze pliki od Opusa i
+    // pchał je w Codec2 — glowna przyczyna "fatalnej jakosci"); awaria
+    // enkodera = diet null i drabinka spada na Codec2
     let webm = null;
     let encodedDiet = null;
-    if (dietPlan) {
+    const fileRungBps = fileN > 0 && fileTargets.some((t) => ((t.machine?.peerCaps ?? 0) & 0x20) !== 0)
+      ? bestOpusRung(voiceBudgetBytes(vosBudgetLines(fileN, fileTargets)), durationMs)
+      : null;
+    if (fileRungBps !== null) {
       try {
-        webm = await vosAudio().encodeOpusWebm(capped.pcm, decoded.sampleRate, dietPlan.bitrateBps);
+        webm = await vosAudio().encodeOpusWebm(capped.pcm, decoded.sampleRate, fileRungBps);
         encodedDiet = dietFromWebm(webm);
         if (!encodedDiet) {
           if (!current()) return { ok: false, reason: "przerwane" };

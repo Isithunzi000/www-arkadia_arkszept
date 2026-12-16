@@ -77,7 +77,7 @@
   {
    "dargoth": "vos.js",
    "www": "src/arkadia_arkszept/vos.js",
-   "sha256": "af5ef556f34cd076b3ee2139ff10f27a6c97eb8539773d764f2771f9be1325d7"
+   "sha256": "54b1d60808f6ffa4cc59d8e69025a32b3efb98645f95428e2953eea167174301"
   },
   {
    "dargoth": "vos_wasm.js",

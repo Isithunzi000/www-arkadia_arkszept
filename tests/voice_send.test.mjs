@@ -147,6 +147,9 @@ async function setupThree(optsA = {}) {
 
 test("W5.1: start/stop nagrywania -> podglad z etykieta, trim + diet=null bez webm", async () => {
   const { A, audioA } = await setupThree();
+  // drabinka 1.1.0: peer bez caps 0x20 -> opusEligible false, diet nie
+  // powstaje (enkoder fake i tak rzuca), plan bierze Codec2 analitycznie
+  A.logic.getContact("Boria").machine.peerCaps = 0x17;
   await A.logic.startVoice("Boria", ["Boria"]);
   assert.equal(audioA.started, 1);
   await A.logic.finishVoice();
@@ -156,7 +159,7 @@ test("W5.1: start/stop nagrywania -> podglad z etykieta, trim + diet=null bez we
   assert.equal(preview.durationMs, 1500);
   assert.equal(preview.diet, null);
   assert.equal(preview.caption, "");
-  // plan solo: 6 linii budżetu, brak bit5-diet -> Codec2 3200 (codec 0)
+  // plan solo: 6 linii budżetu, brak bit5 -> Codec2 3200 (codec 0)
   const plan = A.logic.voicePlan("Boria", ["Boria"]);
   assert.equal(plan.lines, 6);
   assert.deepEqual(plan.variants.map((v) => v.codecId), [0]);
@@ -175,14 +178,14 @@ test("W5.1: sama cisza -> 'Za cicho', brak podgladu, zero wysylek", async () => 
   assert.equal(A.sent.length, sentBefore);
 });
 
-test("W5.1: twardy stop per tier diety (solo 8,72 s / duo 6,32 s) z auto-podgladem", async () => {
-  // fala 1.5.9 (dg 4.0.19): twardy stop liczony od capu tieru diety —
-  // solo 8720 ms (12 kbps), duo 6320 ms (8 kbps); N >= 4 bez zmian
-  // (multi 10 s / solo 30 s, VOICE_HARD_STOP_*)
+test("W5.1: twardy stop z drabinki (solo 30 s / multi 10 s) z auto-podgladem", async () => {
+  // drabinka 1.1.0: cap nagrania = min(stop trybu, cap najgorszego rungu
+  // budzetu linii) — solo szept: worstCap C2 1300 (79 880 ms) > 30 s ->
+  // 30 000 ms; duo: worstCap (39 840 ms) > 10 s -> 10 000 ms
   const { A, audioA } = await setupThree();
   await A.logic.startVoice("Boria", ["Boria"]);
   const recTimer = A.timers[A.timers.length - 1];
-  assert.equal(recTimer.ms, 8720);
+  assert.equal(recTimer.ms, 30000);
   fireTimers(A.timers);
   await tick();
   assert.ok(A.logic.voicePreview(), "auto-podgląd po twardym stopie");
@@ -191,30 +194,30 @@ test("W5.1: twardy stop per tier diety (solo 8,72 s / duo 6,32 s) z auto-podglad
 
   await A.logic.startVoice("Boria", ["Boria", "Celia"]);
   const recTimer2 = A.timers[A.timers.length - 1];
-  assert.equal(recTimer2.ms, 6320);
+  assert.equal(recTimer2.ms, 10000);
   fireTimers(A.timers);
   await tick();
   assert.ok(A.logic.voicePreview());
 });
 
-test("5.3: opozniony stop solo przycina rzeczywisty PCM do 8,72 s", async () => {
+test("5.3: opozniony stop solo ponizej capu 30 s nie tnie PCM", async () => {
   const audio = makeFakeAudio({ durationMs: 12000 });
   const { A } = await setupThree({ audio });
   await A.logic.startVoice("Boria", ["Boria"]);
   assert.equal((await A.logic.finishVoice()).ok, true);
   const preview = A.logic.voicePreview();
-  assert.equal(preview.pcm.length, 8720 * 8);
-  assert.equal(preview.durationMs, 8720);
+  assert.equal(preview.pcm.length, 12000 * 8);
+  assert.equal(preview.durationMs, 12000);
 });
 
-test("5.3: opozniony stop multi przycina rzeczywisty PCM do 6,32 s", async () => {
-  const audio = makeFakeAudio({ durationMs: 10000 });
+test("5.3: opozniony stop multi tnie PCM do 10 s (cap drabinki multi)", async () => {
+  const audio = makeFakeAudio({ durationMs: 12000 });
   const { A } = await setupThree({ audio });
   await A.logic.startVoice("Boria", ["Boria", "Celia"]);
   assert.equal((await A.logic.finishVoice()).ok, true);
   const preview = A.logic.voicePreview();
-  assert.equal(preview.pcm.length, 6320 * 8);
-  assert.equal(preview.durationMs, 6320);
+  assert.equal(preview.pcm.length, 10000 * 8);
+  assert.equal(preview.durationMs, 10000);
 });
 
 test("5.4: mikrofon odrzuca PCM krotszy niz jedna ramka", async () => {
@@ -257,6 +260,8 @@ async function sendEncodedBits(bits) {
   const audio = makeFakeAudio();
   audio.encodeCodec2 = async () => bits;
   const { A } = await setupThree({ audio });
+  // bez caps 0x20 plan bierze Codec2 -> kontrolowany wynik enkodera C2
+  A.logic.getContact("Boria").machine.peerCaps = 0x17;
   await A.logic.startVoice("Boria", ["Boria"]);
   await A.logic.finishVoice();
   const contact = A.logic.getContact("Boria");
@@ -299,6 +304,7 @@ test("W5.1: Anuluj -> zero komend, status anulowano, brak wpisu", async () => {
 
 test("W5.1: E2E solo — wpis z voice{codecId,durationMs,caption,bitstream}, peer dekoduje, transport -> wyslano", async () => {
   const { A, B } = await setupThree();
+  A.logic.getContact("Boria").machine.peerCaps = 0x17; // tor Codec2 w tescie
   await A.logic.startVoice("Boria", ["Boria"]);
   await A.logic.finishVoice();
   A.logic.setVoiceCaption("atakujemy");
@@ -333,6 +339,8 @@ test("W5.1: E2E solo — wpis z voice{codecId,durationMs,caption,bitstream}, pee
 
 test("W5.1: multicast 2 odbiorcow — nogi szeregowe, agregat, jeden dymek z recipients, forceBearer szept", async () => {
   const { A, B, C } = await setupThree();
+  A.logic.getContact("Boria").machine.peerCaps = 0x17; // tor Codec2 w tescie
+  A.logic.getContact("Celia").machine.peerCaps = 0x17;
   await A.logic.startVoice("Boria", ["Boria", "Celia"]);
   await A.logic.finishVoice();
   const sentBefore = A.sent.length;
@@ -383,6 +391,7 @@ test("W5.1: rozjazd kodekow — bit5=1 dostaje Opus-diet (6), bit5=0 dostaje Cod
 
 test("W5.1: peer bez caps bit0 pomijany z powodem (spec 16.4)", async () => {
   const { A } = await setupThree();
+  A.logic.getContact("Boria").machine.peerCaps = 0x17; // tor Codec2 w tescie
   A.logic.getContact("Celia").machine.peerCaps = 0x36; // bit0 skasowany
   await A.logic.startVoice("Boria", ["Boria", "Celia"]);
   await A.logic.finishVoice();
@@ -398,27 +407,36 @@ test("W5.1: peer bez caps bit0 pomijany z powodem (spec 16.4)", async () => {
   assert.equal(A.sent.length, sentBefore + 1, "tylko Boria dostała ramkę");
 });
 
-test("W5.1: cap diety solo 8,72 s — wysyłka multi dozwolona po capie, cooldown startuje (V5/V6)", async () => {
-  // fala 1.5.9 (dg 4.0.19): pipeline capuje NAGRANIE do capu tieru już przy
-  // podglądzie (durationMs = min(nagranie, recCapMs)) — solo zawsze ma plan
-  // diety (cap 8720 ms < 10 s), więc guard odmowy multi (>10 s) nie wchodzi
-  // w gre; cap = deterministyczny, zero odmów. Nagranie 12 s kończone
-  // recznie PRZED timerem capu -> etykieta 8720 ms, wysylka przechodzi.
+test("W5.1: cap solo 30 s — nagranie 12 s bez ciecia; multi odmówione (V5), solo dozwolone (V6)", async () => {
+  // drabinka 1.1.0: solo szept ma cap 30 000 ms (worstCap C2 1300 nie
+  // binduje) — nagranie 12 s nie jest przycinane, więc guard V5 odmowy
+  // multi (>10 s) realnie wchodzi w gre; wysyłka solo przechodzi i
+  // cooldown startuje po pierwszej nodze.
   const audio = makeFakeAudio({ durationMs: 12000 });
   const { A } = await setupThree({ audio });
+  A.logic.getContact("Boria").machine.peerCaps = 0x17; // tor Codec2 w tescie
+  A.logic.getContact("Celia").machine.peerCaps = 0x17;
   await A.logic.startVoice("Boria", ["Boria"]);
   await A.logic.finishVoice();
-  assert.equal(A.logic.voicePreview().durationMs, 8720, "etykieta capu solo 8,72 s");
+  assert.equal(A.logic.voicePreview().durationMs, 12000, "brak ciecia ponizej capu solo 30 s");
   const sentBefore = A.sent.length;
-  const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
+  const pMulti = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
+  const resMulti = await pMulti;
+  assert.equal(resMulti.ok, false, "multi ponad 10 s odmówione (V5)");
+  assert.equal(A.sent.length, sentBefore, "zero ramek przy odmowie");
+  assert.match(lastStatus(A.statuses), /ponad 10 s może iść tylko do jednego odbiorcy/);
+  assert.equal(A.logic.voiceCooldownLeft(), 0, "cooldown NIE startuje bez wysyłki (V6)");
+  const p = A.logic.sendVoice("Boria", ["Boria"]);
   const res = await p;
-  assert.ok(A.sent.length > sentBefore, "ramki lecą — brak odmowy");
+  assert.ok(A.sent.length > sentBefore, "ramka solo leci");
   assert.equal(res.ok, true);
   assert.ok(A.logic.voiceCooldownLeft() > 0, "cooldown po wysyłce");
 });
 
 test("W5.1: cooldown 120 s po PIERWSZEJ udanej nodze, .src='mic' w LS (V6)", async () => {
   const { A } = await setupThree();
+  A.logic.getContact("Boria").machine.peerCaps = 0x17; // tor Codec2 w tescie
+  A.logic.getContact("Celia").machine.peerCaps = 0x17;
   await A.logic.startVoice("Boria", ["Boria", "Celia"]);
   await A.logic.finishVoice();
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
@@ -431,6 +449,8 @@ test("W5.1: cooldown 120 s po PIERWSZEJ udanej nodze, .src='mic' w LS (V6)", asy
 
 test("W5.1: noga z brakiem form — leg failed 'zla forma', cooldown i tak startuje", async () => {
   const { A } = await setupThree();
+  A.logic.getContact("Boria").machine.peerCaps = 0x17; // tor Codec2 w tescie
+  A.logic.getContact("Celia").machine.peerCaps = 0x17;
   A.logic.getContact("Celia").dative = "";
   await A.logic.startVoice("Boria", ["Boria", "Celia"]);
   await A.logic.finishVoice();
@@ -466,18 +486,20 @@ test("5.11: czesciowy multipart glosu zwraca niepowodzenie i pelny status", asyn
   assert.match(lastStatus(A.statuses), /^Niepełny wynik: Boria \(/);
 });
 
-test("W5.1: tor plikowy — FAKEAUD dekoduje, cap duo diety tnie do 6,32 s z notka cut", async () => {
-  // fala 1.5.9 (dg 4.0.19): cap pliku per tier diety — duo 6320 ms (8 kbps
-  // z budzetu 6 linii); plik 12 s tniety przy obróbce z notka (bylo:
-  // cap multi 10 s w v1.5.8)
+test("W5.1: tor plikowy — FAKEAUD dekoduje, cap duo drabinki tnie do 10 s z notka cut", async () => {
+  // drabinka 1.1.0: cap pliku = min(stop trybu, cap najgorszego rungu) —
+  // duo: worstCap C2 1300 (39 840 ms) > 10 s -> 10 000 ms; plik 12 s
+  // tniety przy obróbce z notka
   const { A } = await setupThree();
+  A.logic.getContact("Boria").machine.peerCaps = 0x17; // tor Codec2 w tescie
+  A.logic.getContact("Celia").machine.peerCaps = 0x17;
   const bytes = new TextEncoder().encode("FAKEAUD:12000");
   await A.logic.voiceProcessFile("Boria", ["Boria", "Celia"], bytes, "nagranie.aud");
   const preview = A.logic.voicePreview();
   assert.ok(preview);
-  assert.equal(preview.durationMs, 6320, "twardy cap duo 6,32 s");
+  assert.equal(preview.durationMs, 10000, "twardy cap duo 10 s");
   assert.equal(preview.cut, true);
-  assert.equal(preview.cutToMs, 6320);
+  assert.equal(preview.cutToMs, 10000);
   assert.equal(preview.sourceName, "z pliku: nagranie.aud");
   assert.equal(preview.diet, null, "encodeOpusWebm fake rzuca -> drabinka Codec2");
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
@@ -497,6 +519,7 @@ test("W5.1: plik nieznany format -> status, zero podgladu i wysylki", async () =
 
 test("W5.1: solo telepatia — noga capowana do 2 linii budzetu, ramka leci pomyslem", async () => {
   const { A, B } = await setupThree();
+  A.logic.getContact("Boria").machine.peerCaps = 0x17; // tor Codec2 w tescie
   A.logic.setBearer("Boria", "telepatia");
   await A.logic.startVoice("Boria", ["Boria"]);
   await A.logic.finishVoice();
@@ -529,6 +552,7 @@ test("W5.1: encryptOut OFF — nagrywanie i plik odmowione; wysylka pomija z pow
   // przywrocenie szyfrowania; odbiorca z encryptOut OFF pomijany z powodem
   A.logic.setEncryptOut("Boria", true);
   A.logic.setEncryptOut("Celia", false);
+  A.logic.getContact("Boria").machine.peerCaps = 0x17; // tor Codec2 w tescie
   await A.logic.startVoice("Boria", ["Boria", "Celia"]);
   await A.logic.finishVoice();
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);

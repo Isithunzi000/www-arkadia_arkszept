@@ -113,8 +113,10 @@ describe("drabinka auto-doboru kodeka (16.5)", () => {
         assert.equal(pickCodec({ durationMs: 2000, captionLen: 0, dietBytes: 1300, peerCaps: 0x01 }), 0);
     });
 
-    test("diet za duzy (> budzet) -> spadek na Codec2 3200", () => {
-        assert.equal(pickCodec({ durationMs: 2400, captionLen: 0, dietBytes: 2400, peerCaps: 0x21 }), 0);
+    test("drabinka analityczna: 2,4 s w rungu 6k (120 x 17 + 2 = 2042 <= 2305)", () => {
+        // drabinka 1.1.0: wybor czysto analityczny (opusDietBytes), bez
+        // bitstreamu — 2,4 s miesci sie w najnizszym rungu Opus
+        assert.equal(pickCodec({ durationMs: 2400, captionLen: 0, peerCaps: 0x21 }), 6);
     });
 
     test("5.7 s -> 3200 (285 x 8 = 2280 <= 2305); caption 100 B zjada budzet -> 2400", () => {
@@ -134,8 +136,9 @@ describe("drabinka auto-doboru kodeka (16.5)", () => {
         assert.equal(pickCodec({ durationMs: 20000, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), null);
     });
 
-    test("brak diet (brak kandydata Opus) -> Codec2 wg dlugosci", () => {
-        assert.equal(pickCodec({ durationMs: 1000, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), 0);
+    test("bit5: 1 s w rungu 12k analitycznie -> Opus (bez bitstreamu)", () => {
+        // drabinka 1.1.0: 1 s = 50 ramek x (30 + 2) = 1602 B <= 2305
+        assert.equal(pickCodec({ durationMs: 1000, captionLen: 0, peerCaps: 0x21 }), 6);
     });
 });
 
@@ -165,19 +168,19 @@ describe("multicast: warianty per odbiorca (16.6 pkt 6, decyzja 26)", () => {
         assert.ok(r.skipped.every((s) => s.reason.includes("głosu") || s.reason.includes("VoS")));
     });
 
-    test("jedna grupa gdy wszyscy z bit5; diet za duzy -> wszyscy na Codec2", () => {
+    test("jedna grupa gdy wszyscy z bit5; za dlugie na kazdy rung Opus -> wszyscy na Codec2", () => {
         const r = planMulticastVariants({
             durationMs: 2000,
             captionLen: 0,
-            dietBytes: 1300,
             recipients: [{ name: "Bob", caps: 0x21 }, { name: "Ewa", caps: 0x21 }],
         });
         assert.equal(r.variants.length, 1);
         assert.equal(r.variants[0].codecId, 6);
+        // 12 s: kazdy rung Opus ponad budzet tieru N=2 (3 linie = 6975 B)
+        // (6k: 600 x 17 + 2 = 10 202) -> spadek na Codec2 3200 (4800 B)
         const big = planMulticastVariants({
-            durationMs: 2000,
+            durationMs: 12000,
             captionLen: 0,
-            dietBytes: 8000, // > budzetu tieru N=2 (3 linie = 6975 B)
             recipients: [{ name: "Bob", caps: 0x21 }, { name: "Ewa", caps: 0x21 }],
         });
         assert.equal(big.variants[0].codecId, 0);

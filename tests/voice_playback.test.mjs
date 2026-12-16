@@ -136,6 +136,11 @@ async function setupPair(optsA = {}, optsB = {}) {
     () => A.logic.getContact("Boria").machine.state === "sparowany" &&
       B.logic.getContact("Adal").machine.state === "sparowany",
     "obie strony maja aktywna sesje");
+  // drabinka 1.1.0: bez caps 0x20 plan bierze Codec2 analitycznie —
+  // domyslnie tor Codec2 (fake Opusa rzuca); test z withOpus przekazuje
+  // peerCaps: 0x37 jawnie
+  A.logic.getContact("Boria").machine.peerCaps = optsA.peerCaps ?? 0x17;
+  B.logic.getContact("Adal").machine.peerCaps = optsB.peerCaps ?? 0x17;
   return { A, B, audioA, audioB };
 }
 
@@ -280,7 +285,7 @@ test("W5.2: wipe zdalny (dispatchInner) tez czysci kolejke odtwarzania", async (
 });
 
 test("W5.2: diet (codec 6) odtwarzany przez playWebm z repackowanego WebM", async () => {
-  const { A, B, audioB } = await setupPair({ audio: makeFakeAudio({ withOpus: true }) });
+  const { A, B, audioB } = await setupPair({ audio: makeFakeAudio({ withOpus: true }), peerCaps: 0x37 });
   await sendVoiceToB(A, B, "opusowa");
   const entry = B.logic.getContact("Adal").history.at(-1);
   assert.equal(entry.voice.codecId, 6);

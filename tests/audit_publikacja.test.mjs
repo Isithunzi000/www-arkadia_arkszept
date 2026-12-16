@@ -29,8 +29,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = join(ROOT, 'src', 'arkadia_arkszept');
 // W23: release 1.1.0 — port 1:1 z dg rp 4.0.9 (fale W19-W22: audyt
 // tekstowy + wyparcie wynalazkow www)
-const RELEASE_VER = '1.8.0';
-const ZIP_NAME = 'arkadia_arkszept_1_8_0.zip';
+const RELEASE_VER = '1.9.0';
+const ZIP_NAME = 'arkadia_arkszept_1_9_0.zip';
 const ZIP_PATH = join(ROOT, 'releases', ZIP_NAME);
 
 const manifest = JSON.parse(readFileSync(join(SRC, 'manifest.json'), 'utf8'));

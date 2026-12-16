@@ -83,6 +83,7 @@ async function setupPair(opts = {}) {
   B.logic.onLine("Szepczesz do Adal: " + accept);
   A.logic.onLine("Boria szepcze do ciebie: " + accept);
   await tick();
+  A.logic.getContact("Boria").machine.peerCaps = 0x17;
   return { A, B };
 }
 
@@ -399,6 +400,9 @@ test("4.9 cooldown glosu: blad zapisu jest czescia bledu koncowego", async () =>
     },
   });
   // Nowa instancja ma przywrocona sesje, ale potrzebuje wlasnego podgladu.
+  // Drabinka VoS: bez bitu 0x20 plan analitycznie wybiera Codec2 — atrapa
+  // audio celowo nie umie Opusa, a awaria enkodera teraz przerywa wysylke.
+  B.logic.getContact("Boria").machine.peerCaps = 0x17;
   await B.logic.startVoice("Boria", ["Boria"]);
   await B.logic.finishVoice();
   const before = B.sent.length;

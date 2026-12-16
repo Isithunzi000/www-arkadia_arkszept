@@ -94,6 +94,9 @@ async function setupPair(t, audio = makeAudio()) {
     const contact = A.logic.getContact("Boria");
     return contact.machine.state === "sparowany" && contact.machine.session.active;
   }, "aktywna sesja po stronie A");
+  // drabinka 1.1.0: bez caps 0x20 plan bierze Codec2 analitycznie (fake
+  // Opusa rzuca) — wysylka w tych testach jedzie twardym torem Codec2
+  A.logic.getContact("Boria").machine.peerCaps = 0x17;
   return { A, B, audio };
 }
 
