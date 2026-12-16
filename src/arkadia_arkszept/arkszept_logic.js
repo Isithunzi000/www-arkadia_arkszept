@@ -65,7 +65,9 @@ import {
   voiceBitstreamComplete,
   voiceCapMs,
   voiceMinimumSamples,
+  voiceOpusFloorCapMs,
   voiceTierLines,
+  rungChain,
 } from "./vos.js";
 import { demuxOpusWebM, muxOpusWebM, packOpusDiet, unpackOpusDiet } from "./webm.js";
 import { createStorageAdapter } from "./storage.js";
@@ -2491,9 +2493,9 @@ export function createArkszeptLogic(deps) {
 
   // drabinka 1.1.0 (pkt 16.5): jedna drabinka dla wszystkich nosnikow —
   // rungi Opus CBR 12k/8k/6k (caps 0x20 odbiorcy), potem Codec2
-  // 3200/2400/1300. Cap nagrania = min(twardy stop trybu, cap najgorszego
+  // 3200/2400. Cap nagrania = min(twardy stop trybu, cap najgorszego
   // rungu dla budzetu linii): szept 1:1 -> 30 000 ms, multicast -> 10 000 ms,
-  // telepatia (2 linie, solo) -> 26 480 ms. Cap liczony dla pustego
+  // telepatia (2 linie, solo) -> 15 460 ms. Cap liczony dla pustego
   // captiona: caption wpisany pozniej i tak schodzi z planu drabinki
   // (voicePlan), cap to limit czasu.
   function vosLadderPlan(budgetBytes, mode) {
@@ -2579,10 +2581,10 @@ export function createArkszeptLogic(deps) {
         if (pending.abortPromise) await pending.abortPromise;
         return { ok: false, reason: "przerwane" };
       }
-      // drabinka 1.1.0: twardy stop z planu — min ze stopu trybu i capu
-      // najgorszego rungu budzetu linii: solo szept 30 s, multicast 10 s,
-      // telepatia 26 480 ms; bez celow cap 1.5.8 (multi 10 s / solo 30 s);
-      // tryb z liczby celów pickera
+      // drabinka 1.2.0: twardy stop z planu — min ze stopu trybu i capu
+      // najgorszego rungu budzetu linii: solo szept 30 s, multicast 10 s
+      // (N>=4: 7 680 ms), telepatia 15 460 ms; bez celow cap 1.5.8
+      // (multi 10 s / solo 30 s); tryb z liczby celów pickera
       const mode = startMode;
       const capMs = ladder ? ladder.capMs : mode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
       const timer = D.setTimeoutFn(() => {
@@ -2658,8 +2660,9 @@ export function createArkszeptLogic(deps) {
       // najlepszy rung mieszczacy nagranie w budzecie linii; enkodowanie
       // tylko gdy ktorys obecny odbiorca ma caps 0x20 (bez 0x20 Opus i tak
       // nie przeszedlby pickera). Enkod deterministyczny z capped.pcm —
-      // nie z webm MediaRecorder; awaria = diet null i spadek na Codec2,
-      // nigdy błąd "niekompletne".
+      // nie z webm MediaRecorder; drabinka 1.2.0: awaria enkodera rungu =
+      // zejscie o schodek w rungach Opus; tu diete daje pierwszy rung Opus,
+      // ktory sie uda; 3200/2400 dobiera wysylka lancuchem
       let micDiet = null;
       {
         const nowTargets = voiceTargets(recTargetNames).targets;
@@ -2668,11 +2671,16 @@ export function createArkszeptLogic(deps) {
           ? bestOpusRung(voiceBudgetBytes(vosBudgetLines(nowTargets.length, nowTargets)), cappedDurationMs)
           : null;
         if (rungBps !== null) {
-          try {
-            const dietWebm = await vosAudio().encodeOpusWebm(capped.pcm, res.sampleRate, rungBps);
-            micDiet = dietFromWebm(dietWebm);
-          } catch {
-            micDiet = null;
+          // tu diete daje pierwszy rung Opus, ktory sie uda
+          const startIdx = VOICE_OPUS_RUNGS.indexOf(rungBps);
+          for (const bps of VOICE_OPUS_RUNGS.slice(startIdx)) {
+            try {
+              const dietWebm = await vosAudio().encodeOpusWebm(capped.pcm, res.sampleRate, bps);
+              micDiet = dietFromWebm(dietWebm);
+              if (micDiet) break;
+            } catch {
+              micDiet = null;
+            }
           }
         }
       }
@@ -2833,46 +2841,71 @@ export function createArkszeptLogic(deps) {
         return { ok: false, skipped: plan.skipped, failed: [] };
       }
 
-      // enkodowanie per wariant (co najwyżej dwa — decyzja 26)
+      // drabinka 1.2.0: lancuch bezpieczenstwa enkodera — rungChain daje
+      // rungi od best-fit do floor 2400 (mikrofon); enkod probuje po kolei,
+      // pierwszy sukces wygrywa; wyczerpany lancuch = odmowa calej wysylki.
+      // Rung faktycznie zakodowany decyduje o codecId nog (grupa Opus moze
+      // spasc na C2 3200 — dedupe po codecId daje jeden enkod na obie grupy).
       const bitsByCodec = new Map();
+      const variantCodec = new Map();
       try {
         await paintYield(); // busy przycisku zdąży się namalować przed enkodem
         if (!snapshotCurrent()) return aborted();
         for (const v of plan.variants) {
           if (!snapshotCurrent()) return aborted();
-          if (snapshot.preview.pcm.length < voiceMinimumSamples(snapshot.preview.sampleRate, v.codecId)) {
+          const fitBudget = voiceBudgetBytes(plan.lines) - capBytes.length;
+          const chain = rungChain(fitBudget, durationMs, v.codecId === 6 ? 0x20 : 0, 1);
+          if (chain.length === 0) {
             setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
             return { ok: false, skipped: plan.skipped, failed: [], reason: "za krótkie lub niekompletne" };
           }
-          if (v.codecId === 6) {
-            const fitBudget = voiceBudgetBytes(plan.lines) - capBytes.length;
-            let diet = snapshot.preview.diet;
-            // caption wpisany po nagraniu mogl zmniejszyc budzet ponizej
-            // rozmiaru rungu zakodowanego przy caption 0 — wtedy enkod
-            // ponownie na najlepszym rungu mieszczacym sie w budzecie
-            if (!diet || diet.length > fitBudget) {
-              const rungBps = bestOpusRung(fitBudget, durationMs);
-              if (rungBps === null) {
-                setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
-                return { ok: false, skipped: plan.skipped, failed: [], reason: "za krótkie lub niekompletne" };
-              }
-              const refitWebm = await vosAudio().encodeOpusWebm(snapshot.preview.pcm, snapshot.preview.sampleRate, rungBps);
-              diet = dietFromWebm(refitWebm);
-            }
-            if (!voiceBitstreamComplete(6, diet)) {
-              setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
-              return { ok: false, skipped: plan.skipped, failed: [], reason: "za krótkie lub niekompletne" };
-            }
-            bitsByCodec.set(6, diet);
-          } else {
-            const bits = await vosAudio().encodeCodec2(vosPreviewPcm8k(snapshot.preview), v.codecId);
+          let chosen = null;
+          let encodeError = false;
+          for (const rung of chain) {
             if (!snapshotCurrent()) return aborted();
-            if (!voiceBitstreamComplete(v.codecId, bits)) {
-              setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
-              return { ok: false, skipped: plan.skipped, failed: [], reason: "za krótkie lub niekompletne" };
+            // PCM ponizej minimum rungu = zejscie o schodek, nie abort
+            if (snapshot.preview.pcm.length < voiceMinimumSamples(snapshot.preview.sampleRate, rung.codecId)) continue;
+            const cached = bitsByCodec.get(rung.codecId);
+            if (cached) {
+              chosen = rung.codecId;
+              break;
             }
-            bitsByCodec.set(v.codecId, bits);
+            try {
+              let bits = null;
+              if (rung.codecId === 6) {
+                // dieta z podgladu, ktora pasuje do budzetu =
+                // bez redundowanego re-enkodu
+                const diet = snapshot.preview.diet;
+                if (diet && diet.length <= fitBudget && voiceBitstreamComplete(6, diet)) {
+                  bits = diet;
+                } else {
+                  const rungWebm = await vosAudio().encodeOpusWebm(snapshot.preview.pcm, snapshot.preview.sampleRate, rung.bps);
+                  bits = dietFromWebm(rungWebm);
+                }
+              } else {
+                bits = await vosAudio().encodeCodec2(vosPreviewPcm8k(snapshot.preview), rung.codecId);
+              }
+              if (!snapshotCurrent()) return aborted();
+              if (!voiceBitstreamComplete(rung.codecId, bits)) continue;
+              bitsByCodec.set(rung.codecId, bits);
+              chosen = rung.codecId;
+              break;
+            } catch (err) {
+              // awaria enkodera rungu = zejscie o schodek (16.5 1.2.0)
+              encodeError = true;
+              console.error("arkszept vos encode rung error:", err);
+            }
           }
+          if (chosen === null) {
+            if (!snapshotCurrent()) return aborted();
+            if (encodeError) {
+              setStatus("Błąd przetwarzania nagrania", "error");
+            } else {
+              setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
+            }
+            return { ok: false, skipped: plan.skipped, failed: [] };
+          }
+          variantCodec.set(v, chosen);
         }
       } catch {
         if (!snapshotCurrent()) return aborted();
@@ -2890,7 +2923,7 @@ export function createArkszeptLogic(deps) {
             legsAll.push({
               rc: recipient.contact,
               leg: { name: name, status: "pending" },
-              codecId: v.codecId,
+              codecId: variantCodec.get(v) !== undefined ? variantCodec.get(v) : v.codecId,
               bearer: recipient.bearer,
             });
           }
@@ -3048,12 +3081,16 @@ export function createArkszeptLogic(deps) {
       setStatus("Za cicho — plik nie zawiera słyszalnego dźwięku", "info");
       return { ok: false, reason: "za cicho" };
     }
-    // drabinka 1.1.0: cap z planu — min ze stopu trybu i najgorszego rungu
-    // budzetu linii: solo szept 30 s, multicast 10 s, telepatia 26 480 ms
+    // drabinka 1.2.0: cap pliku = cap ostatniego rungu Opus (6k) dla
+    // budzetu linii: szept 16 440 ms, duo 8 200 ms, trio/telepatia 5 440 ms.
+    // Dluzszy plik jest przycinany do tego capu — plik idzie wylacznie
+    // Opusem (C2 nigdy nie jest planowanym wynikiem pliku)
     const fileTargets = voiceTargets(targetNames).targets;
     const fileN = fileTargets.length;
     const vosMode = fileN >= 2 ? "multi" : "solo";
-    const vosCapMs = fileN > 0 ? vosLadderPlan(voiceBudgetBytes(vosBudgetLines(fileN, fileTargets)), vosMode).capMs : vosMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
+    const vosCapMs = fileN > 0
+      ? voiceOpusFloorCapMs(voiceBudgetBytes(vosBudgetLines(fileN, fileTargets)))
+      : vosMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
     const capped = cutVoiceCap(trimmed.pcm, decoded.sampleRate, vosMode, vosCapMs);
     if (capped.pcm.length < voiceMinimumSamples(decoded.sampleRate)) {
       vosProcessingFile = false;
@@ -3065,32 +3102,32 @@ export function createArkszeptLogic(deps) {
       Math.round((capped.pcm.length / decoded.sampleRate) * 1000),
       vosCapMs
     );
-    // kandydat Opus dla pliku czysto z WASM (bez real-time) — gdy istnieje
-    // rung mieszczacy nagranie w budzecie (dawniej: tylko gdy byl plan
-    // diety — przed zmiana próg ~2,6 s odcinal dluzsze pliki od Opusa i
-    // pchał je w Codec2 — glowna przyczyna "fatalnej jakosci"); awaria
-    // enkodera = diet null i drabinka spada na Codec2
+    // enkod Opus dla pliku czysto z WASM (bez real-time). drabinka 1.2.0:
+    // awaria enkodera rungu = zejscie o schodek w rungach Opus; gdy padnie
+    // kazdy rung Opus, diet zostaje null — terminal C2 3200 probuje
+    // wysylka lancuchem (plik nigdy nie schodzi nizej niz 3200)
     let webm = null;
     let encodedDiet = null;
-    const fileRungBps = fileN > 0 && fileTargets.some((t) => ((t.machine?.peerCaps ?? 0) & 0x20) !== 0)
+    const fileEligible = fileN > 0 && fileTargets.some((t) => ((t.machine?.peerCaps ?? 0) & 0x20) !== 0);
+    const fileRungBps = fileEligible
       ? bestOpusRung(voiceBudgetBytes(vosBudgetLines(fileN, fileTargets)), durationMs)
       : null;
     if (fileRungBps !== null) {
-      try {
-        webm = await vosAudio().encodeOpusWebm(capped.pcm, decoded.sampleRate, fileRungBps);
-        encodedDiet = dietFromWebm(webm);
-        if (!encodedDiet) {
-          if (!current()) return { ok: false, reason: "przerwane" };
-          vosProcessingFile = false;
-          emitProcessing();
-          setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
-          return { ok: false, reason: "za krótkie lub niekompletne" };
+      const startIdx = VOICE_OPUS_RUNGS.indexOf(fileRungBps);
+      for (const bps of VOICE_OPUS_RUNGS.slice(startIdx)) {
+        try {
+          const tryWebm = await vosAudio().encodeOpusWebm(capped.pcm, decoded.sampleRate, bps);
+          const tryDiet = dietFromWebm(tryWebm);
+          if (tryDiet) {
+            webm = tryWebm;
+            encodedDiet = tryDiet;
+            break;
+          }
+        } catch (err) {
+          console.error("arkszept vos file opus rung error:", err);
         }
-      } catch {
-        if (!current()) return { ok: false, reason: "przerwane" };
-        webm = null; // drabinka spadnie na Codec2
-        encodedDiet = null;
       }
+      if (!encodedDiet && !current()) return { ok: false, reason: "przerwane" };
     }
     if (!current()) return { ok: false, reason: "przerwane" };
     vosProcessingFile = false;

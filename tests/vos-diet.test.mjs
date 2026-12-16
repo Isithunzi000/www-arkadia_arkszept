@@ -84,12 +84,11 @@ test("W7: bit5 — drabinka analityczna bierze Opus bez bitstreamu (1:1 z dg)", 
     );
 });
 
-test("drabinka: za dlugie na kazdy rung Opus -> codec2", () => {
-    // 8 s przy budzecie 2305: rung 6k = 6802 B ponad budzetem ->
-    // Codec2 1300 (1400 B)
+test("drabinka: za dlugie na kazdy rung Opus -> null (drabinka konczy sie na 2400)", () => {
+    // 9 s @ budzet 2305: rungi Opus od 7652 B wzwyz; 2400 = 2700 B > 2305
     assert.equal(
-        pickCodec({ durationMs: 8000, captionLen: 0, peerCaps: 0x29 }),
-        2
+        pickCodec({ durationMs: 9000, captionLen: 0, peerCaps: 0x29 }),
+        null
     );
 });
 

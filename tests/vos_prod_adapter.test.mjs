@@ -622,26 +622,26 @@ test("fala 3: dieta z deterministycznego enkodera; drut = diet (codec 6); B deko
   assert.ok(B.kit.rms(p.ch0) > 0.02, "nie cisza");
 });
 
-test("nagranie solo-tele 20.5 s: drabinka schodzi do codec2 1300; drut = referencja WASM", async () => {
-  // v1.8: solo ma budzet tier-6 (13980 B) — schodek 1300 osiagalny
-  // dopiero dla nosnika telepatia (budzet capowany do 2 linii = 4640 B):
-  // 20.48 s: codec2 2400 (300 B/s x 20.48 = 6144 B > 4640) odpada,
-  // codec2 1300 (162.5 B/s x 20.48 ~ 3328 B <= 4640) wchodzi —
-  // szczebel 2 ("radiowa taktyczna"). Do tej pory tryb 1300 mial
-  // pokrycie tylko w pickCodec (wybor), bez realnego roundtripu
-  // WASM na drucie.
+test("nagranie solo-tele 20.5 s: cap 15 460 ms tnie nagranie, drabinka schodzi do codec2 2400; drut = referencja WASM", async () => {
+  // drabinka 1.2.0: cap nagrania tele = cap najgorszego rungu budzetu 2
+  // linii (4640 B) = 15 460 ms; 20.48 s przycinane przy finish; po
+  // przycieciu: Opus nie miesci, 3200 (6184 B) nie miesci, 2400 =
+  // 773 x 6 = 4638 B <= 4640 wchodzi — szczebel 1 ("radiowa").
+  // 1300 (dawny spadek) wypadl z drabinki — odbior tylko.
   const { A, B } = await setupProd();
   await A.logic.setBearer("Boria", "telepatia");
   const micFrames = Array.from({ length: 40 }, () => A.kit.sine(4096));
-  await recordFrames(A, micFrames); // 40 x 4096 @8k = 20.48 s (< 30 s cap)
+  await recordFrames(A, micFrames); // 40 x 4096 @8k = 20.48 s (> 15 460 cap)
   const plan = A.logic.voicePlan("Boria", ["Boria"]);
-  assert.equal(plan.variants[0].codecId, 2, "szczebel 1300 (radiowa taktyczna)");
+  assert.equal(plan.variants[0].codecId, 1, "szczebel 2400 (radiowa) po przycieciu do capu");
   const p = await sendAndDeliver(A, B, "telepatia");
   assert.equal(p.sampleRate, 8000, "B gra w 8k (tor codec2)");
-  // PCM z drutu IDENTYCZNE z referencyjnym round-tripem codec2 1300
-  // (deterministyczny): dowodzi, ze tor 1300 niczego nie przekreca.
-  const pcm = floatToInt16(micFrames);
-  const ref = await refRoundTrip(pcm, 2); // codec2 1300
+  // PCM z drutu IDENTYCZNE z referencyjnym round-tripem codec2 2400
+  // (deterministyczny) na PRZYCITYM PCM: dowodzi, ze cap i tor niczego
+  // nie przekrecaja.
+  const pcmAll = floatToInt16(micFrames);
+  const pcm = pcmAll.slice(0, 15460 * 8); // cap 15 460 ms @8k = 123 680 probek
+  const ref = await refRoundTrip(pcm, 1); // codec2 2400
   assert.equal(p.length, ref.length, "dlugosc jak referencja");
   let maxDiff = 0;
   for (let i = 0; i < ref.length; i++) {
@@ -651,27 +651,30 @@ test("nagranie solo-tele 20.5 s: drabinka schodzi do codec2 1300; drut = referen
   assert.ok(maxDiff < 1e-6, `max roznica probki vs referencja: ${maxDiff}`);
 });
 
-test("sekwencja cross-mode w jednej instancji (3200 potem 1300): brudny modul dekoduje sie poprawnie", async () => {
+test("sekwencja cross-mode w jednej instancji (3200 potem 2400): brudny modul dekoduje sie poprawnie", async () => {
   // Udokumentowana cecha tego builda codec2 WASM: modul z historia trybu
-  // 3200 produkuje dla 1300 minimalnie inne (ale w pelni poprawne) bity.
+  // 3200 produkuje dla 2400 minimalnie inne (ale w pelni poprawne) bity.
   // Ten test pina, ze taka sekwencja w JEDNEJ instancji A konczy sie u B
   // audio zgodnym ze swieza referencja z tolerancja szumu (<= 1e-3).
+  // drabinka 1.2.0: drugi schodek to 2400 (1300 wypadl z nadawczej
+  // drabinki); tele 20.48 s przycinane do capu 15 460 ms.
   const { A, B } = await setupProd({ deps: { audio: noOpusAudio() } });
   A.logic.getContact("Boria").machine.peerCaps = 0x17; // tor Codec2 w tescie
   await recordFrames(A, [A.kit.sine(4096), A.kit.sine(4096)]); // 1.024 s -> 3200
   let plan = A.logic.voicePlan("Boria", ["Boria"]);
   assert.equal(plan.variants[0].codecId, 0, "szczebel 3200 (dobra radiowa)");
   await sendAndDeliver(A, B, "szept");
-  // v1.8: solo-szept ma budzet tier-6 — drugi schodek do 1300 wymaga
-  // nosnika telepatia (budzet 2 linii); recordFrames czysci cooldown V6
+  // solo-szept ma budzet tier-6 — drugi schodek do 2400 wymaga nosnika
+  // telepatia (budzet 2 linii); recordFrames czysci cooldown V6
   await A.logic.setBearer("Boria", "telepatia");
   const micFrames = Array.from({ length: 40 }, () => A.kit.sine(4096));
-  await recordFrames(A, micFrames); // 20.48 s -> 1300 na brudnym module
+  await recordFrames(A, micFrames); // 20.48 s -> cap 15 460 ms -> 2400
   plan = A.logic.voicePlan("Boria", ["Boria"]);
-  assert.equal(plan.variants[0].codecId, 2, "szczebel 1300 (radiowa taktyczna)");
+  assert.equal(plan.variants[0].codecId, 1, "szczebel 2400 (radiowa) po przycieciu");
   const p = await sendAndDeliver(A, B, "telepatia");
   assert.equal(p.sampleRate, 8000);
-  const ref = await refRoundTrip(floatToInt16(micFrames), 2);
+  const pcmAll = floatToInt16(micFrames);
+  const ref = await refRoundTrip(pcmAll.slice(0, 15460 * 8), 1);
   assert.equal(p.length, ref.length);
   let maxDiff = 0;
   for (let i = 0; i < ref.length; i++) {

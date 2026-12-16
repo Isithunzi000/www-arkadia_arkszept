@@ -179,9 +179,11 @@ test("W5.1: sama cisza -> 'Za cicho', brak podgladu, zero wysylek", async () => 
 });
 
 test("W5.1: twardy stop z drabinki (solo 30 s / multi 10 s) z auto-podgladem", async () => {
-  // drabinka 1.1.0: cap nagrania = min(stop trybu, cap najgorszego rungu
-  // budzetu linii) — solo szept: worstCap C2 1300 (79 880 ms) > 30 s ->
-  // 30 000 ms; duo: worstCap (39 840 ms) > 10 s -> 10 000 ms
+  // drabinka 1.2.0: cap nagrania = min(stop trybu, cap najgorszego rungu
+  // budzetu linii) — solo szept: worstCap C2 3200 (34 940 ms) > 30 s ->
+  // 30 000 ms; duo: worstCap C2 3200 (17 420 ms) > 10 s -> 10 000 ms;
+  // 1300 wypadlo z drabinki wiec worstCap to 3200 (mniejszy, ale w
+  // dalszym ciagu powyzej stopow trybu)
   const { A, audioA } = await setupThree();
   await A.logic.startVoice("Boria", ["Boria"]);
   const recTimer = A.timers[A.timers.length - 1];
@@ -244,16 +246,20 @@ test("5.4: plik odrzuca PCM krotszy niz jedna ramka", async () => {
   assert.match(lastStatus(A.statuses), /za krótkie lub niekompletne/);
 });
 
-test("5.4: plik odrzuca zakodowany WebM bez kompletnej diety", async () => {
+test("5.4: plik z niekompletna dieta Opus: podglad zyje z diet null (terminal C2 probuje wysylka)", async () => {
+  // drabinka 1.2.0 (port dg 4.5.0): awaria kazdego rungu Opus = diet null,
+  // ale podglad zyje — lancuch wysylki probuje terminal C2 3200; plik
+  // nigdy nie schodzi nizej niz 3200 i nigdy nie planuje C2 jako wyniku
   const audio = makeFakeAudio();
   audio.encodeOpusWebm = async () => new Uint8Array([1, 2, 3]);
   const { A } = await setupThree({ audio });
   const result = await A.logic.voiceProcessFile(
     "Boria", ["Boria"], new TextEncoder().encode("FAKEAUD:1500"), "niekompletny.aud"
   );
-  assert.equal(result.ok, false);
-  assert.equal(A.logic.voicePreview(), null);
-  assert.match(lastStatus(A.statuses), /za krótkie lub niekompletne/);
+  assert.equal(result.ok, true);
+  const preview = A.logic.voicePreview();
+  assert.ok(preview, "podglad istnieje mimo pustego Opusa");
+  assert.equal(preview.diet, null);
 });
 
 async function sendEncodedBits(bits) {
@@ -486,10 +492,11 @@ test("5.11: czesciowy multipart glosu zwraca niepowodzenie i pelny status", asyn
   assert.match(lastStatus(A.statuses), /^Niepełny wynik: Boria \(/);
 });
 
-test("W5.1: tor plikowy — FAKEAUD dekoduje, cap duo drabinki tnie do 10 s z notka cut", async () => {
-  // drabinka 1.1.0: cap pliku = min(stop trybu, cap najgorszego rungu) —
-  // duo: worstCap C2 1300 (39 840 ms) > 10 s -> 10 000 ms; plik 12 s
-  // tniety przy obróbce z notka
+test("W5.1: tor plikowy — FAKEAUD dekoduje, cap duo drabinki tnie do 8,2 s z notka cut", async () => {
+  // drabinka 1.2.0: cap pliku = cap ostatniego rungu Opus (6k) dla budzetu
+  // linii — duo (3 linie budzetu): 8 200 ms; plik 12 s tniety przy
+  // obrobce z notka; bez caps 0x20 zero prob Opus — diet null, terminal
+  // C2 3200 probuje wysylka lancuchem
   const { A } = await setupThree();
   A.logic.getContact("Boria").machine.peerCaps = 0x17; // tor Codec2 w tescie
   A.logic.getContact("Celia").machine.peerCaps = 0x17;
@@ -497,11 +504,11 @@ test("W5.1: tor plikowy — FAKEAUD dekoduje, cap duo drabinki tnie do 10 s z no
   await A.logic.voiceProcessFile("Boria", ["Boria", "Celia"], bytes, "nagranie.aud");
   const preview = A.logic.voicePreview();
   assert.ok(preview);
-  assert.equal(preview.durationMs, 10000, "twardy cap duo 10 s");
+  assert.equal(preview.durationMs, 8200, "cap pliku duo 8,2 s (rung 6k)");
   assert.equal(preview.cut, true);
-  assert.equal(preview.cutToMs, 10000);
+  assert.equal(preview.cutToMs, 8200);
   assert.equal(preview.sourceName, "z pliku: nagranie.aud");
-  assert.equal(preview.diet, null, "encodeOpusWebm fake rzuca -> drabinka Codec2");
+  assert.equal(preview.diet, null, "bez caps 0x20 zero prob Opus — diet null");
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
   const res = await p;
   assert.equal(res.ok, true);

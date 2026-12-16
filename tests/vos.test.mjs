@@ -125,14 +125,13 @@ describe("drabinka auto-doboru kodeka (16.5)", () => {
         assert.equal(pickCodec({ durationMs: 5700, captionLen: 100, dietBytes: null, peerCaps: 0x21 }), 1);
     });
 
-    test("8 s -> 2400 nie miesci (400 x 6 = 2400 > 2305) -> 1300 (200 x 7 = 1400)", () => {
-        assert.equal(pickCodec({ durationMs: 8000, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), 2);
+    test("8 s -> null (2400: 400 x 6 = 2400 > 2305; drabinka konczy sie na 2400)", () => {
+        assert.equal(pickCodec({ durationMs: 8000, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), null);
     });
 
-    test("10 s -> 1300 (250 x 7 = 1750); v1.8: ponad 10 s liczone wg budzetu, nie po czasie", () => {
-        assert.equal(pickCodec({ durationMs: 10000, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), 2);
-        // v1.8: sufit 30 s; przy budzecie 2305 10 001 ms dalej w 1300 (1757 B)
-        assert.equal(pickCodec({ durationMs: 10001, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), 2);
+    test("10 s -> null; budzet 2305 miesci tylko do ~7,6 s", () => {
+        assert.equal(pickCodec({ durationMs: 10000, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), null);
+        assert.equal(pickCodec({ durationMs: 10001, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), null);
         assert.equal(pickCodec({ durationMs: 20000, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), null);
     });
 

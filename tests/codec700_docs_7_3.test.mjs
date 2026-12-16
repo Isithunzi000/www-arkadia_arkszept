@@ -40,6 +40,9 @@ test("700C: nadawca wybiera wylacznie 0/1/2/6, a brak wariantu daje null", () =>
                 assert.ok(codec === null || [0, 1, 2, 6].includes(codec),
                     `niedozwolony codec ${codec} dla ${durationMs}/${captionLen}`);
                 assert.notEqual(codec, 3);
+                // 1.2.0: 1300 (id 2) wypadl z drabinki nadawczej — odbior
+                // tylko, jak 700C
+                assert.notEqual(codec, 2);
             }
         }
     }
@@ -56,8 +59,9 @@ test("700C: komentarz drabinki nadawczej opisuje odbior i brak auto-doboru", () 
     const normalized = source.replace(/\s*\*\s*/g, " ").replace(/\s+/g, " ");
     assert.match(normalized, /700C \(3\) has receive and decode support/);
     assert.match(normalized, /the sender ladder does not select it/);
-    assert.match(normalized, /the receiver accepts and decodes it/);
-    assert.match(normalized, /the result is null instead of the 700C variant/);
+    assert.match(normalized, /the receiver accepts and decodes (it|them)/);
+    assert.match(normalized, /1300 is receive-only/);
+    assert.match(normalized, /stay outside the sender ladder/);
     assert.doesNotMatch(source, /700C \(id 3\) odrzucone na zawsze/);
     assert.doesNotMatch(source, /700C pozostaje martwe/);
 });
