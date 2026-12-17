@@ -50,8 +50,8 @@ function makeEncoderAudio(opts = {}) {
       }
       return { pcm, sampleRate: sr, webm };
     },
-    async encodeOpusWebm(pcm, fromRate, bitrateBps) {
-      calls.push({ encode: { pcmLen: pcm.length, fromRate, bitrateBps } });
+    async encodeOpusWebm(pcm, fromRate, bitrateBps, app) {
+      calls.push({ encode: { pcmLen: pcm.length, fromRate, bitrateBps, app } });
       if (opts.throwEncode) throw new Error("enkoder niedostepny");
       return new Uint8Array(muxOpusWebM([encoderPayload]));
     },
@@ -222,6 +222,7 @@ test("RED fala 3: bitrate enkodera = best-fit rung drabinki (solo 12000, duo 800
   const encSolo = audioSolo.calls.filter((c) => c.encode);
   assert.equal(encSolo.length, 1, "enkoder wywolany przy mic solo");
   assert.equal(encSolo[0].encode.bitrateBps, 12000, "solo 5 s: rung 12k drabinki");
+  assert.equal(encSolo[0].encode.app, 0, "mikrofon = profil VOIP");
 
   const audioDuo = makeEncoderAudio({ durationMs: 5000 });
   // jeden harness, pelne parowanie A-Boria i A-Celia — bez aktywnej

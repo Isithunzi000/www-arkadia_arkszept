@@ -58,11 +58,11 @@ function makeFakeAudio(opts = {}) {
     },
     async playPcm() {},
     async playWebm() {},
-    async encodeOpusWebm(pcm, fromRate, bitrateBps) {
+    async encodeOpusWebm(pcm, fromRate, bitrateBps, app) {
       if (!this.withOpus) throw new Error("brak opus w fake");
       const payload = new Uint8Array(Math.round(this.durationMs * 0.81)).fill(0x4f);
       this.opusCalls = this.opusCalls || [];
-      this.opusCalls.push({ fromRate, bitrateBps });
+      this.opusCalls.push({ fromRate, bitrateBps, app });
       return new Uint8Array(muxOpusWebM([payload]));
     },
     async decodeAudioFile(bytes) {
@@ -492,11 +492,11 @@ test("5.11: czesciowy multipart glosu zwraca niepowodzenie i pelny status", asyn
   assert.match(lastStatus(A.statuses), /^Niepełny wynik: Boria \(/);
 });
 
-test("W5.1: tor plikowy — FAKEAUD dekoduje, cap duo drabinki tnie do 8,2 s z notka cut", async () => {
-  // drabinka 1.2.0: cap pliku = cap ostatniego rungu Opus (6k) dla budzetu
-  // linii — duo (3 linie budzetu): 8 200 ms; plik 12 s tniety przy
-  // obrobce z notka; bez caps 0x20 zero prob Opus — diet null, terminal
-  // C2 3200 probuje wysylka lancuchem
+test("W5.1: tor plikowy — FAKEAUD dekoduje, cap duo drabinki tnie do 4,3 s z notka cut", async () => {
+  // drabinka 1.3.1: cap pliku = cap podlogi plikowej (rung 12k) dla
+  // budzetu linii — duo (3 linie budzetu): 4 340 ms; plik 12 s tniety
+  // przy obrobce z notka; bez caps 0x20 zero prob Opus — diet null,
+  // terminal C2 3200 probuje wysylka lancuchem
   const { A } = await setupThree();
   A.logic.getContact("Boria").machine.peerCaps = 0x17; // tor Codec2 w tescie
   A.logic.getContact("Celia").machine.peerCaps = 0x17;
@@ -504,15 +504,34 @@ test("W5.1: tor plikowy — FAKEAUD dekoduje, cap duo drabinki tnie do 8,2 s z n
   await A.logic.voiceProcessFile("Boria", ["Boria", "Celia"], bytes, "nagranie.aud");
   const preview = A.logic.voicePreview();
   assert.ok(preview);
-  assert.equal(preview.durationMs, 8200, "cap pliku duo 8,2 s (rung 6k)");
+  assert.equal(preview.durationMs, 4340, "cap pliku duo 4,3 s (podloga 12k)");
   assert.equal(preview.cut, true);
-  assert.equal(preview.cutToMs, 8200);
+  assert.equal(preview.cutToMs, 4340);
   assert.equal(preview.sourceName, "z pliku: nagranie.aud");
   assert.equal(preview.diet, null, "bez caps 0x20 zero prob Opus — diet null");
   const p = A.logic.sendVoice("Boria", ["Boria", "Celia"]);
   const res = await p;
   assert.equal(res.ok, true);
   assert.equal(A.storage.get("arkszept.v3.vos.cooldown.src"), "file");
+});
+
+test("W5.1: plik solo z caps 0x20 — rung 24k, profil AUDIO (app 1)", async () => {
+  // drabinka 1.3.1: plik krotszy niz cap rungu 24k (4 500 ms solo) dostaje
+  // najwyzszy rung z pelnym pasmem; enkoder dostaje profil AUDIO (1)
+  const audio = makeFakeAudio({ withOpus: true });
+  const { A } = await setupThree({ audio });
+  A.logic.getContact("Boria").machine.peerCaps = 0x3f;
+  const bytes = new TextEncoder().encode("FAKEAUD:4000");
+  const result = await A.logic.voiceProcessFile("Boria", ["Boria"], bytes, "muzyka.aud");
+  assert.equal(result.ok, true);
+  const preview = A.logic.voicePreview();
+  assert.ok(preview);
+  assert.equal(preview.durationMs, 4000, "plik 4 s ponizej capu 8 720 — bez ciecia");
+  assert.equal(preview.cut, false);
+  assert.ok(preview.diet, "diet Opus istnieje dla caps 0x20");
+  assert.equal(audio.opusCalls.length, 1, "enkoder wywolany raz");
+  assert.equal(audio.opusCalls[0].bitrateBps, 24000, "plik 4 s solo: rung 24k");
+  assert.equal(audio.opusCalls[0].app, 1, "plik = profil AUDIO");
 });
 
 test("W5.1: plik nieznany format -> status, zero podgladu i wysylki", async () => {

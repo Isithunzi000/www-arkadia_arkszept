@@ -56,6 +56,7 @@ import {
 import {
   VOICE_HARD_STOP_MS,
   VOICE_HARD_STOP_SOLO_MS,
+  VOICE_OPUS_FILE_RUNGS,
   VOICE_OPUS_RUNGS,
   cutVoiceCap,
   opusDietBytes,
@@ -64,8 +65,8 @@ import {
   trimSilence,
   voiceBitstreamComplete,
   voiceCapMs,
+  voiceFileCapMs,
   voiceMinimumSamples,
-  voiceOpusFloorCapMs,
   voiceTierLines,
   rungChain,
 } from "./vos.js";
@@ -2512,6 +2513,17 @@ export function createArkszeptLogic(deps) {
     return null;
   }
 
+  // pliki ida wylacznie po rungach plikowych [24k, 12k] (podloga 12k):
+  // krotsze nagranie niz cap rungu 24k dostaje pelne pasmo, reszta
+  // schodzi na 12k; null = plik nie miesci sie nawet w 12k po cieciu
+  // (diet null, terminal C2)
+  function bestFileOpusRung(budgetBytes, durationMs) {
+    for (const bps of VOICE_OPUS_FILE_RUNGS) {
+      if (opusDietBytes(bps, durationMs) <= budgetBytes) return bps;
+    }
+    return null;
+  }
+
   // fala 1.5.9 (dg 4.0.19): tor plikowy trzyma PCM w oryginalnej
   // probkowaniu (pelne pasmo dla Opusa); sciezka Codec2 dostaje tu
   // dopiero resample 8 k z FIR antyaliasingu. Nagrywanie z mikrofonu:
@@ -2675,7 +2687,7 @@ export function createArkszeptLogic(deps) {
           const startIdx = VOICE_OPUS_RUNGS.indexOf(rungBps);
           for (const bps of VOICE_OPUS_RUNGS.slice(startIdx)) {
             try {
-              const dietWebm = await vosAudio().encodeOpusWebm(capped.pcm, res.sampleRate, bps);
+              const dietWebm = await vosAudio().encodeOpusWebm(capped.pcm, res.sampleRate, bps, 0);
               micDiet = dietFromWebm(dietWebm);
               if (micDiet) break;
             } catch {
@@ -3081,15 +3093,15 @@ export function createArkszeptLogic(deps) {
       setStatus("Za cicho — plik nie zawiera słyszalnego dźwięku", "info");
       return { ok: false, reason: "za cicho" };
     }
-    // drabinka 1.2.0: cap pliku = cap ostatniego rungu Opus (6k) dla
-    // budzetu linii: szept 16 440 ms, duo 8 200 ms, trio/telepatia 5 440 ms.
-    // Dluzszy plik jest przycinany do tego capu — plik idzie wylacznie
-    // Opusem (C2 nigdy nie jest planowanym wynikiem pliku)
+    // drabinka 1.3.1: cap pliku = cap podlogi plikowej (rung 12k) dla
+    // budzetu linii: szept 8 720 ms, duo 4 340 ms, trio/telepatia 2 880 ms,
+    // N>=4 1 420 ms. Dluzszy plik jest przycinany do tego capu — plik idzie
+    // wylacznie Opusem po rungach [24k, 12k] (C2 nigdy planowanym wynikiem)
     const fileTargets = voiceTargets(targetNames).targets;
     const fileN = fileTargets.length;
     const vosMode = fileN >= 2 ? "multi" : "solo";
     const vosCapMs = fileN > 0
-      ? voiceOpusFloorCapMs(voiceBudgetBytes(vosBudgetLines(fileN, fileTargets)))
+      ? voiceFileCapMs(voiceBudgetBytes(vosBudgetLines(fileN, fileTargets)))
       : vosMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
     const capped = cutVoiceCap(trimmed.pcm, decoded.sampleRate, vosMode, vosCapMs);
     if (capped.pcm.length < voiceMinimumSamples(decoded.sampleRate)) {
@@ -3102,21 +3114,21 @@ export function createArkszeptLogic(deps) {
       Math.round((capped.pcm.length / decoded.sampleRate) * 1000),
       vosCapMs
     );
-    // enkod Opus dla pliku czysto z WASM (bez real-time). drabinka 1.2.0:
-    // awaria enkodera rungu = zejscie o schodek w rungach Opus; gdy padnie
-    // kazdy rung Opus, diet zostaje null — terminal C2 3200 probuje
-    // wysylka lancuchem (plik nigdy nie schodzi nizej niz 3200)
+    // enkod Opus dla pliku czysto z WASM (bez real-time). drabinka 1.3.1:
+    // plik po rungach [24k, 12k] z profilem AUDIO (app 1); awaria enkodera
+    // rungu = zejscie na rung 12k; gdy padnie i 12k, diet zostaje null —
+    // terminal C2 3200 probuje wysylka lancuchem
     let webm = null;
     let encodedDiet = null;
     const fileEligible = fileN > 0 && fileTargets.some((t) => ((t.machine?.peerCaps ?? 0) & 0x20) !== 0);
     const fileRungBps = fileEligible
-      ? bestOpusRung(voiceBudgetBytes(vosBudgetLines(fileN, fileTargets)), durationMs)
+      ? bestFileOpusRung(voiceBudgetBytes(vosBudgetLines(fileN, fileTargets)), durationMs)
       : null;
     if (fileRungBps !== null) {
-      const startIdx = VOICE_OPUS_RUNGS.indexOf(fileRungBps);
-      for (const bps of VOICE_OPUS_RUNGS.slice(startIdx)) {
+      const startIdx = VOICE_OPUS_FILE_RUNGS.indexOf(fileRungBps);
+      for (const bps of VOICE_OPUS_FILE_RUNGS.slice(startIdx)) {
         try {
-          const tryWebm = await vosAudio().encodeOpusWebm(capped.pcm, decoded.sampleRate, bps);
+          const tryWebm = await vosAudio().encodeOpusWebm(capped.pcm, decoded.sampleRate, bps, 1);
           const tryDiet = dietFromWebm(tryWebm);
           if (tryDiet) {
             webm = tryWebm;
