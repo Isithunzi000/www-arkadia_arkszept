@@ -50,6 +50,23 @@ test("7.4: README opisuje nosnik zgodnie ze szablonem", () => {
     assert.doesNotMatch(readme, /dostarczenie śledzone jak przy szepcie/);
 });
 
+// 2026-12-17: IoS leci szeptem lub telepatia (telepatia = mniejsza
+// pojemnosc nosnika); akapit o bibliotece protokolu bez naglowka sekcji,
+// ze wspolnym leadem wersji Dargotha (spojnosc obu readme).
+test("readme: IoS — nośnik szept lub telepatia z notą o pojemności", () => {
+    assert.match(readmeNormalized,
+        /\*\*IoS\*\* \(Image over Szept\)[\s\S]{0,260}nośnikiem jest szept lub telepatia/);
+    assert.doesNotMatch(readmeNormalized, /nośnikiem jest tylko szept/);
+    assert.match(readmeNormalized,
+        /Telepatia jako nośnik opcjonalny ma „mniejszą pojemność” niż szept, więc przesłane obrazki lub dźwięk muszą być mniejsze\/krótsze/);
+});
+
+test("readme: moduły protokołu w bibliotece — akapit bez nagłówka", () => {
+    assert.doesNotMatch(readme, /## Rdzeń protokołu/);
+    assert.match(readmeNormalized,
+        /Moduły protokołu \(wire, ios, vos, webm, emoji, storage, character_context, kodeki WASM i adapter audio\) są wydzielone do biblioteki \[arkszept-js\]\(https:\/\/github\.com\/Isithunzi000\/arkszept-js\)/);
+});
+
 test("7.4: README prowadzi przez parowanie i weryfikacje", () => {
     assert.match(readmeNormalized, /\*\*Sparuj\*\* → rozmówca klika \*\*Akceptuj\*\*/);
     assert.match(readmeNormalized, /kod bezpieczeństwa poza grą i kliknijcie \*\*Zweryfikuj\*\*/);
