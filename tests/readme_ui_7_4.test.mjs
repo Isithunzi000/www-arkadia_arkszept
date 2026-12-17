@@ -76,3 +76,14 @@ test("7.4: README prowadzi przez parowanie i weryfikacje", () => {
     assert.match(readmeNormalized, /Okno: alias `\/arkszept`/);
     assert.doesNotMatch(readme, /Menu ⋮ → \*\*Sparuj\*\*/);
 });
+
+// 2026-12-17: VoS opisany jezykiem gracza — bez „drutu”, „cap”, „rungi”
+// i trybow enkodera (VOIP/AUDIO); dyrektywa wlasciciela.
+test("readme: VoS — jezyk gracza bez zargonu technicznego", () => {
+    assert.doesNotMatch(readme, /drut/i);
+    assert.doesNotMatch(readmeNormalized, /\bcap\b/i);
+    assert.doesNotMatch(readme, /rungi/);
+    assert.doesNotMatch(readme, /\bVOIP\b|\bAUDIO\b/);
+    assert.match(readmeNormalized,
+        /nagrania z mikrofonu i pliki są kodowane z ustawieniami dobranymi do źródła/);
+});
