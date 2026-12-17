@@ -63,8 +63,11 @@ test("readme: IoS — nośnik szept lub telepatia z notą o pojemności", () => 
 
 test("readme: moduły protokołu w bibliotece — akapit bez nagłówka", () => {
     assert.doesNotMatch(readme, /## Rdzeń protokołu/);
+    // Akapit to WYŁĄCZNIE zdanie właściciela z linkiem — żadnych dopisków
+    // technicznych (vendoring, piny, hasze); dyrektywa 2026-12-17.
+    assert.doesNotMatch(readme, /vendoring|LIBRARY-PIN|PARITY-v1/);
     assert.match(readmeNormalized,
-        /Moduły protokołu \(wire, ios, vos, webm, emoji, storage, character_context, kodeki WASM i adapter audio\) są wydzielone do biblioteki \[arkszept-js\]\(https:\/\/github\.com\/Isithunzi000\/arkszept-js\)/);
+        /Moduły protokołu \(wire, ios, vos, webm, emoji, storage, character_context, kodeki WASM i adapter audio\) są wydzielone do biblioteki \[arkszept-js\]\(https:\/\/github\.com\/Isithunzi000\/arkszept-js\)\./);
 });
 
 test("7.4: README prowadzi przez parowanie i weryfikacje", () => {

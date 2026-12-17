@@ -29,9 +29,7 @@ więc przesłane obrazki lub dźwięk muszą być mniejsze/krótsze.
 
 Moduły protokołu (wire, ios, vos, webm, emoji, storage, character_context,
 kodeki WASM i adapter audio) są wydzielone do biblioteki
-[arkszept-js](https://github.com/Isithunzi000/arkszept-js) i wpinane tutaj
-vendoringiem. Bajtowa tożsamość wspólnych modułów z klientem Dargotha
-pilnuje kontrakt `docs/PARITY-v1.json` (hasze per plik).
+[arkszept-js](https://github.com/Isithunzi000/arkszept-js).
 
 Wiadomości czasowe (znikają po zadanym czasie): ToS i IoS.
 
