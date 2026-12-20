@@ -11,8 +11,8 @@
     try { return /firefox/i.test(navigator.userAgent); } catch (e) { return false; }
   }
 
-  var EXT_VERSION  = '1.11.0';
-  var EXT_DATE     = '17-12-2026';
+  var EXT_VERSION  = '1.12.0dev1';
+  var EXT_DATE     = '20-12-2026';
   var UPDATE_URL   = 'https://isithunzi000.github.io/www-arkadia_arkszept/index.json';
 
   var Z_UPDATE = 99999;

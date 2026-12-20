@@ -35,6 +35,7 @@ FILES = [
     "arkszept_panel.js",
     "manifest.json",
     "wire.js",
+    "sentlog.js",
     "vos.js",
     "webm.js",
     "ios.js",

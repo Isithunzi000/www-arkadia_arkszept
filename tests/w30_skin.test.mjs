@@ -80,10 +80,15 @@ test("W30: .wrap dziedzczy font (zero monospace w font shorthand)", async () => 
   const { css } = await fixture();
   const wrapRule = css.match(/\.wrap\s*\{[^}]*\}/)?.[0] || "";
   assert.ok(!/monospace/.test(wrapRule), ".wrap bez monospace (dg: inherit)");
-  // monospace wylacznie dla kodu SAS (dg .arkszept-sas L2804)
+  // monospace wylacznie dla kodu SAS (dg .arkszept-sas L2804) oraz dla
+  // surowych ramek w dzienniku (.log-payload) — tekst kodowy drutu 1:1
+  // jak w dg (.arkszept-log-payload L3064), bez tego O/0 i I/1 sa
+  // nierozroznialne w zwyklej czcionce UI.
+  const MONO_ALLOW = [/sas/, /log-payload/];
   const monoRules = [...css.matchAll(/[^{}]+\{[^{}]*monospace[^{}]*\}/g)].map(m => m[0]);
   for (const r of monoRules) {
-    assert.ok(/sas/.test(r), `monospace tylko przy sas: ${r.trim().slice(0, 60)}`);
+    assert.ok(MONO_ALLOW.some((re) => re.test(r)),
+      `monospace poza allowlista (${MONO_ALLOW.join(", ")}): ${r.trim().slice(0, 60)}`);
   }
 });
 

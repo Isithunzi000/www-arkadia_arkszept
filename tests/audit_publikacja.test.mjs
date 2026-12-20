@@ -29,7 +29,12 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = join(ROOT, 'src', 'arkadia_arkszept');
 // W23: release 1.1.0 — port 1:1 z dg rp 4.0.9 (fale W19-W22: audyt
 // tekstowy + wyparcie wynalazkow www)
-const RELEASE_VER = '1.11.0';
+const RELEASE_VER = '1.12.0dev1';
+// Wersje deweloperskie (przyrostek dev) nie maja zipa release'owego w
+// releases/ — zip dev powstaje wylacznie w CI (workflow dev-release) i nie
+// jest commitowany. Asercje wiażace zrodlo z zacommitowanym zipem (P3-czesc,
+// P6, P8) pomijamy, jak w dg (bundle_smoke dla -dev.N).
+const IS_DEV_RELEASE = /dev/i.test(RELEASE_VER);
 const ZIP_NAME = 'arkadia_arkszept_1_11_0.zip';
 const ZIP_PATH = join(ROOT, 'releases', ZIP_NAME);
 
@@ -53,6 +58,7 @@ test('P3: wersja release spojna: EXT_VERSION == manifest == nazwa zipa', () => {
   assert.ok(m, 'brak deklaracji var EXT_VERSION w arkszept.js');
   assert.equal(m[1], RELEASE_VER, 'EXT_VERSION != ' + RELEASE_VER);
   assert.equal(manifest.version, RELEASE_VER, 'manifest.version != ' + RELEASE_VER);
+  if (IS_DEV_RELEASE) return; // zip dev nie jest commitowany do releases/
   const zm = ZIP_NAME.match(/_(\d+_\d+_\d+)\.zip$/);
   assert.ok(zm, 'nieparsowalna nazwa zipa: ' + ZIP_NAME);
   assert.equal(zm[1].replace(/_/g, '.'), RELEASE_VER, 'wersja w nazwie zipa != ' + RELEASE_VER);
@@ -80,6 +86,7 @@ test('P5: notices w src bajtowo identyczne z korzeniem repo', () => {
 });
 
 test('P6: notices wewnatrz zacommitowanego zipa release' + 'owego', () => {
+  if (IS_DEV_RELEASE) return; // zip dev nie jest commitowany do releases/
   assert.ok(existsSync(ZIP_PATH), 'brak zipa: ' + ZIP_NAME);
   const out = execSync(
     `unzip -l "${ZIP_PATH}" | grep "THIRD-PARTY-NOTICES.md" || true`,
@@ -97,6 +104,7 @@ test('P7: LICENSE AGPL-3.0 w korzeniu repo', () => {
 });
 
 test('P8: smoke build Pages — node scripts/build.js z XPI daje exit 0 i index.json z wersja', () => {
+  if (IS_DEV_RELEASE) return; // build.js buduje z zipa w releases/, ktorego dev nie ma
   // Build wymaga podpisanego XPI (kanal FF) — P8 podaje fixture o znanych
   // bajtach; tresc XPI nie jest interpretowana (kopia + hash do updates.json).
   const fakeXpi = join(tmpdir(), 'p8-fake-signed.xpi');
