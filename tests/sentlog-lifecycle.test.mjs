@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { SENTLOG_CAP_BYTES, SENTLOG_TYPE_LABELS, createSentLog } from "../src/arkadia_arkszept/sentlog.js";
+import { makeOverlayPanel, $, click } from "./overlay_testkit.mjs";
 
 const OPTS = { timeout: 20000 };
 
@@ -197,4 +198,28 @@ test("widok dziennika: tylko RAM, kopiowanie i czyszczenie bez wplywu na histori
     // API logiki udostepnia wpisy i czyszczenie
     assert.ok(logicSource.includes("sentLogEntries:"), "logic nie udostepnia sentLogEntries");
     assert.ok(logicSource.includes("sentLogClear:"), "logic nie udostepnia sentLogClear");
+});
+
+test("renderLogView: overlay MUSI trafic do .wrap, nie do shadow roota", OPTS, () => {
+    // REGRESJA (bug z testow recznych 1.12.0.1): zmienne --arkszept-* i
+    // jasny kolor zyja wylacznie na .wrap; :host{all:initial} daje poza nim
+    // czarny tekst na przezroczystym tle = niewidzialny panel na scrimie.
+    const d = fnBody(panelSource, "renderLogView");
+    assert.notEqual(d, "", "brak renderLogView");
+    assert.ok(d.includes("wrap.appendChild(ov)"), "overlay nie dokladany do .wrap");
+    assert.ok(!d.includes("root.appendChild(ov)"), "overlay dokladany do shadow roota — poza zasiegiem zmiennych");
+});
+
+test("dziennik otwarty: overlay w poddrzewie .wrap (jsdom, behawioralny)", OPTS, () => {
+    const ui = makeOverlayPanel();
+    click(ui.win, $(ui.root, ".log-chip"));
+    const ov = $(ui.root, ".log-overlay");
+    assert.ok(ov, "overlay dziennika nie otwarty po kliknieciu chipu");
+    assert.ok(ov.parentElement && ov.parentElement.classList.contains("wrap"),
+        "overlay poza .wrap — zmienne CSS i kolor niedostepne (panel niewidoczny)");
+    assert.ok($(ui.root, ".log-panel"), "brak panelu w DOM");
+    assert.ok($(ui.root, ".log-empty"), "brak stanu pustego dziennika");
+    // klik w scrim (samo tlo) zamyka widok
+    ov.dispatchEvent(new ui.win.MouseEvent("click", { bubbles: true, cancelable: true, composed: true }));
+    assert.equal($(ui.root, ".log-overlay"), null, "klik w scrim nie zamknal dziennika");
 });

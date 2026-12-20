@@ -4299,7 +4299,7 @@ export function createArkszeptPanel(opts) {
       ta.value = text;
       ta.style.position = "fixed";
       ta.style.opacity = "0";
-      root.appendChild(ta);
+      wrap.appendChild(ta);
       ta.select();
       doc.execCommand("copy");
       ta.remove();
@@ -4446,7 +4446,11 @@ export function createArkszeptPanel(opts) {
     }
     panel.appendChild(bodyEl);
     ov.appendChild(panel);
-    root.appendChild(ov);
+    // WAZNE: overlay MUSI trafic do .wrap, nie do shadow roota — zmienne
+    // --arkszept-* i color sa zdefiniowane tylko na .wrap (L~186); poza nim
+    // :host{all:initial} daje czarny tekst na przezroczystym tle. Zoom obrazu
+    // (.img-zoom) celowo zostaje na root — nie uzywa zmiennych (doslowne rgba).
+    wrap.appendChild(ov);
     ov.focus();
   }
 

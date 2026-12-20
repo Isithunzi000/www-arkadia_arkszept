@@ -29,7 +29,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = join(ROOT, 'src', 'arkadia_arkszept');
 // W23: release 1.1.0 — port 1:1 z dg rp 4.0.9 (fale W19-W22: audyt
 // tekstowy + wyparcie wynalazkow www)
-const RELEASE_VER = '1.12.0.1';
+const RELEASE_VER = '1.12.0.2';
 // Wersje deweloperskie (4-komponentowa liczbowa, np. 1.12.0.1 — AMO nie
 // przyjmuje liter w numerach wersji) nie maja zipa release'owego w
 // releases/ — zip dev powstaje wylacznie w CI (workflow dev-release) i nie
