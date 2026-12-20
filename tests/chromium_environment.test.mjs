@@ -118,14 +118,14 @@ test("paczka MV3 powstaje przez istniejacy build i jest powtarzalna", () => {
     const second = execute();
     assert.equal(second.status, 0, second.stderr || second.stdout);
     const b = JSON.parse(second.stdout);
-    assert.equal(a.version, "1.12.0.2");
+    assert.equal(a.version, "1.12.0");
     assert.equal(a.manifestVersion, 3);
     assert.equal(a.zipSha256, b.zipSha256);
     assert.ok(a.zipBytes > 1000000);
     assert.equal(a.sourceArchive.includes(ROOT), false);
     assert.ok(a.extensionDir.startsWith(work + path.sep));
     const manifest = JSON.parse(readFileSync(path.join(a.extensionDir, "manifest.json"), "utf8"));
-    assert.equal(manifest.version, "1.12.0.2");
+    assert.equal(manifest.version, "1.12.0");
     assert.equal(manifest.manifest_version, 3);
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -162,7 +162,7 @@ test("adapter laduje rozpakowane MV3 i izoluje produkcje", async () => {
 
 test("repo nie zawiera kopii klienta, a manifest ma wersje wydania", () => {
   const manifest = JSON.parse(read("src/arkadia_arkszept/manifest.json"));
-  assert.equal(manifest.version, "1.12.0.2");
+  assert.equal(manifest.version, "1.12.0");
   assert.equal(existsSync(path.join(ROOT, "engines", "www-arkadia-client")), false);
   assert.equal(existsSync(path.join(E2E, "www-arkadia-client")), false);
 });
