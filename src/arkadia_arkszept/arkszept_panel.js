@@ -608,7 +608,7 @@ export function createArkszeptPanel(opts) {
 .img-zoom { position: absolute; inset: 0; background: rgba(0,0,0,0.85);
       display: flex; align-items: center; justify-content: center; cursor: zoom-out; z-index: 60; }
 .img-zoom-img { max-width: 96%; max-height: 96%; border-radius: 0.4rem; }
-    /* 1.12.0dev1 1:1 dg 4.7.0-dev.1: surowy dziennik ramek. Backdrop REUZYWA
+    /* 1.12.0.1 1:1 dg 4.7.0-dev.1: surowy dziennik ramek. Backdrop REUZYWA
        scrim .img-zoom (zero nowych rgba w arkuszu); warstwa z-62 nad zoomem. */
     .log-chip { background: var(--arkszept-surface-2); border: 1px solid var(--arkszept-border);
       color: var(--arkszept-text-dim); border-radius: 0.75rem; padding: 0 0.45rem;
@@ -948,7 +948,7 @@ export function createArkszeptPanel(opts) {
   ttlChip.style.display = "none";
   ttlChip.title = "Znikające wiadomości — kliknij, aby zmienić";
   peer.appendChild(ttlChip);
-  // 1.12.0dev1 1:1 dg 4.7.0-dev.1 (L~9905): chip dziennika ramek — otwiera
+  // 1.12.0.1 1:1 dg 4.7.0-dev.1 (L~9905): chip dziennika ramek — otwiera
   // surowy dziennik wyslanych ramek z timestampem i liniami armor (RAM-only)
   const logChip = doc.createElement("button");
   logChip.type = "button";
@@ -1167,7 +1167,7 @@ export function createArkszeptPanel(opts) {
   // W17 1:1 z dargoth: widok Pomocy w strefie historii (helpOpen) i menu
   // nośnika z chipa (bearerMenuOpen)
   let helpOpen = false;
-  // 1.12.0dev1: dziennik ramek — stan widoku modalnego (1:1 dg sentLogViewOpen)
+  // 1.12.0.1: dziennik ramek — stan widoku modalnego (1:1 dg sentLogViewOpen)
   let logOpen = false;
   let logFilterAll = false;
   let bearerMenuOpen = false;
@@ -1375,7 +1375,7 @@ export function createArkszeptPanel(opts) {
   function renderBearerChipFn() {
     const c = activeContact();
     bearerChip.style.display = c ? "" : "none";
-    // 1.12.0dev1 1:1 dg renderBearerChip: chip dziennika w tym samym rytmie
+    // 1.12.0.1 1:1 dg renderBearerChip: chip dziennika w tym samym rytmie
     logChip.style.display = c ? "" : "none";
     if (!c) return;
     bearerChip.textContent = (c.bearer === "telepatia" ? "Telepatia" : "Szept") + " ▾";
@@ -4252,7 +4252,7 @@ export function createArkszeptPanel(opts) {
   // (sweep TTL/wipe) nie zamyka otwartego podgladu; klon zwalniamy
   // przy zamknieciu overlaya
   // ---------------------------------------------------------------------
-  // 1.12.0dev1 1:1 dg 4.7.0-dev.1: surowy dziennik wyslanych ramek —
+  // 1.12.0.1 1:1 dg 4.7.0-dev.1: surowy dziennik wyslanych ramek —
   // widok modalny (wzorzec openZoom; z-62 nad zoomem z-60). RAM-only: zero
   // zapisow do localStorage, "Wyczysc" rusza wylacznie bufor dziennika.
   // ---------------------------------------------------------------------
@@ -4725,7 +4725,7 @@ export function createArkszeptPanel(opts) {
     if (ev.code === "Escape" && !bindCapturing) {
       // Rzeczywisty wierzch stosu, nie kolejność historyczna widoków.
       // Każda gałąź tylko zamyka/anuluje — nigdy nie zatwierdza akcji.
-      // 1.12.0dev1: dziennik (z-62) siedzi NAD zoomem obrazu (z-60).
+      // 1.12.0.1: dziennik (z-62) siedzi NAD zoomem obrazu (z-60).
       if (logOpen) {
         closeLogView();
         ev.preventDefault(); ev.stopPropagation(); return;
@@ -5631,7 +5631,7 @@ export function createArkszeptPanel(opts) {
     }
     clearImeCompositionTimer();
     closeTransientLayers();
-    // 1.12.0dev1: dziennik ramek — widok zamkniety przy teardown
+    // 1.12.0.1: dziennik ramek — widok zamkniety przy teardown
     closeLogView();
     revokePvUrl();
     bindCapturing = false;

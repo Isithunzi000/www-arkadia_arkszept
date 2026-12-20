@@ -1,4 +1,4 @@
-// Fala 1.12.0dev1: surowy dziennik wyslanych ramek — bufor RAM-only.
+// Fala 1.12.0.1: surowy dziennik wyslanych ramek — bufor RAM-only.
 // Czysty modul: src/arkadia_arkszept/sentlog.js. Okablowanie: statyczne
 // asercje na arkszept_logic.js i arkszept_panel.js. Parzystosc:
 // (dargoth) tests/sentlog-lifecycle.test.mjs.

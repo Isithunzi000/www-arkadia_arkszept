@@ -611,7 +611,7 @@ export function createArkszeptLogic(deps) {
 
   let lastSentAt = -1e15;
   let lastSentRef = null;
-  // 1.12.0dev1: surowy dziennik wyslanych ramek — globalny bufor RAM-only
+  // 1.12.0.1: surowy dziennik wyslanych ramek — globalny bufor RAM-only
   // (cap 1 MB, parzystosc z dg 4.7.0-dev.1; czysty modul sentlog.js, testy
   // tests/sentlog-lifecycle.test.mjs). Rejestruje WYLACZNIE ramki, ktorych
   // co najmniej jedna linia fizycznie poszla na drut.
@@ -1444,7 +1444,7 @@ export function createArkszeptLogic(deps) {
     }
   }
 
-  // 1.12.0dev1: rejestracja fizycznie wyslanej ramki w surowym dzienniku.
+  // 1.12.0.1: rejestracja fizycznie wyslanej ramki w surowym dzienniku.
   // Guard sentLines > 0 = werdykt "nie-wyslano" (0 linii, np. odrzut za
   // dlugiej telepatii) nigdy nie trafia do dziennika — na drut nie poszlo nic.
   function recordSentFrame(c, bearer, msgId, frame, lines, sentLines, totalLines) {
@@ -4081,7 +4081,7 @@ export function createArkszeptLogic(deps) {
     if (!lifecycleActive && lifecycleGeneration > 0) return;
     lifecycleActive = false;
     lifecycleGeneration += 1;
-    // 1.12.0dev1: dziennik zyje w RAM — destroy zeruje bufor razem
+    // 1.12.0.1: dziennik zyje w RAM — destroy zeruje bufor razem
     // z reszta zasobow (po przeładowaniu zaczyna od pustego)
     sentLog.clear();
     resetCharacterRuntime();
@@ -4143,7 +4143,7 @@ export function createArkszeptLogic(deps) {
     // (aktywny i NIE na dole); www logika inkrementowała przy każdej
     // dostawie — panel rejestruje bramkę przez setUnseenGate.
     setUnseenGate: (fn) => { unseenGateFn = typeof fn === "function" ? fn : null; },
-    // 1.12.0dev1: surowy dziennik wyslanych ramek (panel: widok + czyszczenie)
+    // 1.12.0.1: surowy dziennik wyslanych ramek (panel: widok + czyszczenie)
     sentLogEntries: (filter) => sentLog.entries(filter),
     sentLogClear: () => { sentLog.clear(); },
     captureCharacterOperation: captureCharacterOperation,

@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // sentlog.js - surowy dziennik wyslanych ramek (zero DOM, zero plugin API).
-// Fala 1.12.0dev1: globalny bufor RAM-only z twardym capiem bajtowym.
+// Fala 1.12.0.1: globalny bufor RAM-only z twardym capiem bajtowym.
 // Rejestruje WYLACZNIE ramki, ktorych co najmniej jedna linia fizycznie
 // poszla na drut (guard sentLines > 0 lezy po stronie wywolujacej).
 // Parzystosc: arkadia-dargoth-arkszept/sentlog.js (dg 4.7.0-dev.1, 1:1).
