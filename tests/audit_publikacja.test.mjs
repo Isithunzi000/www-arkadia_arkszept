@@ -29,14 +29,14 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = join(ROOT, 'src', 'arkadia_arkszept');
 // W23: release 1.1.0 — port 1:1 z dg rp 4.0.9 (fale W19-W22: audyt
 // tekstowy + wyparcie wynalazkow www)
-const RELEASE_VER = '1.12.0';
+const RELEASE_VER = '1.12.1';
 // Wersje deweloperskie (4-komponentowa liczbowa, np. 1.12.0.1 — AMO nie
 // przyjmuje liter w numerach wersji) nie maja zipa release'owego w
 // releases/ — zip dev powstaje wylacznie w CI (workflow dev-release) i nie
 // jest commitowany. Asercje wiażace zrodlo z zacommitowanym zipem (P3-czesc,
 // P6, P8) pomijamy, jak w dg (bundle_smoke dla -dev.N).
 const IS_DEV_RELEASE = /^\d+\.\d+\.\d+\.\d+$/.test(RELEASE_VER);
-const ZIP_NAME = 'arkadia_arkszept_1_12_0.zip';
+const ZIP_NAME = 'arkadia_arkszept_1_12_1.zip';
 const ZIP_PATH = join(ROOT, 'releases', ZIP_NAME);
 
 const manifest = JSON.parse(readFileSync(join(SRC, 'manifest.json'), 'utf8'));
