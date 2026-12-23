@@ -160,8 +160,12 @@ test('T7: sasiednie ramki comm z terminatorami', () => {
   withHandler(sb, PASS);
   sb.Gmcp.parse_option_subnegotiation(msgFrame('comm', 'Ktos szepcze: czesc\n'));
   sb.Gmcp.parse_option_subnegotiation(msgFrame('comm', 'Ktos szepcze: hej\n'));
-  assert.equal(sb.__calls.gmcp.length, 0, 'comm bramkowane');
-  assert.equal(sb.Output.buffer[0].text, 'Ktos szepcze: czesc\nKtos szepcze: hej\n');
+  assert.equal(sb.__calls.gmcp.length, 2, 'comm pass przekazane do oryginalu w kolejnosci');
+  assert.deepEqual(sb.__calls.gmcp.map((f) => {
+    const m = f.substring(2, f.length - 2);
+    return JSON.parse(m.slice(m.indexOf(' ') + 1)).text;
+  }), [Buffer.from('Ktos szepcze: czesc\n').toString('base64'), Buffer.from('Ktos szepcze: hej\n').toString('base64')]);
+  assert.equal(sb.Output.buffer.length, 0, 'klient drukuje z lancucha, shim nie drukuje sam');
 });
 
 // T8: rownowaznosc bajtowa przepustki — pass = ramka verbatim do

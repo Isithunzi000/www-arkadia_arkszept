@@ -74,6 +74,14 @@ function withHandler(sb, fn) {
   sb.__arkszept_shim.setLineHandler(fn);
 }
 
+function decodeMsgFrames(frames) {
+  return frames.map((f) => {
+    const message = f.substring(2, f.length - 2);
+    const payload = JSON.parse(message.slice(message.indexOf(' ') + 1));
+    return { type: payload.type, text: Buffer.from(payload.text, 'base64').toString('utf8') };
+  });
+}
+
 const PASS = () => ({ action: 'pass' });
 
 test('guard: brak Input = calkowity brak instalacji, bez wyjatku', () => {
@@ -120,19 +128,22 @@ test('bramkowanie: replay po rejestracji puszcza zbuforowane w kolejnosci', () =
   assert.equal(sb.__arkszept_shim.preModuleCount(), 0, 'bufor oprozniony');
   const lines = [...sb.__arkszept_shim.drainLines()];
   assert.deepEqual(lines, ['pierwsza', 'druga']);
-  assert.equal(sb.Output.buffer.length, 1, 'klient klei ten sam typ comm');
-  assert.equal(sb.Output.buffer[0].text, 'pierwsza\ndruga\n');
-  assert.equal(sb.__calls.gmcp.length, 0, 'comm nadal nie do oryginalu');
+  assert.equal(sb.Output.buffer.length, 0, 'shim nie drukuje pass sam do Output.buffer');
+  assert.equal(sb.__calls.gmcp.length, 2, 'obie linie pass przekazane dalej przez _origGmcp');
+  assert.deepEqual(decodeMsgFrames(sb.__calls.gmcp), [
+    { type: 'comm', text: 'pierwsza\n' },
+    { type: 'comm', text: 'druga\n' },
+  ]);
 });
 
-test('werdykt pass: linia do Output.buffer, oryginal nietkniety', () => {
+test('werdykt pass: linia comm przekazana przez _origGmcp, zero wlasnego druku shima', () => {
   const sb = makeSandbox();
   withHandler(sb, PASS);
   sb.Gmcp.parse_option_subnegotiation(msgFrame('comm', 'Ktos szepcze: czesc\n'));
-  assert.equal(sb.__calls.gmcp.length, 0);
-  assert.equal(sb.Output.buffer.length, 1);
-  assert.equal(sb.Output.buffer[0].type, 'comm');
-  assert.equal(sb.Output.buffer[0].text, 'Ktos szepcze: czesc\n');
+  assert.equal(sb.__calls.gmcp.length, 1);
+  assert.deepEqual(decodeMsgFrames(sb.__calls.gmcp), [{ type: 'comm', text: 'Ktos szepcze: czesc\n' }]);
+  assert.equal(sb.Output.buffer.length, 0);
+  assert.deepEqual([...sb.__arkszept_shim.drainOutput()], []);
 });
 
 test('werdykt mask: linia zjedzona, nic w Output.buffer', () => {
@@ -197,7 +208,11 @@ test('granica: zmiana typu zamyka tail comm i przechodzi do oryginalu', () => {
   sb.Gmcp.parse_option_subnegotiation(msgFrame('room.long', 'Opis lokacji.\n'));
   const lines = [...sb.__arkszept_shim.drainLines()];
   assert.ok(lines.includes('bez_nowej_linii'), 'tail comm dostarczony po zmianie typu');
-  assert.equal(sb.__calls.gmcp.length, 1, 'room.long do oryginalu');
+  assert.equal(sb.__calls.gmcp.length, 2, 'spuszczony tail comm przed room.long do oryginalu');
+  assert.deepEqual(decodeMsgFrames(sb.__calls.gmcp), [
+    { type: 'comm', text: 'bez_nowej_linii' },
+    { type: 'room.long', text: 'Opis lokacji.\n' },
+  ]);
 });
 
 test('granica: prompt zamyka tail comm i sam przechodzi do oryginalu', () => {
@@ -207,8 +222,12 @@ test('granica: prompt zamyka tail comm i sam przechodzi do oryginalu', () => {
   sb.Gmcp.parse_option_subnegotiation(msgFrame('prompt', '>'));
   const lines = [...sb.__arkszept_shim.drainLines()];
   assert.ok(lines.includes('wiszace'), 'prompt spuszcza tail comm');
-  assert.equal(sb.__calls.gmcp.length, 1, 'prompt do oryginalu');
-  assert.equal(sb.__calls.gmcp[0], msgFrame('prompt', '>'), 'ta sama ramka promptu');
+  assert.equal(sb.__calls.gmcp.length, 2, 'spuszczony tail comm przed promptem do oryginalu');
+  assert.deepEqual(decodeMsgFrames(sb.__calls.gmcp), [
+    { type: 'comm', text: 'wiszace' },
+    { type: 'prompt', text: '>' },
+  ]);
+  assert.equal(sb.__calls.gmcp[1], msgFrame('prompt', '>'), 'ta sama ramka promptu');
 });
 
 test('ramka innego pakietu nie jest akumulowana', () => {
@@ -234,7 +253,8 @@ test('stripAnsi: kody kolorow zdejmowane przed werdyktem, raw idzie do druku', (
   const colored = '\x1b[1;32mKvin szepce ci:\x1b[0m czesc';
   sb.Gmcp.parse_option_subnegotiation(msgFrame('comm', colored + '\n'));
   assert.equal(seen, 'Kvin szepce ci: czesc', 'matcher widzi bez ANSI');
-  assert.equal(sb.Output.buffer[0].text, colored + '\n', 'druk dostaje raw z ANSI');
+  assert.deepEqual(decodeMsgFrames(sb.__calls.gmcp), [{ type: 'comm', text: colored + '\n' }], 'lancuch dostaje raw z ANSI');
+  assert.equal(sb.Output.buffer.length, 0, 'shim nie drukuje pass sam');
 });
 
 test('komenda: handler zjada /arkszept (zero echa, zero wysylki)', () => {
@@ -277,9 +297,28 @@ test('wspolistnienie: cudzy hook (styl cal) przed shimem zostaje w lancuchu', ()
   sb.Gmcp.parse_option_subnegotiation(f);
   assert.deepEqual(calls.cal, [f], 'cudzy hook wywolany');
   assert.equal(sb.__calls.gmcp.length, 1, 'oryginal klienta tez wywolany');
-  // comm: cudzy hook widzi ramke PRZED shimem (widzi wszystko), oryginal nie
+  // comm pass: cudzy hook przed shimem widzi ramke, a pass przekazywany jest
+  // z powrotem przez _origGmcp (bez dublowania w cal: emitPassRaw wola _origGmcp).
   withHandler(sb, PASS);
   sb.Gmcp.parse_option_subnegotiation(msgFrame('comm', 'abc\n'));
   assert.equal(calls.cal.length, 2, 'cudzy hook widzi tez comm (jest przed shimem)');
-  assert.equal(sb.__calls.gmcp.length, 1, 'oryginal klienta comm nie dostaje');
+  assert.equal(sb.__calls.gmcp.length, 2, 'czysty pass comm trafia tez do oryginalu');
+  assert.deepEqual(decodeMsgFrames([sb.__calls.gmcp[1]]), [{ type: 'comm', text: 'abc\n' }]);
+});
+
+test('wspolistnienie: czysty comm pass dociera do wewnetrznego hooka GMCP pod shimem', () => {
+  const innerSeen = [];
+  const innerGmcp = {
+    parse_option_subnegotiation(match) {
+      innerSeen.push(match);
+      return 'inner-ok';
+    },
+  };
+  const sb = makeSandbox({ Gmcp: innerGmcp });
+  withHandler(sb, PASS);
+  sb.Gmcp.parse_option_subnegotiation(msgFrame('comm', 'Linia dla innego pluginu\n'));
+  assert.equal(innerSeen.length, 1, 'wewnetrzny hook GMCP dostaje ramke pass');
+  assert.deepEqual(decodeMsgFrames(innerSeen), [{ type: 'comm', text: 'Linia dla innego pluginu\n' }]);
+  assert.equal(sb.Output.buffer.length, 0, 'shim nie drukuje pass z pominieniem lancucha');
+  assert.deepEqual([...sb.__arkszept_shim.drainOutput()], []);
 });

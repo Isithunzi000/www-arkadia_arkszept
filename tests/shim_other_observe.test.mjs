@@ -109,15 +109,18 @@ test('O3: blad gry na other: ramka zjedzona (gag), logika widzi linie', () => {
   assert.equal(sb.Output.buffer.length, 0, 'zero druku');
 });
 
-// O4: ramka mieszana (pass + blad) — zjedzona cala; pass drukuje shim
-// z terminatorem, mask zjada linie bledu.
-test('O4: ramka mieszana: zjedzona, pass z terminatorem, blad zjedzony', () => {
+// O4: ramka mieszana (pass + blad) — oryginalna ramka zjedzona, pass idzie
+// osobna ramka do oryginalu (wspolistnienie z lancuchem), mask bez druku.
+test('O4: ramka mieszana: oryginalna zjedzona, pass do oryginalu z terminatorem, blad zjedzony', () => {
   const sb = makeSandbox();
   withHandler(sb, (l) => (l === 'Szepnij komu co?' ? { action: 'mask' } : { action: 'pass' }));
   sb.Gmcp.parse_option_subnegotiation(msgFrame('other', 'Zwykly tekst.\nSzepnij komu co?\n'));
-  assert.equal(sb.__calls.gmcp.length, 0, 'ramka mieszana zjedzona w calosci');
-  assert.equal(sb.Output.buffer.length, 1);
-  assert.equal(sb.Output.buffer[0].text, 'Zwykly tekst.\n', 'pass tylko dla linii bez bledu');
+  assert.equal(sb.__calls.gmcp.length, 1, 'tylko pass przekazany do oryginalu');
+  const m = sb.__calls.gmcp[0].substring(2, sb.__calls.gmcp[0].length - 2);
+  const payload = JSON.parse(m.slice(m.indexOf(' ') + 1));
+  assert.equal(payload.type, 'other');
+  assert.equal(Buffer.from(payload.text, 'base64').toString('utf8'), 'Zwykly tekst.\n');
+  assert.equal(sb.Output.buffer.length, 0, 'pass nie jest dublowany przez pushToOutput');
 });
 
 // O5: replace na other — ramka zjedzona, podmiana z terminatorem.
@@ -129,16 +132,18 @@ test('O5: replace na other: zjedzona, podmiana z terminatorem', () => {
   assert.equal(sb.Output.buffer[0].text, 'podmienione\n');
 });
 
-// O6: comm bez zmian — bramkowane, pass z terminatorem, oryginal nie
-// dostaje ramki.
-test('O6: comm nadal bramkowane (bez zmian)', () => {
+// O6: comm bramkowany na wejsciu, ale czysty pass idzie dalej do oryginalu
+// (przez _origGmcp), bez wlasnego druku shima.
+test('O6: czysty comm pass idzie do oryginalu przez lancuch, bez druku shima', () => {
   const sb = makeSandbox();
   withHandler(sb, PASS);
   sb.Gmcp.parse_option_subnegotiation(msgFrame('comm', 'Ktos szepcze: czesc\n'));
-  assert.equal(sb.__calls.gmcp.length, 0);
-  assert.equal(sb.Output.buffer.length, 1);
-  assert.equal(sb.Output.buffer[0].text, 'Ktos szepcze: czesc\n');
-  assert.equal(sb.Output.buffer[0].type, 'comm');
+  assert.equal(sb.__calls.gmcp.length, 1);
+  const m = sb.__calls.gmcp[0].substring(2, sb.__calls.gmcp[0].length - 2);
+  const payload = JSON.parse(m.slice(m.indexOf(' ') + 1));
+  assert.equal(payload.type, 'comm');
+  assert.equal(Buffer.from(payload.text, 'base64').toString('utf8'), 'Ktos szepcze: czesc\n');
+  assert.equal(sb.Output.buffer.length, 0);
 });
 
 // O7: brak handlera logiki = fail-open: przepustka do oryginalu (natywny
