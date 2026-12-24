@@ -8,6 +8,8 @@ wiadomości w AES-256-GCM), bez haseł do przepisywania. Serwer gry widzi
 wyłącznie zaszyfrowane ramki — treści nie zna nikt poza rozmówcami. Dla
 pewności porównaj z rozmówcą kod bezpieczeństwa (4×4 cyfry) poza grą.
 
+> E2E szyfrowany komunikator: teksty, obrazki i wiadomości głosowe między sparowanymi graczami. Serwer gry widzi wyłącznie zaszyfrowane ramki (alias /arkszept).
+
 ## Moduły
 
 - **ToS** (Text over Szept) — teksty, emoji-reakcje, wiadomości czasowe;
@@ -48,8 +50,8 @@ i musi być sparowany. Działa dla tekstu i głosu.
 ## Możliwości VoS
 
 - nagrywanie z mikrofonu: do 30 s (solo), do 10 s (multicast)
-- dołączanie plików: MP3/WAV/OGG/FLAC/M4A i inne obsługiwane
-  przez przeglądarkę; plik dłuższy niż limit jest przycinany
+- dołączanie plików: MP3/WAV/OGG/FLAC/M4A i inne formaty obsługiwane
+  przez wtyczkę; plik dłuższy niż limit jest przycinany
   (solo do ok. 8,7 s) i wysyłany najlepszą jakością, jaką pozwala
   jego długość (cztery stopnie Opus 24k/12k/8k/6k, potem Codec2)
 - nagrania z mikrofonu i pliki są kodowane z ustawieniami dobranymi
@@ -68,8 +70,8 @@ i musi być sparowany. Działa dla tekstu i głosu.
   bez utraty parowania).
 - **Sparuj** → rozmówca klika **Akceptuj** → porównajcie kod bezpieczeństwa
   poza grą i kliknijcie **Zweryfikuj**.
-- Klient nie ma znaczenia, może być oficjalny WWW lub Dargoth. Każdy gracz
-  może używać dowolnego klienta. W przyszłości również Mudlet.
+- Klient nie ma znaczenia — może być oficjalny WWW, Dargoth lub Mudlet.
+  Każdy gracz może używać dowolnego z tych klientów.
 
 ## Instalacja
 
@@ -85,7 +87,10 @@ i musi być sparowany. Działa dla tekstu i głosu.
 2. Firefox: `about:addons` (Ctrl+Shift+A) → koło zębate ⚙ → **Zainstaluj dodatek z pliku…** → wskaż pobrany XPI
 3. Zatwierdź instalację — dodatek jest podpisany, działa bez trybu dewelopera
 
-Wymagania: **Firefox 128 lub nowszy**.
+
+## Komendy
+
+- `/arkszept` — otwiera okno wtyczki, a gdy okno jest otwarte, zamyka je.
 
 ## Aktualizacja
 
@@ -99,10 +104,15 @@ Wymagania: **Firefox 128 lub nowszy**.
   2. Rozpakuj do **tego samego folderu** `arkadia_arkszept` (nadpisz pliki)
   3. Chrome: `chrome://extensions/` → kliknij **↺** na rozszerzeniu arkadia_arkszept
 
+## Wymagania
+
+- Gra [Arkadia MUD](https://arkadia.rpg.pl/) (arkadia.rpg.pl) w przeglądarce
+  Chrome lub Firefox **128 lub nowszy** z obsługą WebAssembly.
+- Instalacja z rozpakowanego ZIP w Chrome wymaga włączonego trybu deweloperskiego.
+
 ## Licencje
 
-Rozszerzenie: **AGPL-3.0** (plik `LICENSE`). Komponenty osób trzecich
-(kodeki audio WASM): Codec2 na LGPL-2.1, libopus na BSD-3-Clause,
-glue Emscripten na MIT — pełne atrybucje i teksty licencji w
-`THIRD-PARTY-NOTICES.md` (plik trafia do paczki ZIP).
-
+ArkSzept: **AGPL-3.0** (plik `LICENSE`). W skład wchodzą m.in. Codec2 (LGPL-2.1),
+libopus (BSD-3-Clause), enkoder AVIF — libavif (BSD-2-Clause) i @jsquash
+(Apache-2.0) oraz glue Emscripten (MIT). Pełna lista komponentów i pełne teksty
+licencji: `THIRD-PARTY-NOTICES.md`.
